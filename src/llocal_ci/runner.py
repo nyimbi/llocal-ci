@@ -72,7 +72,18 @@ class Run:
         return [r for r in self.results if r.status == "PASS"]
 
     def exit_code(self) -> int:
-        return 1 if self.failed else 0
+        """1 on any failure, and 1 when the run verified nothing.
+
+        A run in which every gate skipped checked nothing, so exiting 0 would
+        report success for an empty result — the failure mode this tool exists
+        to prevent. `--only` on a gate whose capability is absent is the common
+        case: the operator asked for a verification and got none.
+        """
+        if self.failed:
+            return 1
+        if self.results and not self.passed:
+            return 1
+        return 0
 
 
 def _tail(path: Path, lines: int = TAIL_LINES) -> str:

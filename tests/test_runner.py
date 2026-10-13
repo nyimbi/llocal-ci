@@ -158,3 +158,57 @@ def test_loader_prefix_quotes_and_skips_unset():
     assert out == "LD_LIBRARY_PATH='/a b/lib' true"
     quoted = _prefix_loader_vars("true", {"DYLD_LIBRARY_PATH": "/it's/lib"})
     assert quoted == "DYLD_LIBRARY_PATH='/it'\\''s/lib' true"
+
+
+def test_the_spicedb_probe_reads_the_configured_endpoint(monkeypatch):
+    """The `spicedb` need probes `SPICEDB_ENDPOINT`, not a fixed port.
+
+    A gate that skipped because it looked at the wrong port would report
+    "unavailable" for a server that is running — and a skip is not a pass, so
+    the schema gate would silently stop verifying anything.
+    """
+    from llocal_ci import registry
+
+    seen: list[tuple[str, int]] = []
+
+    def fake_tcp(host: str, port: int, timeout: float = 0.5) -> bool:
+        seen.append((host, port))
+        return True
+
+    monkeypatch.setattr(registry, "_tcp", fake_tcp)
+    monkeypatch.setenv("SPICEDB_ENDPOINT", "spicedb.internal:9999")
+    assert registry.default_probe("spicedb") is True
+    assert seen == [("spicedb.internal", 9999)]
+
+    monkeypatch.delenv("SPICEDB_ENDPOINT")
+    seen.clear()
+    assert registry.default_probe("spicedb") is True
+    assert seen == [("localhost", 50051)]
+
+
+def test_the_spicedb_skip_reason_names_the_endpoint(monkeypatch):
+    from llocal_ci.registry import _reason
+
+    monkeypatch.setenv("SPICEDB_ENDPOINT", "spicedb.internal:9999")
+    assert _reason("spicedb") == "no SpiceDB on spicedb.internal:9999"
+
+
+def test_a_run_that_verified_nothing_exits_non_zero(tmp_path):
+    """Every gate skipped → exit 1, not 0.
+
+    The operator asked for a verification and got none; exiting 0 would report
+    success for an empty result.
+    """
+    gate = Gate(name="dockerish", run="true", tier="fast", needs=("docker",))
+    project = _project(tmp_path, (gate,))
+    run = run_gates(
+        project, decide((gate,), probe=lambda _: False), run_dir=tmp_path / "runs"
+    )
+    assert run.passed == []
+    assert run.exit_code() == 1
+
+
+def test_an_empty_gate_set_is_not_a_failure(tmp_path):
+    """No gates selected at all is a no-op, not a failed verification."""
+    run = run_gates(_project(tmp_path, ()), [], run_dir=tmp_path / "runs")
+    assert run.exit_code() == 0

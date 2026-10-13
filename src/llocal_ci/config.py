@@ -37,7 +37,7 @@ TIERS = ("fast", "default", "e2e", "a11y", "live", "security", "docker")
 
 #: Capabilities a gate may declare. Anything else is a typo, and a typo that
 #: silently disables a capability check is the bug this validation exists for.
-NEEDS = ("db", "redis", "docker", "network")
+NEEDS = ("db", "redis", "docker", "network", "spicedb")
 
 CONFIG_NAME = "ci.toml"
 

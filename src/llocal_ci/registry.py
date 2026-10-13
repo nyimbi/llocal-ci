@@ -15,6 +15,7 @@ a live database present.
 
 from __future__ import annotations
 
+import os
 import shutil
 import socket
 from collections.abc import Callable
@@ -51,6 +52,14 @@ def default_probe(need: str) -> bool:
         # The DSN is validated separately by the guard; here we only ask
         # whether *a* database answers, so the skip reason is honest.
         return _tcp("localhost", 5432)
+    if need == "spicedb":
+        # The endpoint is a host:port in `SPICEDB_ENDPOINT` (`spicedb:50051`
+        # in-cluster, `localhost:50071` for a local in-memory server). Probe
+        # the configured one, not a fixed port: a gate that skipped because it
+        # looked at the wrong port would report "unavailable" for a service
+        # that is running.
+        host, _, port = os.environ.get("SPICEDB_ENDPOINT", "localhost:50051").rpartition(":")
+        return _tcp(host or "localhost", int(port or 50051))
     if need == "network":
         return _tcp("1.1.1.1", 53)
     return True
@@ -61,6 +70,7 @@ def _reason(need: str) -> str:
         "docker": "docker not installed",
         "redis": "no redis on localhost:6379",
         "db": "no database on localhost:5432",
+        "spicedb": f"no SpiceDB on {os.environ.get('SPICEDB_ENDPOINT', 'localhost:50051')}",
         "network": "no network",
     }.get(need, f"{need} unavailable")
 
