@@ -122,3 +122,39 @@ def test_a_gates_own_env_wins_over_the_operators(tmp_path, monkeypatch):
     run = run_gates(project, decide((gate,), probe=lambda _: True), run_dir=tmp_path / "runs")
     assert run.exit_code() == 0
     assert (tmp_path / "out.txt").read_text() == "postgresql://localhost:5432/gate_scratch"
+
+
+def test_a_loader_variable_reaches_the_gate_through_the_shell(tmp_path, monkeypatch):
+    """macOS's SIP strips `DYLD_*` when `/bin/sh` execs a child.
+
+    The runner runs every gate through `shell=True`, so a project that needs
+    `DYLD_FALLBACK_LIBRARY_PATH` — WeasyPrint dlopening pango/harfbuzz — would
+    never see it: the certificate endpoint degrades to HTML and the tests fail
+    with no clue why. The value must survive the shell, and this asserts it does
+    by having the gate write what its own child saw.
+
+    Canaried: remove the `_prefix_loader_vars` call and this fails.
+    """
+    monkeypatch.setenv("DYLD_FALLBACK_LIBRARY_PATH", "/opt/homebrew/lib")
+    probe = "import os;print(os.environ.get('DYLD_FALLBACK_LIBRARY_PATH',''))"
+    gate = Gate(
+        name="needs-a-native-lib",
+        run=f'python3 -c "{probe}" > "$OUT"',
+        tier="fast",
+        env={"OUT": "loader.txt"},
+    )
+    project = _project(tmp_path, (gate,))
+    run = run_gates(project, decide((gate,), probe=lambda _: True), run_dir=tmp_path / "runs")
+    assert run.exit_code() == 0
+    assert (tmp_path / "loader.txt").read_text().strip() == "/opt/homebrew/lib"
+
+
+def test_loader_prefix_quotes_and_skips_unset():
+    from llocal_ci.runner import _prefix_loader_vars
+
+    assert _prefix_loader_vars("true", {}) == "true"
+    assert _prefix_loader_vars("true", {"DYLD_LIBRARY_PATH": ""}) == "true"
+    out = _prefix_loader_vars("true", {"LD_LIBRARY_PATH": "/a b/lib"})
+    assert out == "LD_LIBRARY_PATH='/a b/lib' true"
+    quoted = _prefix_loader_vars("true", {"DYLD_LIBRARY_PATH": "/it's/lib"})
+    assert quoted == "DYLD_LIBRARY_PATH='/it'\\''s/lib' true"

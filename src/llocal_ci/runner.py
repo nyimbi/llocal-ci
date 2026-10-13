@@ -31,6 +31,17 @@ from .registry import Decision
 #: reads, so they are checked by name.
 GUARDED_VARS = ("DATABASE_URL", "TEST_DATABASE_URL", "ADMIN_DATABASE_URL")
 
+#: Variable families the dynamic loader reads, and which macOS's SIP strips when
+#: a *protected* binary (`/bin/sh`, `make`) execs a child. The runner runs every
+#: gate through `shell=True` — a gate's command may use `cd`, `&&`, a pipe — and
+#: that shell is `/bin/sh`, so a `DYLD_FALLBACK_LIBRARY_PATH` the project sets is
+#: dropped before the gate sees it. WeasyPrint cannot dlopen pango/harfbuzz
+#: without it, so a certificate endpoint silently degrades to HTML and the tests
+#: asserting a PDF content type fail with no clue why. The value is not lost —
+#: the shell strips what it *inherits*, but a value it sets itself passes to its
+#: children — so the runner re-applies these as a command prefix.
+LOADER_VARS = ("DYLD_FALLBACK_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "LD_LIBRARY_PATH")
+
 TAIL_LINES = 40
 
 
@@ -74,6 +85,33 @@ def _tail(path: Path, lines: int = TAIL_LINES) -> str:
 
 def _log_name(name: str) -> str:
     return "".join(c if c.isalnum() or c in "-_." else "_" for c in name) + ".log"
+
+
+def _prefix_loader_vars(command: str, env: dict[str, str]) -> str:
+    """Re-apply the loader variables the gate's shell would strip.
+
+    The runner executes every gate through `shell=True`, and on macOS that
+    shell is `/bin/sh`, which SIP treats as protected: `DYLD_*` in the
+    environment it inherits is removed before the gate runs. The value is not
+    lost to the shell itself — a variable the shell sets passes to its children
+    — so it is re-applied here as a prefix, in `VAR='value' cmd` form so the
+    assignment reaches only this command and the value is quoted once.
+
+    Only variables that are actually set are prefixed, and a project on Linux
+    sees the same treatment for `LD_LIBRARY_PATH`, where the loader reads it for
+    the same purpose. A value containing a single quote is escaped rather than
+    dropped: silently discarding a library path is how the WeasyPrint failure
+    hid for so long.
+    """
+    parts = []
+    for var in LOADER_VARS:
+        value = env.get(var)
+        if value:
+            escaped = value.replace("'", "'\\''")
+            parts.append(f"{var}='{escaped}'")
+    if not parts:
+        return command
+    return " ".join(parts) + " " + command
 
 
 def run_gates(
@@ -127,6 +165,7 @@ def run_gates(
 
         log = run_dir / _log_name(gate.name)
         command = "false" if canary else gate.run
+        command = _prefix_loader_vars(command, gate_env)
         print(f"  RUN   {gate.name} — {gate.proves or gate.run}")
         started = time.monotonic()
         with log.open("w", encoding="utf-8") as handle:
