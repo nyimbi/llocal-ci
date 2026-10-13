@@ -22,3 +22,13 @@ dev = ["pytest>=8"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# The project's own convention, stated so `ruff format` and `ruff check` agree
+# with the code. Without it ruff defaults to 88 and rewrites every file written
+# at 100 — a formatting diff that says nothing about the change it rides on.
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

@@ -74,11 +74,7 @@ def protected_databases(project: str = "") -> frozenset[str]:
     `CI_PROTECTED_DATABASES` is a comma-separated list, so a project adds its
     own names without editing the tool.
     """
-    extra = {
-        name.strip()
-        for name in os.environ.get(PROTECTED_ENV, "").split(",")
-        if name.strip()
-    }
+    extra = {name.strip() for name in os.environ.get(PROTECTED_ENV, "").split(",") if name.strip()}
     if project:
         extra.add(project)
     return ALWAYS_PROTECTED | extra

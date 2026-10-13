@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from llocal_ci.config import Gate, Project
-from llocal_ci.registry import Decision, decide
+from llocal_ci.registry import decide
 from llocal_ci.runner import run_gates
 
 
@@ -80,3 +80,45 @@ def test_a_gate_with_no_output_still_passes(tmp_path):
     run = run_gates(project, decide((gate,), probe=lambda _: True), run_dir=tmp_path / "runs")
     assert run.exit_code() == 0
     assert [r.name for r in run.passed] == ["quiet"]
+
+
+def test_a_gates_own_env_is_guarded(tmp_path, monkeypatch):
+    """A per-gate DSN override is exactly what the guard exists for.
+
+    Guarding only the project defaults would let a gate's own `env` point a
+    destructive suite at production while the run reported a clean pass.
+    """
+    monkeypatch.setenv("CI_PROTECTED_DATABASES", "production")
+    (tmp_path / "ci.toml").write_text("")
+    marker = tmp_path / "ran"
+    gate = Gate(
+        name="suite",
+        run=f"touch {marker}",
+        tier="fast",
+        env={"DATABASE_URL": "postgresql://localhost:5432/production"},
+    )
+    project = Project(project="demo", gates=(gate,), source=tmp_path / "ci.toml")
+    run = run_gates(project, decide((gate,), probe=lambda _: True), run_dir=tmp_path / "runs")
+    assert run.exit_code() == 1
+    assert "protected database" in run.failed[0].detail
+    assert not marker.exists(), "the command must not run when the guard refuses"
+
+
+def test_a_gates_own_env_wins_over_the_operators(tmp_path, monkeypatch):
+    """A gate's `env` is a requirement, so ambient state must not override it.
+
+    A developer with a dev `DATABASE_URL` exported must not have a
+    `drop_all`-ing service suite run against it; the gate names the database
+    the suite may touch, and that wins.
+    """
+    monkeypatch.setenv("DATABASE_URL", "postgresql://localhost:5432/ambient_dev")
+    gate = Gate(
+        name="suite",
+        run='printf %s "$DATABASE_URL" > "$OUT"',
+        tier="fast",
+        env={"DATABASE_URL": "postgresql://localhost:5432/gate_scratch", "OUT": "out.txt"},
+    )
+    project = _project(tmp_path, (gate,))
+    run = run_gates(project, decide((gate,), probe=lambda _: True), run_dir=tmp_path / "runs")
+    assert run.exit_code() == 0
+    assert (tmp_path / "out.txt").read_text() == "postgresql://localhost:5432/gate_scratch"

@@ -52,6 +52,13 @@ class Gate:
     #: Name of a gate the tool ships (see `gates/`), when this gate does not
     #: carry its own command. `run` is then resolved by the CLI.
     uses: str = ""
+    #: Environment for this gate alone, overriding `[env]` and the operator's
+    #: environment. Two suites that each need a *different* database cannot
+    #: share one `[env]`: the project's `tests/ci` wants a migrated schema,
+    #: while a service conftest that does `drop_all`/`create_all` wants a bare
+    #: one, and pointing both at the same database makes one of them fail for a
+    #: reason that has nothing to do with the code under test.
+    env: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -96,7 +103,7 @@ def load(path: Path) -> Project:
 
     project = raw.get("project")
     if not project or not isinstance(project, str):
-        raise ConfigError(f"{path} needs a top-level `project = \"<name>\"` string.")
+        raise ConfigError(f'{path} needs a top-level `project = "<name>"` string.')
 
     env = raw.get("env", {})
     if not isinstance(env, dict) or not all(
@@ -151,6 +158,11 @@ def load(path: Path) -> Project:
         proves = entry.get("proves", "")
         if not isinstance(proves, str):
             raise ConfigError(f"{where} ({name}): `proves` must be a string.")
+        gate_env = entry.get("env", {})
+        if not isinstance(gate_env, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in gate_env.items()
+        ):
+            raise ConfigError(f"{where} ({name}): `env` must be a table of string values.")
         gates.append(
             Gate(
                 name=name,
@@ -159,6 +171,7 @@ def load(path: Path) -> Project:
                 proves=proves,
                 needs=tuple(needs),
                 uses=uses.strip() if uses else "",
+                env=dict(gate_env),
             )
         )
 

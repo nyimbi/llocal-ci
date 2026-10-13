@@ -158,7 +158,8 @@ def run(root: Path, config_rel: str, canaries: list[Canary], paths: list[str]) -
             got = "sample.py" in scan(directory, config)
         ok = got is canary.flag
         expected = "flagged" if canary.flag else "not flagged"
-        print(f"  {'PASS' if ok else 'FAIL'}  {canary.name}: expected {expected}, got {'flagged' if got else 'not flagged'}")
+        actual = "flagged" if got else "not flagged"
+        print(f"  {'PASS' if ok else 'FAIL'}  {canary.name}: expected {expected}, got {actual}")
         failures += not ok
 
     # Direction 3: the real tree. `paths` names subdirectories of the tracked

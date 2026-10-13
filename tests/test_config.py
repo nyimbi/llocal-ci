@@ -64,25 +64,38 @@ def test_refuses_an_empty_command(tmp_path):
 
 def test_refuses_run_and_uses_together(tmp_path):
     with pytest.raises(ConfigError) as exc:
-        load(_write(tmp_path, 'project = "x"\n[[gates]]\nname = "a"\nrun = "true"\nuses = "ratchet"\n'))
+        load(
+            _write(
+                tmp_path, 'project = "x"\n[[gates]]\nname = "a"\nrun = "true"\nuses = "ratchet"\n'
+            )
+        )
     assert "not both" in str(exc.value)
 
 
 def test_refuses_an_unknown_tier(tmp_path):
     with pytest.raises(ConfigError) as exc:
-        load(_write(tmp_path, 'project = "x"\n[[gates]]\nname = "a"\nrun = "true"\ntier = "nope"\n'))
+        load(
+            _write(tmp_path, 'project = "x"\n[[gates]]\nname = "a"\nrun = "true"\ntier = "nope"\n')
+        )
     assert "not one of" in str(exc.value)
 
 
 def test_refuses_an_unknown_need(tmp_path):
     """An unrecognised need would silently disable a capability check."""
     with pytest.raises(ConfigError) as exc:
-        load(_write(tmp_path, 'project = "x"\n[[gates]]\nname = "a"\nrun = "true"\nneeds = ["kubernetes"]\n'))
+        load(
+            _write(
+                tmp_path,
+                'project = "x"\n[[gates]]\nname = "a"\nrun = "true"\nneeds = ["kubernetes"]\n',
+            )
+        )
     assert "unknown needs" in str(exc.value)
 
 
 def test_refuses_duplicate_gate_names(tmp_path):
-    body = 'project = "x"\n[[gates]]\nname = "a"\nrun = "true"\n[[gates]]\nname = "a"\nrun = "true"\n'
+    body = (
+        'project = "x"\n[[gates]]\nname = "a"\nrun = "true"\n[[gates]]\nname = "a"\nrun = "true"\n'
+    )
     with pytest.raises(ConfigError) as exc:
         load(_write(tmp_path, body))
     assert "used twice" in str(exc.value)

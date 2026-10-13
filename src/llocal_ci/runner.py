@@ -88,16 +88,6 @@ def run_gates(
     run_dir.mkdir(parents=True, exist_ok=True)
     outcome = Run()
 
-    # `ci.toml` supplies defaults; the operator's environment overrides them, so
-    # a run can be pointed elsewhere (a different cluster, a canary) without
-    # editing the committed config.
-    base_env = {
-        **project.env,
-        **os.environ,
-        "ENVIRONMENT": os.environ.get("ENVIRONMENT", "test"),
-        "DEBUG": os.environ.get("DEBUG", "false"),
-    }
-
     for decision in decisions:
         gate = decision.gate
         if only and gate.name != only:
@@ -107,11 +97,29 @@ def run_gates(
             outcome.results.append(Result(gate.name, "SKIP", 0.0, reason=decision.reason))
             continue
 
-        # The guard, before anything executes. A refusal is a FAIL.
+        # Precedence, weakest first: the project's `[env]` defaults, then the
+        # operator's environment (so a run can be pointed at another cluster or
+        # a guard canary without editing the committed config), then the gate's
+        # own `env`. A gate's `env` is a *requirement* — "this suite needs this
+        # database" — so it wins over ambient state: a developer with a dev
+        # `DATABASE_URL` exported must not have a `drop_all`-ing service suite
+        # run against it.
+        gate_env = {
+            **project.env,
+            **os.environ,
+            **gate.env,
+            "ENVIRONMENT": os.environ.get("ENVIRONMENT", "test"),
+            "DEBUG": os.environ.get("DEBUG", "false"),
+        }
+
+        # The guard, before anything executes. A refusal is a FAIL. Run it on
+        # the gate's *effective* env: a gate that overrides a DSN is exactly
+        # the case the guard exists for, and checking only the project defaults
+        # would let a per-gate override reach production.
         try:
             for var in GUARDED_VARS:
-                if var in base_env:
-                    base_env[var] = guard_dsn(var, base_env.get(var), project=project.project)
+                if var in gate_env:
+                    gate_env[var] = guard_dsn(var, gate_env.get(var), project=project.project)
         except GuardError as exc:
             print(f"  FAIL  {gate.name}: {exc}")
             outcome.results.append(Result(gate.name, "FAIL", 0.0, detail=str(exc)))
@@ -128,7 +136,7 @@ def run_gates(
                 cwd=project.source.parent if project.source else None,
                 stdout=handle,
                 stderr=subprocess.STDOUT,
-                env=base_env,
+                env=gate_env,
             )
         elapsed = time.monotonic() - started
 

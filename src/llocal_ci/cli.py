@@ -63,6 +63,15 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Line-buffered: a full run takes many minutes and its progress is the
+    # point. Python block-buffers stdout when it is not a tty, so redirecting a
+    # run to a file (`llocal-ci > run.log`) otherwise shows nothing until the
+    # process exits — and a progress report that only appears at the end is not
+    # a progress report.
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(line_buffering=True)
+
     args = _parser().parse_args(argv)
     path = Path(args.config).resolve()
 
