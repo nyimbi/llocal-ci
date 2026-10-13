@@ -1,0 +1,165 @@
+"""The `ci.toml` contract — what a project declares, and how it is validated.
+
+The tool knows nothing about any project. A project's gates live in the
+project, and this file is the one place that says which they are. Keeping the
+declaration in the project rather than in the runner is the point: a gate
+named by path in a shared tool drifts the moment the file is duplicated, and
+a check that reads the wrong copy validates something nobody runs.
+
+Shape:
+
+    project = "wakili"                 # names the protected database
+    [env]                              # defaults for every gate; the operator's
+    DATABASE_URL = "postgresql+asyncpg://...@localhost:5432/wakili_test"
+                                       # environment overrides these
+
+    [[gates]]
+    name  = "ruff-check"               # unique; `--only ruff-check`
+    run   = "uv run ruff check ."      # a shell command, run from the root
+    tier  = "fast"                     # fast | default | e2e | a11y | live | security | docker
+    needs = ["db"]                     # db | redis | docker | network
+    proves = "lint"                    # one line, printed in the summary
+
+Gates run in file order within a tier. `needs` gates the run: a gate needing
+docker on a machine without it is reported `SKIP:<reason>`, never silently
+dropped and never counted as a pass.
+"""
+
+from __future__ import annotations
+
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+#: The tiers, in the order a full run executes them. A gate's tier decides
+#: which `--tier` invocations include it.
+TIERS = ("fast", "default", "e2e", "a11y", "live", "security", "docker")
+
+#: Capabilities a gate may declare. Anything else is a typo, and a typo that
+#: silently disables a capability check is the bug this validation exists for.
+NEEDS = ("db", "redis", "docker", "network")
+
+CONFIG_NAME = "ci.toml"
+
+
+@dataclass(frozen=True)
+class Gate:
+    name: str
+    run: str
+    tier: str
+    proves: str = ""
+    needs: tuple[str, ...] = ()
+    #: Name of a gate the tool ships (see `gates/`), when this gate does not
+    #: carry its own command. `run` is then resolved by the CLI.
+    uses: str = ""
+
+
+@dataclass(frozen=True)
+class Project:
+    project: str
+    gates: tuple[Gate, ...]
+    env: dict[str, str] = field(default_factory=dict)
+    #: Where the config was read from, so messages can name the real file.
+    source: Path | None = None
+
+    def tier(self, name: str) -> tuple[Gate, ...]:
+        """The gates in `name`. `default` includes `fast`; `fast` is `fast`."""
+        if name == "default":
+            return tuple(g for g in self.gates if g.tier in ("fast", "default"))
+        return tuple(g for g in self.gates if g.tier == name)
+
+    def by_name(self, name: str) -> Gate:
+        for gate in self.gates:
+            if gate.name == name:
+                return gate
+        raise ConfigError(f"no gate named {name!r} in {self.source}")
+
+
+@dataclass(frozen=True)
+class ConfigError(Exception):
+    """A `ci.toml` the runner cannot use, with the reason stated."""
+
+    reason: str
+
+    def __str__(self) -> str:  # noqa: D105 — the message is the report
+        return self.reason
+
+
+def load(path: Path) -> Project:
+    """Read and validate a `ci.toml`, or raise `ConfigError`."""
+    if not path.is_file():
+        raise ConfigError(f"{path} does not exist. A project declares its gates in {CONFIG_NAME}.")
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"{path} is not valid TOML: {exc}") from exc
+
+    project = raw.get("project")
+    if not project or not isinstance(project, str):
+        raise ConfigError(f"{path} needs a top-level `project = \"<name>\"` string.")
+
+    env = raw.get("env", {})
+    if not isinstance(env, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in env.items()
+    ):
+        raise ConfigError(f"{path}: [env] must be a table of string values.")
+
+    raw_gates = raw.get("gates")
+    if not isinstance(raw_gates, list) or not raw_gates:
+        raise ConfigError(f"{path} declares no [[gates]]. A config with no gates runs nothing.")
+
+    gates: list[Gate] = []
+    seen: set[str] = set()
+    for index, entry in enumerate(raw_gates):
+        where = f"{path}: gates[{index}]"
+        if not isinstance(entry, dict):
+            raise ConfigError(f"{where} is not a table.")
+        name = entry.get("name")
+        run = entry.get("run")
+        uses = entry.get("uses")
+        tier = entry.get("tier", "default")
+        if not name or not isinstance(name, str):
+            raise ConfigError(f"{where} needs a `name`.")
+        if name in seen:
+            raise ConfigError(f"{where}: gate name {name!r} is used twice. Names address gates.")
+        seen.add(name)
+        # A gate carries its own command, or names one the tool ships. It must
+        # carry one of them: an empty command is the "wired but not running"
+        # defect — the gate would exit 0 having done nothing.
+        if not run and not uses:
+            raise ConfigError(
+                f"{where} ({name}) has neither `run` nor `uses`. A gate with no command "
+                "passes forever."
+            )
+        if run and uses:
+            raise ConfigError(f"{where} ({name}): give `run` or `uses`, not both.")
+        if run is not None and (not isinstance(run, str) or not run.strip()):
+            raise ConfigError(f"{where} ({name}) has an empty `run`.")
+        if uses is not None and (not isinstance(uses, str) or not uses.strip()):
+            raise ConfigError(f"{where} ({name}) has an empty `uses`.")
+        if tier not in TIERS:
+            raise ConfigError(f"{where} ({name}): tier {tier!r} is not one of {', '.join(TIERS)}.")
+        needs = entry.get("needs", [])
+        if not isinstance(needs, list) or not all(isinstance(n, str) for n in needs):
+            raise ConfigError(f"{where} ({name}): `needs` must be a list of strings.")
+        unknown = [n for n in needs if n not in NEEDS]
+        if unknown:
+            raise ConfigError(
+                f"{where} ({name}): unknown needs {unknown}. Known: {', '.join(NEEDS)}. "
+                "An unrecognised need would silently disable a capability check."
+            )
+        proves = entry.get("proves", "")
+        if not isinstance(proves, str):
+            raise ConfigError(f"{where} ({name}): `proves` must be a string.")
+        gates.append(
+            Gate(
+                name=name,
+                run=run.strip() if run else "",
+                tier=tier,
+                proves=proves,
+                needs=tuple(needs),
+                uses=uses.strip() if uses else "",
+            )
+        )
+
+    return Project(project=project, gates=tuple(gates), env=dict(env), source=path)

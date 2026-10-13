@@ -1,0 +1,230 @@
+"""Prove the secrets scanner works, in both directions, then scan the tree.
+
+A `.gitleaks.toml` that exists and prevents nothing is the common failure: the
+default ruleset does not flag a password inside a connection URI, so a config
+that only extends the defaults goes green while a live credential sits in a
+tracked file. Running the scanner is not enough — the scanner must be shown to
+*flag* a planted secret and to *pass* a legitimate fixture.
+
+Both directions matter because a scanner that fails everything is as broken as
+one that fails nothing, and both have shipped. The second direction is also
+what keeps the first honest: the tempting fix for a false positive is to
+allowlist the whole test tree, which makes the scanner useless again.
+
+Canaries are declared in `ci.toml`:
+
+    [secrets]
+    config = ".gitleaks.toml"
+    paths  = ["."]                       # directories to scan for real findings
+
+    [[secrets.canaries]]
+    name   = "production-database-password shape"
+    body   = 'DATABASE_URL = "postgresql://user:Secret-2026@db.example.io:5432/app"'
+    flag   = true                        # this one MUST be flagged
+
+    [[secrets.canaries]]
+    name   = "test fixture"
+    body   = 'API_KEY = "sk_test_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'
+    flag   = false                       # this one must NOT be flagged
+
+The binary is resolved from `GITLEAKS_BIN`, else `PATH`. A missing binary is a
+failure with install instructions, never a skip: a secrets scan that did not
+run has verified nothing.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Canary:
+    name: str
+    body: str
+    flag: bool
+
+
+def _binary() -> str:
+    explicit = os.environ.get("GITLEAKS_BIN")
+    if explicit:
+        return explicit
+    found = shutil.which("gitleaks")
+    if not found:
+        raise RuntimeError(
+            "gitleaks not found. Install it, or set GITLEAKS_BIN.\n"
+            "  macOS:  brew install gitleaks\n"
+            "  or:     https://github.com/gitleaks/gitleaks/releases"
+        )
+    return found
+
+
+def scan(directory: Path, config: Path) -> set[str]:
+    """The basenames of files gitleaks flagged under `directory`."""
+    binary = _binary()
+    with tempfile.TemporaryDirectory() as tmp:
+        report = Path(tmp) / "report.json"
+        proc = subprocess.run(
+            [
+                binary,
+                "detect",
+                "--no-git",
+                "--source",
+                str(directory),
+                "--config",
+                str(config),
+                "--redact",
+                "--report-format",
+                "json",
+                "--report-path",
+                str(report),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        # gitleaks exits 1 when it finds something; that is not an error here.
+        if proc.returncode not in (0, 1):
+            raise RuntimeError(
+                f"gitleaks exited {proc.returncode}\n{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}"
+            )
+        if not report.is_file():
+            return set()
+        findings = json.loads(report.read_text() or "[]")
+    return {Path(f["File"]).name for f in findings}
+
+
+def _tracked_tree(root: Path) -> Path:
+    """A staging directory holding the tracked files as they are on disk.
+
+    Scanning the working tree with `--no-git` walks `node_modules`, `.venv` and
+    every build output — 400 s and counting on a project this size, because
+    gitleaks ignores `.gitignore` in that mode. The files that matter are the
+    ones git tracks, and the content that matters is what is on disk *now*, so
+    an uncommitted secret is caught. `git archive HEAD` would miss exactly that
+    case; `git ls-files` plus a copy does not.
+
+    A project without git raises, and the caller reports it rather than
+    silently scanning the wrong set.
+    """
+    import shutil
+    import subprocess
+
+    listing = subprocess.run(
+        ["git", "ls-files", "-z"],
+        cwd=root,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if listing.returncode != 0:
+        raise RuntimeError("not a git repository; cannot determine the tracked files")
+
+    staging = Path(tempfile.mkdtemp(prefix="llocal-ci-secrets-"))
+    for raw in listing.stdout.split(b"\0"):
+        if not raw:
+            continue
+        rel = raw.decode("utf-8", errors="surrogateescape")
+        source = root / rel
+        if not source.is_file():  # a tracked file deleted in the working tree
+            continue
+        destination = staging / rel
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            shutil.copyfile(source, destination)
+        except OSError:
+            continue
+    return staging
+
+
+def run(root: Path, config_rel: str, canaries: list[Canary], paths: list[str]) -> int:
+    """Canary the scanner, then scan the tracked tree. Non-zero on any failure."""
+    config = root / config_rel
+    if not config.is_file():
+        print(f"ERROR: {config} is missing")
+        return 2
+
+    failures = 0
+
+    # Direction 1 and 2: the canaries.
+    for canary in canaries:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "sample.py").write_text(canary.body + "\n")
+            got = "sample.py" in scan(directory, config)
+        ok = got is canary.flag
+        expected = "flagged" if canary.flag else "not flagged"
+        print(f"  {'PASS' if ok else 'FAIL'}  {canary.name}: expected {expected}, got {'flagged' if got else 'not flagged'}")
+        failures += not ok
+
+    # Direction 3: the real tree. `paths` names subdirectories of the tracked
+    # set to scan; "." means all of it.
+    try:
+        staging = _tracked_tree(root)
+    except RuntimeError as exc:
+        print(f"ERROR: {exc}")
+        return 2
+    try:
+        for rel in paths:
+            target = staging if rel in (".", "") else staging / rel
+            flagged = scan(target, config)
+            print(f"  {'PASS' if not flagged else 'FAIL'}  scan {rel}: {len(flagged)} finding(s)")
+            if flagged:
+                print(f"        {sorted(flagged)}")
+            failures += bool(flagged)
+    finally:
+        import shutil
+
+        shutil.rmtree(staging, ignore_errors=True)
+
+    if failures:
+        print(f"\n{failures} secrets check(s) FAILED")
+        print(
+            "If a canary that must be flagged was not, the custom rule in the config "
+            "is missing or was narrowed. Do not fix a false positive by allowlisting "
+            "the directory holding the fixture — that is what makes the scanner useless."
+        )
+        return 1
+
+    print(f"\nall {len(canaries) + len(paths)} secrets checks passed")
+    return 0
+
+
+def _from_config(root: Path) -> tuple[str, list[Canary], list[str]]:
+    """Read the `[secrets]` table from the project's ci.toml."""
+    import tomllib
+
+    raw = tomllib.loads((root / "ci.toml").read_text(encoding="utf-8"))
+    table = raw.get("secrets")
+    if not isinstance(table, dict):
+        raise ValueError("ci.toml has no [secrets] table")
+    config = table.get("config", ".gitleaks.toml")
+    paths = table.get("paths", ["."])
+    canaries = [
+        Canary(name=c["name"], body=c["body"], flag=bool(c["flag"]))
+        for c in table.get("canaries", [])
+    ]
+    return config, canaries, list(paths)
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(prog="llocal-ci secrets")
+    parser.add_argument("--project-root", default=".")
+    args = parser.parse_args(argv)
+    root = Path(args.project_root).resolve()
+    try:
+        config, canaries, paths = _from_config(root)
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"secrets config error: {exc}")
+        return 2
+    return run(root, config, canaries, paths)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

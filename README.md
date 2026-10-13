@@ -1,0 +1,132 @@
+# llocal-ci
+
+Run a project's CI locally, from a declarative `ci.toml`. No hosted runner, no
+billing, no green badge that means nothing.
+
+A hosted CI system can stop enforcing anything without saying so — an expired
+account, a runner that never starts, a workflow file kept in a directory nobody
+reads. A check you cannot watch run is not a check. This tool runs the same
+gates on the machine the code is written on, reports each one honestly, and
+exits non-zero when one fails.
+
+## Install
+
+```bash
+uv tool install --editable ~/src/pjs/llocal-ci
+```
+
+One copy of the tool, shared by every project on the machine. A project that
+vendored its own copy would drift from the others the moment one is fixed.
+
+## Use
+
+```bash
+cd ~/src/pjs/wakili
+llocal-ci                 # the default tier: fast + full, no browser
+llocal-ci --tier fast     # the inner loop
+llocal-ci --only ruff-check
+llocal-ci --list
+```
+
+Or through a Makefile target, so the project has one entry point:
+
+```make
+ci:
+	llocal-ci --tier default
+```
+
+## Configure
+
+A project declares its gates in `ci.toml` at the repo root. The tool knows
+nothing about any project; the declaration is the only place a gate is named.
+
+```toml
+project = "wakili"                    # names the protected database
+
+[env]                                 # exported to every gate
+DATABASE_URL = "postgresql+asyncpg://wakili:wakili@localhost:5432/wakili_test"
+
+[[gates]]
+name   = "ruff-check"
+run    = "uv run ruff check ."
+tier   = "fast"
+proves = "lint"
+
+[[gates]]
+name   = "migration-chain"
+run    = "uv run python scripts/ci_migration_chain.py"
+tier   = "default"
+needs  = ["db"]
+proves = "the chain builds from 001 on an empty database"
+```
+
+Fields: `name` (unique, used by `--only`), `run` **or** `uses`, `tier`, `proves`
+(one line, printed in the summary), `needs` (any of `db`, `redis`, `docker`,
+`network`).
+
+Tiers, in execution order: `fast`, `default`, `e2e`, `a11y`, `live`,
+`security`, `docker`. `default` includes everything in `fast`.
+
+## Gates the tool ships
+
+Declare one with `uses` instead of `run`:
+
+```toml
+[[gates]]
+name  = "quality-ratchet"
+uses  = "ratchet"
+tier  = "fast"
+proves = "no lint/type regression over the baseline"
+
+[[gates]]
+name  = "secrets"
+uses  = "secrets"
+tier  = "default"
+proves = "the secrets scanner flags a planted secret and passes a fixture"
+```
+
+- **`ratchet`** — counts may not increase over a baseline JSON file. Checks are
+  declared under `[ratchet]`; each runs a command and counts its output
+  (`json-array`, `pyright`, `stdout-int`, or `regex:<pattern>`). It only ever
+  reads the baseline, so it cannot silently loosen.
+- **`secrets`** — runs gitleaks in both directions: a planted secret must be
+  flagged, a legitimate fixture must not, and the tree is then scanned for real.
+  A scanner that fails everything is as broken as one that fails nothing.
+
+## The guard
+
+Every DSN the runner exports is checked before any command runs. A gate pointed
+at a protected database — a production restore on a laptop, a shared staging
+box — fails with no DDL issued. The maintenance database `postgres` is refused
+unconditionally.
+
+```bash
+CI_PROTECTED_DATABASES="wakili,staging" llocal-ci
+```
+
+An **empty** DSN is a refusal, not a skip: a gate handed no database measures
+nothing, and a check that measures nothing must fail rather than report success.
+
+## What it will not do
+
+- Report a **skip** as a pass. A gate whose `needs` is absent is printed as
+  `SKIP:<reason>` and excluded from the pass tally.
+- Read a gate's status through a pipe. Each command's output goes to a log file
+  and the exit status is read directly — `pytest | tail -5` returns tail's
+  status and a red suite reads green.
+- Exit 0 having run nothing. A run asked to verify something that verified
+  nothing fails.
+
+## Canary
+
+A dispatcher you have never watched fail is not evidence it can fail:
+
+```bash
+llocal-ci --canary     # every command becomes `false`; every gate must FAIL
+```
+
+## Tests
+
+```bash
+cd ~/src/pjs/llocal-ci && uv run pytest -q
+```
