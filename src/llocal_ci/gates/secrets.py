@@ -98,6 +98,17 @@ def scan(directory: Path, config: Path) -> set[str]:
     return {Path(f["File"]).name for f in findings}
 
 
+#: Files excluded from the scanned tree because the gate itself requires them
+#: to contain a secret-shaped string. `ci.toml` declares the canaries, and one
+#: of them is a production-password shape *by design* — that is the whole point
+#: of a positive canary — so scanning it flags the declaration and fails every
+#: run, for every project that uses this gate. A gate that cannot pass is
+#: indistinguishable from no gate, and the fix people reach for is to widen the
+#: gitleaks allowlist, which is what makes the scanner useless. The declaration
+#: file is excluded here instead, once, in the tool.
+_DECLARATION_FILES = frozenset({"ci.toml"})
+
+
 def _tracked_tree(root: Path) -> Path:
     """A staging directory holding the tracked files as they are on disk.
 
@@ -129,6 +140,8 @@ def _tracked_tree(root: Path) -> Path:
         if not raw:
             continue
         rel = raw.decode("utf-8", errors="surrogateescape")
+        if Path(rel).name in _DECLARATION_FILES:
+            continue
         source = root / rel
         if not source.is_file():  # a tracked file deleted in the working tree
             continue
