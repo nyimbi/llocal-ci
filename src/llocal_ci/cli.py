@@ -311,6 +311,11 @@ def _parser() -> argparse.ArgumentParser:
         help="compare against a recorded run even though the tree has changed since",
     )
     parser.add_argument(
+        "--notify",
+        action="store_true",
+        help="send the run's outcome to every [[notify]] target whose events cover it",
+    )
+    parser.add_argument(
         "--report",
         default=None,
         nargs="?",
@@ -629,6 +634,20 @@ def main(argv: list[str] | None = None) -> int:
         repeat=max(1, args.repeat),
     )
     write_manifest(outcome, project, path)
+
+    if args.notify and project.notify:
+        from .notify import dispatch, report as notify_report
+
+        # After the manifest, so the notification is built from the record
+        # rather than from the live run: the two can then never describe
+        # different runs. And never part of the exit code — a webhook that is
+        # down is not a defect in the tree.
+        outcomes = dispatch(
+            list(project.notify), run_dir, outcome.run_id,
+            project=project.project, exit_code=outcome.exit_code(),
+        )
+        if not args.json and not args.events:
+            print(notify_report(outcomes))
 
     if args.json:
         print(json.dumps(outcome.as_dict(project.project, str(path)), indent=2, sort_keys=True))

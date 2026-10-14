@@ -1,0 +1,269 @@
+"""Tell somebody a run finished, when the run is one they are not watching.
+
+The long tiers — `e2e`, `live`, `security` — are the ones worth having and the
+ones nobody sits through. A notification is what makes them usable unattended,
+and without it the honest use of a ten-minute tier is not to run it.
+
+Four rules, each a way a notifier goes wrong:
+
+**A notification target is a credential.** A Slack webhook URL *is* the
+credential — anyone holding it can post as the integration — so it is read from
+the environment by name and never written into `ci.toml`. The config declares
+`token_env = "SLACK_WEBHOOK"` and the tool reads that variable. A URL written
+into a repository file is a credential committed to the repository, and the
+first thing the config validator does with a `url` key is refuse it.
+
+**The payload is redacted.** A gate's log is what makes a notification worth
+sending, and a failing suite prints its own config — so the same `redact_log`
+the terminal and the report use runs here. A notification lands in a chat
+channel, which is a *shared* destination, and it is the destination with the
+widest audience this tool ever writes to.
+
+**A failed notification is not a failed run.** The run's verdict is about the
+tree. `notify` reports its own failure on stderr and never changes the exit
+code — a run that verified the tree must not report `1` because a webhook was
+down, and an operator who learns that notifications can flip an exit code
+learns to remove the notifications.
+
+**Nothing is sent unless asked.** No config section, no request. A CI tool that
+posts to a channel by default is a tool that gets muted, and a muted channel is
+the same as no notification with more configuration.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .runner import redact_log
+
+#: Kinds, and the body shape each expects. Named rather than inferred from the
+#: URL, because a URL that guesses wrong posts a JSON document into a channel
+#: that expected plain text — which is a notification that arrives as noise.
+KINDS = ("slack", "ntfy", "webhook")
+
+#: Events a notifier may subscribe to. `failure` is the default because it is
+#: the one that is actionable; a channel that receives every green run is a
+#: channel nobody reads, and then the failure is missed too.
+EVENTS = ("failure", "always", "recovery")
+
+TIMEOUT = 10.0
+
+
+@dataclass(frozen=True)
+class Target:
+    name: str
+    kind: str
+    #: The *name* of the environment variable holding the URL. Never the URL.
+    token_env: str
+    events: str = "failure"
+    #: Which gates' output to include. Empty means every failing gate, capped.
+    gates: tuple[str, ...] = ()
+
+    def url(self) -> str:
+        return os.environ.get(self.token_env, "").strip()
+
+
+@dataclass(frozen=True)
+class Outcome:
+    target: str
+    sent: bool
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class Payload:
+    project: str
+    run_id: str
+    exit_code: int
+    passed: int
+    failed: int
+    skipped: int
+    tree: str
+    lines: list[str] = field(default_factory=list)
+
+    def title(self) -> str:
+        if self.exit_code == 0:
+            return f"{self.project}: {self.passed} passed"
+        return f"{self.project}: {self.failed} failed"
+
+    def text(self) -> str:
+        head = (
+            f"{self.project} — run {self.run_id} — tree {self.tree}\n"
+            f"{self.passed} passed, {self.failed} failed, {self.skipped} skipped "
+            f"(exit {self.exit_code})"
+        )
+        return "\n\n".join([head, *self.lines]) if self.lines else head
+
+
+def _body(target: Target, payload: Payload) -> tuple[bytes, str]:
+    """The request body and its content type, per kind."""
+    text = payload.text()
+    if target.kind == "slack":
+        return json.dumps({"text": text}).encode("utf-8"), "application/json"
+    if target.kind == "ntfy":
+        # ntfy takes the message as the raw body and the title as a header, so
+        # a JSON document here would be posted verbatim into the topic.
+        return text.encode("utf-8"), "text/plain; charset=utf-8"
+    return json.dumps({
+        "project": payload.project,
+        "run_id": payload.run_id,
+        "exit_code": payload.exit_code,
+        "counts": {
+            "passed": payload.passed,
+            "failed": payload.failed,
+            "skipped": payload.skipped,
+        },
+        "tree": payload.tree,
+        "title": payload.title(),
+        "text": text,
+    }).encode("utf-8"), "application/json"
+
+
+def _headers(target: Target, content_type: str) -> dict[str, str]:
+    headers = {"Content-Type": content_type, "User-Agent": "llocal-ci"}
+    if target.kind == "ntfy":
+        headers["Title"] = "llocal-ci"
+    return headers
+
+
+def send(target: Target, payload: Payload, *, timeout: float = TIMEOUT) -> Outcome:
+    """POST the payload, and report what happened without raising.
+
+    A notifier that raises turns a webhook's outage into the run's failure. The
+    run's verdict is about the tree, and this is not.
+    """
+    url = target.url()
+    if not url:
+        return Outcome(
+            target.name, False,
+            f"${target.token_env} is not set, so there is nowhere to send",
+        )
+    body, content_type = _body(target, payload)
+    request = urllib.request.Request(
+        url, data=body, headers=_headers(target, content_type), method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            code = int(response.status)
+    except urllib.error.HTTPError as exc:
+        return Outcome(target.name, False, f"the endpoint answered {exc.code}")
+    except Exception as exc:  # a notifier must not take the run down with it
+        return Outcome(target.name, False, f"{type(exc).__name__}: {exc}")
+    if not 200 <= code < 300:
+        return Outcome(target.name, False, f"the endpoint answered {code}")
+    return Outcome(target.name, True, f"sent ({code})")
+
+
+def wanted(target: Target, exit_code: int) -> bool:
+    """Whether this target's `events` covers this outcome."""
+    if target.events == "always":
+        return True
+    if target.events == "failure":
+        return exit_code != 0
+    return exit_code == 0
+
+
+def payload_for(
+    run_dir: Path,
+    run_id: str,
+    *,
+    project: str,
+    exit_code: int,
+    only: tuple[str, ...] = (),
+    lines: int = 20,
+) -> Payload:
+    """Build the payload from the recorded manifest.
+
+    Read from the manifest rather than from a live `Run` for the same reason the
+    report is: the notification is about a run that has finished, and building
+    it from the record means the two can never describe different runs.
+    """
+    manifest = run_dir / run_id / "manifest.json"
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return Payload(project, run_id, exit_code, 0, 0, 0, "")
+    counts = data.get("counts", {})
+    excerpts: list[str] = []
+    for entry in data.get("gates", []):
+        if entry.get("status") != "FAIL":
+            continue
+        if only and entry.get("name") not in only:
+            continue
+        name = entry.get("name", "?")
+        excerpt = _excerpt(run_dir, run_id, str(entry.get("log") or ""), lines)
+        excerpts.append(f"FAIL {name}\n{excerpt}" if excerpt else f"FAIL {name}")
+    return Payload(
+        project=project,
+        run_id=run_id,
+        exit_code=exit_code,
+        passed=int(counts.get("passed", 0)),
+        failed=int(counts.get("failed", 0)),
+        skipped=int(counts.get("skipped", 0)),
+        tree=str(data.get("tree", "")),
+        lines=excerpts,
+    )
+
+
+def _excerpt(run_dir: Path, run_id: str, log: str, lines: int) -> str:
+    """The last few lines of a failing gate's log, redacted.
+
+    Redacted because a notification lands in a chat channel — a shared
+    destination, and the one with the widest audience this tool ever writes to.
+    """
+    if not log:
+        return ""
+    path = Path(log)
+    if not path.is_absolute():
+        path = run_dir / run_id / path
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            window: list[str] = []
+            for line in handle:
+                window.append(line)
+                if len(window) > lines:
+                    del window[0]
+    except OSError:
+        return ""
+    return redact_log("".join(window)).rstrip()
+
+
+def dispatch(
+    targets: list[Target],
+    run_dir: Path,
+    run_id: str,
+    *,
+    project: str,
+    exit_code: int,
+) -> list[Outcome]:
+    """Send to every target whose `events` covers this outcome."""
+    outcomes: list[Outcome] = []
+    for target in targets:
+        if not wanted(target, exit_code):
+            continue
+        payload = payload_for(
+            run_dir, run_id, project=project, exit_code=exit_code,
+            only=target.gates,
+        )
+        outcomes.append(send(target, payload))
+    return outcomes
+
+
+def report(outcomes: list[Outcome]) -> str:
+    if not outcomes:
+        return "no notification was due (no target subscribed to this outcome)"
+    lines = [
+        f"  {'SENT' if o.sent else 'NOT SENT'}  {o.target}: {o.detail}"
+        for o in outcomes
+    ]
+    if not any(o.sent for o in outcomes):
+        lines.append(
+            "  No notification was delivered. The run's verdict is unchanged — "
+            "a webhook that is down is not a defect in the tree."
+        )
+    return "\n".join(lines)

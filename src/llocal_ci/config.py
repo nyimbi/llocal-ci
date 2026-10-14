@@ -49,6 +49,12 @@ GATE_KEYS = frozenset(
     }
 )
 
+#: Notification kinds and the events a target may subscribe to. Enumerated, not
+#: free text: a misspelled kind posts a JSON document into a channel expecting
+#: plain text, which arrives as noise rather than as a notification.
+NOTIFY_KINDS = ("slack", "ntfy", "webhook")
+NOTIFY_EVENTS = ("failure", "always", "recovery")
+
 #: The shapes an `expects` table may take. One kind so far, and named rather
 #: than implied: an unrecognised shape is one `--recheck` cannot re-derive, and
 #: a recheck that cannot re-derive an expectation reports it as still holding.
@@ -69,7 +75,14 @@ CONFIG_NAME = "ci.toml"
 
 #: Top-level keys a `ci.toml` may carry. Checked for the same reason gate keys
 #: are: a misspelled `scan_dsns` is a scan that reads as enabled and is not.
-TOP_KEYS = frozenset({"project", "env", "gates", "scan_dsns", "schema_version"})
+TOP_KEYS = frozenset({"project", "env", "gates", "scan_dsns", "schema_version", "notify"})
+
+#: Keys a `[[notify]]` entry may carry. There is deliberately no `url` here: a
+#: webhook URL *is* the credential — anyone holding it can post as the
+#: integration — and a URL in a repository file is a credential committed to the
+#: repository. The entry names the environment variable instead, so the secret
+#: lives where secrets live and the config is safe to read.
+NOTIFY_KEYS = frozenset({"name", "kind", "token_env", "events", "gates"})
 
 
 @dataclass(frozen=True)
@@ -161,6 +174,10 @@ class Project:
     #: *line* (`# ci-dsn-ok: <reason>`) rather than turning this off, because a
     #: file-wide or repo-wide exemption silently covers the next DSN added.
     scan_dsns: bool = True
+    #: Where to announce a finished run. Empty means announce nothing, which is
+    #: the default: a tool that posts to a channel unasked is a tool that gets
+    #: muted, and a muted channel is no notification with more configuration.
+    notify: tuple = ()
 
     def tier(self, expression: str) -> tuple[Gate, ...]:
         """The gates in a tier *expression*.
@@ -425,6 +442,8 @@ def load(path: Path) -> Project:
     if not isinstance(scan, bool):
         raise ConfigError(f"{path}: `scan_dsns` must be true or false.")
 
+    notify = _notify(raw.get("notify", []), path, {g.name for g in gates})
+
     _validate_dependencies(gates, path)
     return Project(
         project=project,
@@ -432,7 +451,84 @@ def load(path: Path) -> Project:
         env=dict(env),
         source=path,
         scan_dsns=scan,
+        notify=notify,
     )
+
+
+def _notify(entries: object, path: Path, gate_names: set[str]) -> tuple:
+    """Parse `[[notify]]` entries into `notify.Target` objects.
+
+    The validator refuses a `url` key by name rather than ignoring it. A webhook
+    URL is the credential — anyone holding it can post as the integration — and
+    an operator who writes one into `ci.toml` has committed a secret to the
+    repository. Saying so at load is the only moment it can be said.
+    """
+    from .notify import EVENTS, KINDS, Target
+
+    if entries in ([], {}):
+        return ()
+    if not isinstance(entries, list):
+        raise ConfigError(f"{path}: `notify` must be an array of tables ([[notify]]).")
+    out: list[Target] = []
+    seen: set[str] = set()
+    for index, entry in enumerate(entries):
+        where = f"{path}: notify[{index}]"
+        if not isinstance(entry, dict):
+            raise ConfigError(f"{where} is not a table.")
+        unknown = sorted(set(entry) - NOTIFY_KEYS)
+        if unknown:
+            # `url` gets its own sentence: it is the one wrong key an operator
+            # will reach for, and "unknown key" does not explain why.
+            if "url" in unknown:
+                raise ConfigError(
+                    f"{where}: `url` is not accepted. A webhook URL is itself the "
+                    "credential, and ci.toml is a file in the repository. Put the "
+                    "URL in the environment and name the variable with "
+                    '`token_env = "SLACK_WEBHOOK"`.'
+                )
+            raise ConfigError(
+                f"{where}: unknown key(s) {', '.join(unknown)}. Known: "
+                f"{', '.join(sorted(NOTIFY_KEYS))}."
+            )
+        name = entry.get("name")
+        if not name or not isinstance(name, str):
+            raise ConfigError(f"{where} needs a `name` string.")
+        if name in seen:
+            raise ConfigError(f"{where}: duplicate notify name {name!r}.")
+        seen.add(name)
+        kind = entry.get("kind", "webhook")
+        if kind not in KINDS:
+            raise ConfigError(
+                f"{where} ({name}): unknown kind {kind!r}. Known: {', '.join(KINDS)}."
+            )
+        token_env = entry.get("token_env")
+        if not token_env or not isinstance(token_env, str):
+            raise ConfigError(
+                f"{where} ({name}): needs `token_env`, the *name* of the environment "
+                "variable holding the URL."
+            )
+        events = entry.get("events", "failure")
+        if events not in EVENTS:
+            raise ConfigError(
+                f"{where} ({name}): unknown events {events!r}. Known: {', '.join(EVENTS)}."
+            )
+        only = entry.get("gates", [])
+        if not isinstance(only, list) or not all(isinstance(g, str) for g in only):
+            raise ConfigError(f"{where} ({name}): `gates` must be an array of gate names.")
+        missing = [g for g in only if g not in gate_names]
+        if missing:
+            raise ConfigError(
+                f"{where} ({name}): names gate(s) {', '.join(missing)}, which are not "
+                "declared. A filter naming a gate that does not exist matches nothing, "
+                "so the notification would silently never fire."
+            )
+        out.append(
+            Target(
+                name=name, kind=kind, token_env=token_env,
+                events=events, gates=tuple(only),
+            )
+        )
+    return tuple(out)
 
 
 def _string_tuple(entry: dict, key: str, where: str, name: str) -> tuple[str, ...]:

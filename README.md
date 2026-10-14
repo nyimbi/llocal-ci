@@ -240,6 +240,40 @@ network look like a rotted register, and folding it into `HOLDS` is the same
 lie one level down. The exit codes follow: `1` for a moved fact, `3` when
 nothing was re-checked or nothing could be reached.
 
+## Telling somebody the run finished
+
+The long tiers — `e2e`, `live`, `security` — are the ones worth having and the
+ones nobody sits through. `--notify` posts the outcome to every declared target
+whose events cover it, which is what makes them usable unattended.
+
+```toml
+[[notify]]
+name      = "team-chat"
+kind      = "slack"                 # slack | ntfy | webhook
+token_env = "SLACK_WEBHOOK"         # the NAME of the variable, never the URL
+events    = "failure"               # failure | always | recovery
+gates     = ["migration-chain"]     # optional: whose output to include
+```
+
+```bash
+SLACK_WEBHOOK=https://hooks.slack.com/... llocal-ci --notify
+```
+
+Four rules. **A target is a credential** — a webhook URL *is* the credential,
+so `url` is refused by name at load and the config names the environment
+variable instead; a URL in `ci.toml` is a secret committed to the repository.
+**The payload is redacted** through the same `redact_log` the terminal and the
+report use, because a chat channel is a shared destination and the widest
+audience this tool ever writes to. **A failed notification is not a failed
+run**: a webhook that is down never changes the exit code, because an operator
+who learns otherwise learns to remove the notifications. And **nothing is sent
+unless asked** — `[[notify]]` declares where, `--notify` is the decision to
+send.
+
+`failure` is the default event, and the filter on `gates` is checked at load: a
+filter naming a gate that does not exist matches nothing, so the notification
+would silently never fire.
+
 ## Evidence you can attach to a PR
 
 A terminal summary is for the person who watched the run. `--report` renders a
