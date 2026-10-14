@@ -75,6 +75,10 @@ class Gate:
     #: A mutation that must make this gate fail, applied in a scratch worktree.
     #: A gate that has never been watched failing is not evidence it can fail.
     falsify: dict[str, str] = field(default_factory=dict)
+    #: An exclusive resource this gate needs (`db:wakili_svc`, `port:8000`).
+    #: Two gates holding the same lease never run concurrently — the condition
+    #: under which a parallel run is correct rather than lucky.
+    resource: str = ""
 
 
 @dataclass(frozen=True)
@@ -187,6 +191,9 @@ def load(path: Path) -> Project:
             )
         depends_on = _string_tuple(entry, "depends_on", where, name)
         touches = _string_tuple(entry, "touches", where, name)
+        resource = entry.get("resource", "")
+        if not isinstance(resource, str):
+            raise ConfigError(f"{where} ({name}): `resource` must be a string.")
         falsify = entry.get("falsify", {})
         if not isinstance(falsify, dict) or not all(
             isinstance(k, str) and isinstance(v, str) for k, v in falsify.items()
@@ -208,6 +215,7 @@ def load(path: Path) -> Project:
                 depends_on=depends_on,
                 touches=touches,
                 falsify=dict(falsify),
+                resource=resource,
             )
         )
 

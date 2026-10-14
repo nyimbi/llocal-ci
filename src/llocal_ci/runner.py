@@ -23,8 +23,17 @@ import signal
 import subprocess
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from threading import Lock
+
+from .schedule import schedule
+
+#: Guards the log-name allocator, which two concurrent gates can otherwise
+#: interleave: both sanitise to the same name, both see it free, one log
+#: overwrites the other.
+_log_lock = Lock()
 
 from .config import Project
 from .guard import GuardError, guard_dsn
@@ -298,6 +307,7 @@ def run_gates(
     only: str | None = None,
     events: bool = False,
     quiet: bool = False,
+    jobs: int = 1,
 ) -> Run:
     """Execute the decisions in order, guarding DSNs before any command.
 
@@ -327,97 +337,153 @@ def run_gates(
     outcome.started = _utcnow()
     taken_logs: set[str] = set()
 
-    for decision in decisions:
-        gate = decision.gate
-        if only and gate.name != only:
-            continue
+    say = _printer(quiet, events)
+    gates = [d for d in decisions if not only or d.gate.name == only]
+    runnable = [d for d in gates if d.run]
+    for decision in gates:
         if not decision.run:
-            say(f"  SKIP  {gate.name}: {decision.reason}")
-            outcome.results.append(Result(gate.name, "SKIP", 0.0, reason=decision.reason))
-            _emit(events, {"event": "skip", "gate": gate.name, "reason": decision.reason})
-            continue
-
-        gate_env = build_env(project, gate.env)
-
-        # The guard, before anything executes. A refusal is a FAIL. Run it on
-        # the gate's *effective* env: a gate that overrides a DSN is exactly
-        # the case the guard exists for, and checking only the project defaults
-        # would let a per-gate override reach production.
-        try:
-            for var in _guarded_names(gate_env):
-                if var in gate_env:
-                    gate_env[var] = guard_dsn(var, gate_env.get(var), project=project.project)
-        except GuardError as exc:
-            say(f"  FAIL  {gate.name}: {exc}")
-            outcome.results.append(Result(gate.name, "FAIL", 0.0, detail=str(exc)))
-            _emit(events, {"event": "fail", "gate": gate.name, "detail": str(exc)})
-            continue
-
-        log = logs_dir / _log_name(gate.name, taken_logs)
-        taken_logs.add(log.name)
-        command = "false" if canary else gate.run
-        command = _prefix_loader_vars(command, gate_env)
-        timeout = gate.timeout if gate.timeout is not None else DEFAULT_TIMEOUT
-        say(f"  RUN   {gate.name} — {gate.proves or gate.run}")
-        _emit(events, {"event": "start", "gate": gate.name, "command": command, "timeout": timeout})
-        started = time.monotonic()
-        with log.open("w", encoding="utf-8") as handle:
-            proc = subprocess.Popen(
-                command,
-                shell=True,
-                cwd=project.source.parent if project.source else None,
-                stdout=handle,
-                stderr=subprocess.STDOUT,
-                env=gate_env,
-                # Its own session, so a timeout can signal the whole tree the
-                # gate spawned rather than just the shell.
-                start_new_session=True,
-            )
-            try:
-                returncode = proc.wait(timeout=timeout)
-                timed_out = False
-            except subprocess.TimeoutExpired:
-                _kill_group(proc)
-                proc.wait()
-                returncode, timed_out = -9, True
-        elapsed = time.monotonic() - started
-
-        if timed_out:
-            say(f"  FAIL  {gate.name} (timeout after {timeout:.0f}s)")
-            say(f"        log: {log}")
+            say(f"  SKIP  {decision.gate.name}: {decision.reason}")
             outcome.results.append(
-                Result(
-                    gate.name,
-                    "FAIL",
-                    elapsed,
-                    log=log,
-                    detail=f"timeout after {timeout:.0f}s",
-                    timed_out=True,
+                Result(decision.gate.name, "SKIP", 0.0, reason=decision.reason)
+            )
+            _emit(events, {"event": "skip", "gate": decision.gate.name, "reason": decision.reason})
+
+    # Sequential is the default: it is deterministic, its output is readable,
+    # and the resource leases below make concurrency safe rather than making it
+    # correct-by-luck. `--jobs` opts in.
+    if jobs and jobs > 1 and len(runnable) > 1:
+        ordered = schedule(runnable, jobs=jobs)
+    else:
+        ordered = [[d] for d in runnable]
+
+    for wave in ordered:
+        if len(wave) == 1:
+            outcome.results.append(
+                execute_gate(
+                    project, wave[0], logs_dir=logs_dir, taken=taken_logs,
+                    say=say, events=events, canary=canary,
                 )
             )
-            _emit(events, {"event": "fail", "gate": gate.name, "seconds": elapsed, "timed_out": True})
             continue
+        with ThreadPoolExecutor(max_workers=len(wave)) as pool:
+            futures = {
+                pool.submit(
+                    execute_gate, project, d, logs_dir=logs_dir, taken=taken_logs,
+                    say=say, events=events, canary=canary,
+                ): d
+                for d in wave
+            }
+            for future in futures:
+                outcome.results.append(future.result())
 
-        if returncode == 0:
-            say(f"  PASS  {gate.name} ({elapsed:.1f}s)")
-            outcome.results.append(Result(gate.name, "PASS", elapsed, log=log))
-            _emit(events, {"event": "pass", "gate": gate.name, "seconds": round(elapsed, 3)})
-        else:
-            say(f"  FAIL  {gate.name} (exit {returncode}, {elapsed:.1f}s)")
-            say(f"        log: {log}")
-            tail = _tail(log)
-            if tail:
-                say("        " + "\n        ".join(tail.splitlines()))
-            outcome.results.append(
-                Result(gate.name, "FAIL", elapsed, log=log, detail=f"exit {returncode}")
-            )
-            _emit(
-                events,
-                {"event": "fail", "gate": gate.name, "seconds": round(elapsed, 3), "exit": returncode},
-            )
-
+    # Report in declaration order, whatever order the waves executed in. A
+    # report whose order depends on the scheduler's internal grouping is a
+    # report that changes when you add `--jobs`, and a diff between two runs of
+    # the same tree would then show noise.
+    order = {gate.name: index for index, gate in enumerate(project.gates)}
+    outcome.results.sort(key=lambda r: order.get(r.name, len(order)))
     outcome.finished = _utcnow()
     return outcome
+
+
+def _printer(quiet: bool, events: bool):
+    """A progress printer, silent when the output is machine-readable.
+
+    `events` implies quiet: one JSON object per line does not tolerate prose
+    interleaved with it, and a consumer that has to skip human lines to parse
+    the stream is a consumer that will get it wrong.
+    """
+    def say(line: str) -> None:
+        if not quiet and not events:
+            print(line, flush=True)
+    return say
+
+
+def execute_gate(
+    project: Project,
+    decision: Decision,
+    *,
+    logs_dir: Path,
+    taken: set[str],
+    say,
+    events: bool,
+    canary: bool,
+) -> Result:
+    """Guard, run, and classify one gate. Pure in its inputs, so the sequential
+    and parallel drivers share one implementation.
+
+    A second copy of this logic for the concurrent path is how the two diverge
+    — the guarded-env step, the process-group kill, or the timeout would be
+    fixed in one and not the other.
+    """
+    gate = decision.gate
+    gate_env = build_env(project, gate.env)
+
+    # The guard, before anything executes. A refusal is a FAIL. Run it on the
+    # gate's *effective* env: a gate that overrides a DSN is exactly the case
+    # the guard exists for, and checking only the project defaults would let a
+    # per-gate override reach production.
+    try:
+        for var in _guarded_names(gate_env):
+            if var in gate_env:
+                gate_env[var] = guard_dsn(var, gate_env.get(var), project=project.project)
+    except GuardError as exc:
+        say(f"  FAIL  {gate.name}: {exc}")
+        _emit(events, {"event": "fail", "gate": gate.name, "detail": str(exc)})
+        return Result(gate.name, "FAIL", 0.0, detail=str(exc))
+
+    with _log_lock:
+        name = _log_name(gate.name, taken)
+        taken.add(name)
+    log = logs_dir / name
+    command = "false" if canary else gate.run
+    command = _prefix_loader_vars(command, gate_env)
+    timeout = gate.timeout if gate.timeout is not None else DEFAULT_TIMEOUT
+    say(f"  RUN   {gate.name} — {gate.proves or gate.run}")
+    _emit(events, {"event": "start", "gate": gate.name, "command": command, "timeout": timeout})
+    started = time.monotonic()
+    with log.open("w", encoding="utf-8") as handle:
+        proc = subprocess.Popen(
+            command,
+            shell=True,
+            cwd=project.source.parent if project.source else None,
+            stdout=handle,
+            stderr=subprocess.STDOUT,
+            env=gate_env,
+            # Its own session, so a timeout can signal the whole tree the gate
+            # spawned rather than just the shell.
+            start_new_session=True,
+        )
+        try:
+            returncode = proc.wait(timeout=timeout)
+            timed_out = False
+        except subprocess.TimeoutExpired:
+            _kill_group(proc)
+            proc.wait()
+            returncode, timed_out = -9, True
+    elapsed = time.monotonic() - started
+
+    if timed_out:
+        say(f"  FAIL  {gate.name} (timeout after {timeout:.0f}s)")
+        say(f"        log: {log}")
+        _emit(events, {"event": "fail", "gate": gate.name, "seconds": elapsed, "timed_out": True})
+        return Result(
+            gate.name, "FAIL", elapsed, log=log,
+            detail=f"timeout after {timeout:.0f}s", timed_out=True,
+        )
+
+    if returncode == 0:
+        say(f"  PASS  {gate.name} ({elapsed:.1f}s)")
+        _emit(events, {"event": "pass", "gate": gate.name, "seconds": round(elapsed, 3)})
+        return Result(gate.name, "PASS", elapsed, log=log)
+
+    say(f"  FAIL  {gate.name} (exit {returncode}, {elapsed:.1f}s)")
+    say(f"        log: {log}")
+    tail = _tail(log)
+    if tail:
+        say("        " + "\n        ".join(tail.splitlines()))
+    _emit(events, {"event": "fail", "gate": gate.name, "seconds": round(elapsed, 3), "exit": returncode})
+    return Result(gate.name, "FAIL", elapsed, log=log, detail=f"exit {returncode}")
 
 
 def _utcnow() -> str:

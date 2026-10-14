@@ -73,6 +73,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--list", action="store_true", help="list gates and exit")
     parser.add_argument("--run-dir", default=None, help="where gate logs are written")
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=1,
+        metavar="N",
+        help="run up to N independent gates concurrently (default 1: sequential)",
+    )
     parser.add_argument("--json", action="store_true", help="emit the run as JSON")
     parser.add_argument(
         "--events",
@@ -168,6 +175,7 @@ def main(argv: list[str] | None = None) -> int:
         canary=args.canary,
         events=args.events,
         quiet=args.events or args.json,
+        jobs=max(1, args.jobs),
     )
     write_manifest(outcome, project, path)
 
