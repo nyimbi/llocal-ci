@@ -24,7 +24,7 @@ from importlib.metadata import PackageNotFoundError, entry_points, version
 #: The config schema this build implements. Bumped whenever a key is added to a
 #: `[[gates]]` entry or to the top level. A config declaring a higher number
 #: than this is refused rather than run.
-SCHEMA = 6
+SCHEMA = 7
 
 #: Config keys, and the schema version that introduced them. A config using a
 #: key introduced after the version it declares is refused by name.
@@ -57,6 +57,8 @@ FEATURES: dict[str, int] = {
     "quarantine_until": 5,
     # schema 6 — the exit-code contract
     "exits": 6,
+    # schema 7 — negative-result re-verification
+    "expects": 7,
 }
 
 

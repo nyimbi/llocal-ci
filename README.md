@@ -69,7 +69,7 @@ Fields: `name` (unique, used by `--only`), `run` **or** `uses`, `tier`, `proves`
 (one line, printed in the summary), `needs` (any of `db`, `redis`, `docker`,
 `network`), `denies` (`network`; enforced by a sandbox profile where the
 platform has one), `timeout`, `depends_on`, `touches`, `resource`, `retries`,
-`quarantine_until`, `falsify`.
+`quarantine_until`, `falsify`, `exits`, `expects`.
 
 A config states the schema it needs (`schema_version`), and a key introduced
 after that version is refused by name rather than silently dropped — the tool is
@@ -157,6 +157,46 @@ llocal-ci --coverage
 Divergent inputs are not a defect: a frontend and a backend gate legitimately
 never move together. Read each pair against what its `proves` line claims, and
 fix the claim or the `touches` globs.
+
+## Facts that rot
+
+Some of the most useful evidence a gate carries is *negative*: a vendor page
+that returns 404, an endpoint that is not reachable. Those findings are true
+when written and then rot in a particular way — not by becoming false, but by
+their status line changing while their substance holds. A 404 that becomes a
+redirect to a branded 404 page answers 302, and `curl -L` reports 200, so a
+re-checker running the command in the finding concludes the opposite of what
+the finding says.
+
+A gate states the fact in a form a machine can re-derive:
+
+```toml
+[[gates]]
+name    = "vendor-pricing-404"
+run     = "curl -fsS -o /dev/null https://vendor.example/pricing/"
+expects = { kind = "status", url = "https://vendor.example/pricing/",
+            code = 404, on = "2026-10-14" }
+```
+
+```bash
+llocal-ci --recheck
+# HOLDS       vendor-pricing-404: https://vendor.example/pricing/ still answers 404, as recorded on 2026-10-14
+# MOVED       vendor-pricing-404: recorded 404 on 2026-10-14; ... answers 302 today (2026-11-02)
+# UNREACHABLE vendor-pricing-404: could not reach ... — this is a fact about the machine, not about the finding
+```
+
+`--recheck` re-derives the fact from the URL and the code with the standard
+library, so it works without `curl` and cannot be talked into a different
+answer by whatever the gate's shell does. It does not follow redirects, which
+is the behaviour that causes the rot in the first place.
+
+Three verdicts, and the boundaries between them are the point. `HOLDS` is a
+fact re-derived. `MOVED` is a fact that no longer holds, reported with both
+dates and both codes because the question is which side rotted. `UNREACHABLE`
+is a fact about the machine — folding it into `MOVED` makes a laptop without
+network look like a rotted register, and folding it into `HOLDS` is the same
+lie one level down. The exit codes follow: `1` for a moved fact, `3` when
+nothing was re-checked or nothing could be reached.
 
 ## The guard
 

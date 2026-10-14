@@ -45,9 +45,20 @@ GATE_KEYS = frozenset(
     {
         "name", "run", "uses", "tier", "proves", "needs", "denies", "env",
         "timeout", "depends_on", "touches", "falsify", "resource", "retries",
-        "quarantine_until", "exits",
+        "quarantine_until", "exits", "expects",
     }
 )
+
+#: The shapes an `expects` table may take. One kind so far, and named rather
+#: than implied: an unrecognised shape is one `--recheck` cannot re-derive, and
+#: a recheck that cannot re-derive an expectation reports it as still holding.
+EXPECTS_KINDS = ("status",)
+
+#: The keys each kind takes. Checked against the entry's own keys, so a
+#: misspelled `ur1` fails at load rather than leaving a fact nobody re-checks.
+_EXPECTS_KEYS: dict[str, frozenset[str]] = {
+    "status": frozenset({"kind", "url", "code", "on"}),
+}
 
 #: Capabilities the runner can *enforce* a gate does not have. Deliberately
 #: shorter than `NEEDS`: `needs` is a detection, so it can name anything a probe
@@ -121,6 +132,19 @@ class Gate:
     #: a non-zero code outside the set is a **failure of the contract**, which
     #: is a different finding from a gate that found something.
     exits: tuple[int, ...] = ()
+    #: A machine-checkable restatement of what this gate's evidence asserts,
+    #: for a gate whose evidence is a status code. `{kind = "status", url =
+    #: "...", code = 404, on = "2026-10-14"}` says: on that date this URL
+    #: answered 404.
+    #:
+    #: The finding this exists for: a *true* negative finding whose status line
+    #: rotted to the opposite answer. `curl -L` reports 200 once a 404 becomes a
+    #: redirect to a branded 404 page, so a re-checker concludes the opposite of
+    #: what the finding says. The substance of a negative finding is usually
+    #: stable while its status line is not, which is why the expectation records
+    #: the code *and* the date it was observed: `--recheck` re-derives the fact
+    #: and reports the two dates side by side rather than a bare mismatch.
+    expects: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -366,6 +390,7 @@ def load(path: Path) -> Project:
         if not isinstance(resource, str):
             raise ConfigError(f"{where} ({name}): `resource` must be a string.")
         exits = _exit_codes(entry, where, name)
+        expects = _expects(entry, where, name)
         falsify = entry.get("falsify", {})
         if not isinstance(falsify, dict) or not all(
             isinstance(k, str) and isinstance(v, str) for k, v in falsify.items()
@@ -392,6 +417,7 @@ def load(path: Path) -> Project:
                 falsify=dict(falsify),
                 resource=resource,
                 exits=exits,
+                expects=expects,
             )
         )
 
@@ -451,6 +477,69 @@ def _exit_codes(entry: dict, where: str, name: str) -> tuple[int, ...]:
             "contract, it is a typo that reads as one."
         )
     return tuple(value)
+
+
+def _expects(entry: dict, where: str, name: str) -> dict[str, object]:
+    """A machine-checkable expectation, or an empty dict.
+
+    Refused rather than warned about, for the same reason `exits` is: an
+    expectation the tool cannot re-derive is one `--recheck` will report as
+    still holding, which is a control that reports itself applied and is not.
+    Every field a recheck needs is therefore required here — a `status`
+    expectation with no `code` has nothing to compare against.
+    """
+    value = entry.get("expects")
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ConfigError(
+            f"{where} ({name}): `expects` must be a table, e.g. "
+            '`{ kind = "status", url = "https://x/pricing/", code = 404, '
+            'on = "2026-10-14" }`.'
+        )
+    kind = value.get("kind")
+    if kind not in EXPECTS_KINDS:
+        raise ConfigError(
+            f"{where} ({name}): `expects.kind` must be one of "
+            f"{', '.join(EXPECTS_KINDS)}, not {kind!r}. An expectation the tool "
+            "cannot re-derive is one it will report as still holding."
+        )
+    unknown = sorted(set(value) - _EXPECTS_KEYS[kind])
+    if unknown:
+        raise ConfigError(
+            f"{where} ({name}): unknown `expects` key(s) {', '.join(unknown)} for "
+            f"kind {kind!r}. Known: {', '.join(sorted(_EXPECTS_KEYS[kind]))}. "
+            "A misspelled key is a field the recheck silently does not read."
+        )
+    if kind == "status":
+        url = value.get("url")
+        if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+            raise ConfigError(
+                f"{where} ({name}): `expects.url` must be an http(s) URL, not {url!r}."
+            )
+        code = value.get("code")
+        # `bool` is an `int`, so `code = true` would silently mean 1.
+        if not isinstance(code, int) or isinstance(code, bool) or not 100 <= code <= 599:
+            raise ConfigError(
+                f"{where} ({name}): `expects.code` must be an HTTP status integer, "
+                f"not {code!r}."
+            )
+        on = value.get("on")
+        if not isinstance(on, str):
+            raise ConfigError(
+                f"{where} ({name}): `expects.on` must be the ISO date the fact was "
+                "observed. Without it a mismatch cannot say which side rotted."
+            )
+        import datetime
+
+        try:
+            datetime.date.fromisoformat(on)
+        except ValueError:
+            raise ConfigError(
+                f"{where} ({name}): `expects.on` is not an ISO date (YYYY-MM-DD): "
+                f"{on!r}."
+            ) from None
+    return dict(value)
 
 
 def _validate_dependencies(gates: list[Gate], path: Path) -> None:

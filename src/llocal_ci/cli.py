@@ -88,6 +88,15 @@ def _list_verbose(project: Project, gates: tuple) -> int:
             print(f"  timeout  {gate.timeout:g}s")
         if gate.exits:
             print(f"  exits    {', '.join(str(c) for c in gate.exits)}")
+        if gate.expects:
+            # Printed in the resolved form because the whole value of an
+            # expectation is that a machine can re-derive it, and a declaration
+            # nobody has read back is one nobody has checked.
+            print(
+                f"  expects  {gate.expects.get('kind')} "
+                f"{gate.expects.get('url', '')} = {gate.expects.get('code', '')} "
+                f"(observed {gate.expects.get('on', '')})"
+            )
 
         env = build_env(project, gate.env)
         declared = {k: v for k, v in env.items() if k not in inherited}
@@ -208,6 +217,14 @@ def _parser() -> argparse.ArgumentParser:
         help=(
             "find pairs of gates claiming the same `proves` whose declared inputs "
             "never moved together, and exit"
+        ),
+    )
+    parser.add_argument(
+        "--recheck",
+        action="store_true",
+        help=(
+            "re-derive every gate's declared `expects` fact (a URL's status code) "
+            "and report what moved, and exit"
         ),
     )
     parser.add_argument(
@@ -342,7 +359,14 @@ def main(argv: list[str] | None = None) -> int:
     # changed", because the latter is not actionable and gets acknowledged
     # unread.
     run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
-    if not args.list and not args.history and not args.coverage and not args.order:
+    if not (
+        args.list
+        or args.history
+        or args.coverage
+        or args.order
+        or args.recheck
+        or args.health
+    ):
         from . import trust
 
         known = trust.load(run_dir)
@@ -368,6 +392,25 @@ def main(argv: list[str] | None = None) -> int:
         claims = {g.name: g.proves for g in project.gates}
         found = holes(run_dir, claims)
         print(coverage_report(found, examined=examined_pairs(run_dir, claims)))
+        return 0
+
+    if args.recheck:
+        from .recheck import MOVED, UNREACHABLE, recheck, report as recheck_report
+
+        findings = recheck(project.gates)
+        print(recheck_report(findings, declared=len(project.gates)))
+        # A moved fact is a finding that is now asserting something false, which
+        # is a defect in the register rather than a machine condition — so it
+        # exits 1. Unreachable is the machine, and exits 3: nothing failed and
+        # nothing was verified. Collapsing the two would make a laptop without
+        # network look like a rotted finding.
+        if any(f.verdict == MOVED for f in findings):
+            return 1
+        if not findings or any(f.verdict == UNREACHABLE for f in findings):
+            # Nothing declared is *also* nothing verified. Exiting 0 there is
+            # this tool's own defect class: a mode that checked nothing and
+            # reported success.
+            return 3
         return 0
 
     if args.order:
