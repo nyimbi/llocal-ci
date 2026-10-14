@@ -1,0 +1,222 @@
+"""Two gates claiming the same jurisdiction that never watch the same change.
+
+A coverage hole is invisible in the config: both gates have a `proves` line, both
+have `touches` globs, both pass. The hole is that no single edit has ever
+exercised both, so a defect in the intersection is caught by neither — and the
+report that says "12 passed" is what makes it invisible.
+
+The evidence is the input digest every result records, which is the same value
+the cache is keyed on. A pair that agrees on *some* runs is a pair that shares
+jurisdiction; a pair that agrees on none is two gates wearing one claim.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from llocal_ci.coverage import MIN_SUPPORT, holes, report
+
+
+def _manifest(run_dir: Path, run_id: str, gates: list[dict]) -> None:
+    directory = run_dir / run_id
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "manifest.json").write_text(
+        json.dumps({"run_id": run_id, "gates": gates}), encoding="utf-8"
+    )
+
+
+def _pair(run_dir: Path, left: list[str], right: list[str]) -> None:
+    """Interleave two gates' series into shared manifests, oldest first."""
+    for i, (a, b) in enumerate(zip(left, right)):
+        _manifest(
+            run_dir,
+            f"2026010{i + 1}T000000-abc",
+            [
+                {"name": "a", "status": "PASS", "inputs": a},
+                {"name": "b", "status": "PASS", "inputs": b},
+            ],
+        )
+
+
+CLAIM = {"a": "frontend types", "b": "frontend types"}
+
+
+# ── the hole it exists for ──────────────────────────────────────────────────
+
+
+def test_a_pair_that_never_moves_together_is_reported(tmp_path):
+    """`a` changes every run, `b` never does. Both claim frontend types, and no
+    edit has ever exercised both."""
+    run_dir = tmp_path / "r"
+    _pair(run_dir, ["1", "2", "3", "4", "5", "6"], ["x", "x", "x", "x", "x", "x"])
+    found = holes(run_dir, CLAIM)
+    assert len(found) == 1
+    assert found[0].gates == ("a", "b")
+    assert found[0].claim == "frontend types"
+    assert "0 of 5" in found[0].reason
+
+
+def test_a_pair_that_moves_together_is_not_reported(tmp_path):
+    """The control. Two gates watching the same tree agree on every transition,
+    which is exactly the redundancy their shared claim describes."""
+    run_dir = tmp_path / "r"
+    _pair(run_dir, ["1", "2", "3", "4", "5", "6"], ["x", "y", "y", "z", "z", "w"])
+    assert holes(run_dir, CLAIM) == []
+
+
+def test_one_agreement_out_of_five_is_not_a_pattern(tmp_path):
+    """A single agreement is a coincidence. Reporting it would make the
+    diagnostic noise, and a noisy diagnostic gets turned off."""
+    run_dir = tmp_path / "r"
+    _pair(run_dir, ["1", "2", "3", "4", "5", "6"], ["x", "x", "x", "x", "x", "y"])
+    # `a` moves on every transition; `b` moves only on the last one.
+    found = holes(run_dir, CLAIM)
+    assert found == [], "they agreed once, so they are not disjoint"
+
+
+# ── the evidence threshold ──────────────────────────────────────────────────
+
+
+def test_too_few_runs_is_not_enough_evidence(tmp_path):
+    """Below the support threshold the answer is "not enough evidence", and
+    saying anything weaker is how a diagnostic earns a reputation for noise."""
+    run_dir = tmp_path / "r"
+    _pair(run_dir, ["1", "2", "3", "4"], ["x", "x", "x", "x"])
+    assert holes(run_dir, CLAIM) == []
+    assert MIN_SUPPORT >= 5, "the threshold is the thing this test is about"
+
+
+def test_exactly_the_threshold_fires(tmp_path):
+    """The boundary, checked from the firing side: `min_support` shared runs
+    means `min_support - 1` transitions, and all of them disagree."""
+    run_dir = tmp_path / "r"
+    _pair(run_dir, ["1", "2", "3", "4", "5", "6"], ["x", "x", "x", "x", "x", "x"])
+    assert len(holes(run_dir, CLAIM, min_support=5)) == 1
+    assert holes(run_dir, CLAIM, min_support=6) == []
+
+
+# ── what is not evidence ────────────────────────────────────────────────────
+
+
+def test_gates_claiming_different_things_are_not_compared(tmp_path):
+    """The check is about a *shared* claim. Two gates watching different trees
+    with different promises are two gates doing their jobs."""
+    run_dir = tmp_path / "r"
+    _pair(run_dir, ["1", "2", "3", "4", "5", "6"], ["x", "x", "x", "x", "x", "x"])
+    assert holes(run_dir, {"a": "frontend types", "b": "backend types"}) == []
+
+
+def test_a_gate_with_no_claim_is_not_compared(tmp_path):
+    run_dir = tmp_path / "r"
+    _pair(run_dir, ["1", "2", "3", "4", "5", "6"], ["x", "x", "x", "x", "x", "x"])
+    assert holes(run_dir, {"a": "frontend types", "b": ""}) == []
+
+
+def test_a_gate_with_no_declared_inputs_is_not_evidence(tmp_path):
+    """A gate declaring no `touches` records an empty digest. It is not "no
+    change" — it is "inputs unknown", and treating the two as equal would let a
+    gate that declared nothing satisfy a coverage claim."""
+    run_dir = tmp_path / "r"
+    _pair(run_dir, ["1", "2", "3", "4", "5", "6"], ["", "", "", "", "", ""])
+    assert holes(run_dir, CLAIM) == []
+
+
+def test_a_skipped_gate_is_not_evidence(tmp_path):
+    """A skip observed nothing, so it has no input digest to contribute."""
+    run_dir = tmp_path / "r"
+    for i in range(6):
+        _manifest(
+            run_dir,
+            f"2026010{i + 1}T000000-abc",
+            [
+                {"name": "a", "status": "PASS", "inputs": str(i)},
+                {"name": "b", "status": "SKIP", "inputs": ""},
+            ],
+        )
+    assert holes(run_dir, CLAIM) == []
+
+
+def test_a_skip_carrying_a_digest_is_still_not_evidence(tmp_path):
+    """The status filter, tested against the manifest shape it exists for.
+
+    The runner writes an empty digest on a skip, so the emptiness check alone
+    silences this case and the status filter would be untested — a canary
+    proves it: removing the filter leaves every other test green. The manifest
+    is a file on disk, though, written by whichever build ran, and a skip that
+    carries a digest is exactly what an older or newer writer produces. A
+    skipped gate did not look, so its digest is not evidence about what it
+    looks at, whatever the field says.
+    """
+    run_dir = tmp_path / "r"
+    for i in range(6):
+        _manifest(
+            run_dir,
+            f"2026010{i + 1}T000000-abc",
+            [
+                {"name": "a", "status": "PASS", "inputs": str(i)},
+                {"name": "b", "status": "SKIP", "inputs": "x"},
+            ],
+        )
+    assert holes(run_dir, CLAIM) == []
+
+
+def test_a_corrupt_manifest_does_not_crash_the_reader(tmp_path):
+    run_dir = tmp_path / "r"
+    _pair(run_dir, list("1234567"), ["x"] * 7)
+    (run_dir / "20260101T000000-abc" / "manifest.json").write_text("{", encoding="utf-8")
+    assert len(holes(run_dir, CLAIM)) == 1, "the rest of the history still counts"
+
+
+def test_no_history_reports_nothing(tmp_path):
+    assert holes(tmp_path / "empty", CLAIM) == []
+
+
+# ── the report ──────────────────────────────────────────────────────────────
+
+
+def test_the_report_names_both_gates_and_the_claim(tmp_path):
+    run_dir = tmp_path / "r"
+    _pair(run_dir, ["1", "2", "3", "4", "5", "6"], ["x", "x", "x", "x", "x", "x"])
+    text = report(holes(run_dir, CLAIM))
+    assert "a + b" in text and "frontend types" in text
+
+
+def test_the_report_says_divergence_is_not_a_defect(tmp_path):
+    """Two gates may legitimately watch different trees. A diagnostic that
+    reads as a verdict gets acted on as one."""
+    run_dir = tmp_path / "r"
+    _pair(run_dir, ["1", "2", "3", "4", "5", "6"], ["x", "x", "x", "x", "x", "x"])
+    text = report(holes(run_dir, CLAIM))
+    assert "not a defect" in text
+    assert "not causation" in text
+
+
+def test_an_empty_report_says_the_question_was_never_put():
+    """`no hole` and `nothing to compare` are different answers. Printing the
+    first from no history is a positive claim built on nothing — the
+    fail-toward-clean shape the whole tool refuses."""
+    text = report([])
+    assert "no pair of gates has enough shared history" in text
+    assert "no coverage hole" not in text
+
+
+def test_a_clean_report_names_how_many_pairs_were_compared(tmp_path):
+    """The other direction: with history and no finding, the report says what
+    it looked at, so a quiet result is readable rather than blank."""
+    run_dir = tmp_path / "r"
+    _pair(run_dir, ["1", "2", "3", "4", "5", "6"], ["x", "y", "y", "z", "z", "w"])
+    from llocal_ci.coverage import examined_pairs
+
+    text = report(holes(run_dir, CLAIM), examined=examined_pairs(run_dir, CLAIM))
+    assert "all 1 pair(s)" in text
+
+
+def test_examined_pairs_counts_only_comparable_pairs(tmp_path):
+    run_dir = tmp_path / "r"
+    _pair(run_dir, ["1", "2", "3"], ["x", "x", "x"])  # 2 transitions: too few
+    from llocal_ci.coverage import examined_pairs
+
+    assert examined_pairs(run_dir, CLAIM) == 0
+    _pair(run_dir, list("456789"), ["y"] * 6)  # now 7 transitions
+    assert examined_pairs(run_dir, CLAIM) == 1

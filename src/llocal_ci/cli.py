@@ -203,6 +203,14 @@ def _parser() -> argparse.ArgumentParser:
         help="propose `depends_on` edges from co-failure in the history, and exit",
     )
     parser.add_argument(
+        "--coverage",
+        action="store_true",
+        help=(
+            "find pairs of gates claiming the same `proves` whose declared inputs "
+            "never moved together, and exit"
+        ),
+    )
+    parser.add_argument(
         "--health",
         action="store_true",
         help="score each gate on its history and exit (which gates are worth their runtime)",
@@ -324,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
     # changed", because the latter is not actionable and gets acknowledged
     # unread.
     run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
-    if not args.list and not args.history:
+    if not args.list and not args.history and not args.coverage and not args.order:
         from . import trust
 
         known = trust.load(run_dir)
@@ -342,6 +350,15 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{gate.tier:9} {gate.name:22} {gate.proves or gate.run}{depends}")
             return 0
         return _list_verbose(project, gates)
+
+    if args.coverage:
+        from .coverage import examined_pairs, holes, report as coverage_report
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        claims = {g.name: g.proves for g in project.gates}
+        found = holes(run_dir, claims)
+        print(coverage_report(found, examined=examined_pairs(run_dir, claims)))
+        return 0
 
     if args.order:
         from .history import propose_dependencies

@@ -140,6 +140,24 @@ excluded from every rate: a gate cached 400 times and run twice has two samples,
 and a "has not failed in 402 runs" suspicion built on cache hits is built on
 nothing.
 
+`--coverage` finds the holes two gates both appear to cover. Every result records
+a digest of the content of the files its gate declared it `touches`, so two gates
+that claim the same `proves` and whose inputs *never moved together* are two
+gates wearing one claim — a defect in the intersection is caught by neither. It
+reports the claim it contradicts and the run count the finding rests on, and says
+"not enough shared history" rather than "clean" when there is nothing to compare.
+
+```bash
+llocal-ci --coverage
+# a + b
+#   both claim 'frontend types', and their declared inputs moved together in
+#   0 of 6 runs — one is watching changes the other never sees
+```
+
+Divergent inputs are not a defect: a frontend and a backend gate legitimately
+never move together. Read each pair against what its `proves` line claims, and
+fix the claim or the `touches` globs.
+
 ## The guard
 
 Every DSN the runner exports is checked before any command runs. A gate pointed

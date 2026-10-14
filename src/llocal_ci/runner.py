@@ -137,6 +137,18 @@ class Result:
     #: the gate did not do what it declared, the second says the tree is wrong.
     #: Both fail the run, and the operator's next move differs.
     contract_breach: bool = False
+    #: A digest of the content of the files this gate declares it `touches`,
+    #: empty when it declares none or when it did not run. This is the same
+    #: value the cache is keyed on, recorded here so history can be mined for
+    #: *input divergence*: two gates whose declared inputs never move together
+    #: are not looking at the same thing, whatever their `proves` lines claim
+    #: (`coverage.py`).
+    #:
+    #: A skipped gate carries `""`, because the field answers "what did this
+    #: gate observe", and a skip observed nothing. Recording the digest for a
+    #: gate that never looked would let a permanently-skipped gate satisfy a
+    #: coverage claim.
+    inputs: str = ""
 
 
 @dataclass
@@ -262,6 +274,7 @@ class Run:
                     "cached_from": r.cached_from,
                     "quarantined_until": r.quarantined_until,
                     "contract_breach": r.contract_breach,
+                    "inputs": r.inputs,
                     "log": str(r.log) if r.log else None,
                 }
                 for r in self.results
@@ -641,6 +654,10 @@ def execute_gate(
     fixed in one and not the other.
     """
     gate = decision.gate
+    # The declared inputs' content digest, computed once. Recorded on every
+    # result so history can answer a question no single run can: did two gates
+    # that claim the same jurisdiction ever look at the same change?
+    inputs = cache.fingerprint(root, gate) if root is not None else ""
 
     # A cache hit is checked *after* the guard and the sandbox plan, never
     # before: those two are properties of this run's configuration, and a
@@ -667,6 +684,7 @@ def execute_gate(
                 detail=f"cached {hit.status} from an earlier run on identical inputs",
                 cached_from=hit.when,
                 start_offset=0.0,
+                inputs=inputs,
             )
 
     gate_env = build_env(project, gate.env)
@@ -682,7 +700,7 @@ def execute_gate(
     except GuardError as exc:
         say(f"  FAIL  {gate.name}: {exc}")
         _emit(events, {"event": "fail", "gate": gate.name, "detail": str(exc)})
-        return Result(gate.name, "FAIL", 0.0, detail=str(exc))
+        return Result(gate.name, "FAIL", 0.0, detail=str(exc), inputs=inputs)
 
     with _log_lock:
         name = _log_name(gate.name, taken)
@@ -737,7 +755,7 @@ def execute_gate(
         return Result(
             gate.name, "FLAKY", elapsed, log=log, attempts=attempts,
             detail=f"failed ({first_failure}) then passed on attempt {attempts}",
-            start_offset=offset,
+            start_offset=offset, inputs=inputs,
         )
     if timed_out:
         excused = _quarantine(gate)
@@ -751,7 +769,7 @@ def execute_gate(
         return Result(
             gate.name, "FAIL", elapsed, log=log, attempts=attempts,
             detail=f"timeout after {timeout:.0f}s", timed_out=True,
-            start_offset=offset, quarantined_until=excused,
+            start_offset=offset, quarantined_until=excused, inputs=inputs,
         )
     if returncode == 0:
         say(f"  PASS  {gate.name} ({elapsed:.1f}s)")
@@ -762,7 +780,8 @@ def execute_gate(
                 cache.Entry("", gate.name, "PASS", "", elapsed, _utcnow()),
             )
         return Result(
-            gate.name, "PASS", elapsed, log=log, attempts=attempts, start_offset=offset
+            gate.name, "PASS", elapsed, log=log, attempts=attempts,
+            start_offset=offset, inputs=inputs,
         )
 
     # A breach is a fact about the gate's behaviour, not about the tree, and it
@@ -802,6 +821,7 @@ def execute_gate(
             if breach else f"exit {returncode}"
         ),
         start_offset=offset, quarantined_until=excused, contract_breach=breach,
+        inputs=inputs,
     )
 
 

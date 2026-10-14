@@ -73,6 +73,26 @@ def _inputs(root: Path, gate: Gate) -> list[str] | None:
     return files
 
 
+def fingerprint(root: Path, gate: Gate) -> str:
+    """A digest of the *content* of this gate's declared inputs, or `""`.
+
+    Empty when the gate declares no `touches`, or when its globs matched
+    nothing. The empty value is not "no inputs" — it is "this gate's inputs are
+    unknown", and every consumer must treat it as such. Collapsing it into a
+    value that compares equal across gates is how a coverage claim gets built
+    on a gate that declared nothing.
+
+    Exposed because the cache is not the only consumer. `coverage.py` mines
+    history for two gates whose inputs never move together: a pair that claims
+    the same jurisdiction and has never once been exercised by the same change
+    is a coverage hole that both gates' `proves` lines hide.
+    """
+    inputs = _inputs(root, gate)
+    if not inputs:
+        return ""
+    return _digest(inputs)
+
+
 def key(root: Path, gate: Gate) -> str | None:
     """The gate's cache key, or None when it cannot be cached.
 
