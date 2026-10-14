@@ -115,6 +115,11 @@ llocal-ci --health
 #                                                equally consistent with checking nothing
 ```
 
+`--list --verbose` prints what each gate *will* run — the resolved command, the
+declared environment, the guard's verdict, and whether a declared `denies` is
+actually enforced on this platform. Four separate defects were only visible in
+the resolved form, and finding them by running costs the whole wall clock.
+
 `--order` proposes `depends_on` edges from the history: a gate that has never
 failed except in runs where another gate also failed is a gate that may need to
 run after it. It prints the counts the proposal rests on, because correlation

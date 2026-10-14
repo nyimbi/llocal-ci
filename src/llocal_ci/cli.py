@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
 import shlex
 import sys
 from pathlib import Path
@@ -53,6 +54,74 @@ def _resolve_uses(project: Project, config_path: Path) -> Project:
     return dataclasses.replace(project, gates=tuple(resolved))
 
 
+def _list_verbose(project: Project, gates: tuple) -> int:
+    """What each gate will actually run, without running it.
+
+    `--list` prints a name and a promise. The gap between that and the command
+    is where four separate defects lived: a `uses` gate resolved against the
+    wrong `ci.toml`, a probe aimed at a port the DSN does not name, a `denies`
+    that confines nothing on this platform, and a DSN the guard will refuse.
+    Every one is visible in the resolved form and invisible in the summary, and
+    the cost of finding out by running is the whole wall clock.
+
+    The environment is printed as a diff against the allowlisted operator
+    environment, not whole: a gate's env is mostly inherited and printing it
+    verbatim buries the two variables the gate actually declares.
+    """
+    from . import guard, sandbox
+    from .runner import ENV_ALLOWLIST, LOADER_VARS, build_env
+
+    inherited = {k for k in (*ENV_ALLOWLIST, *LOADER_VARS) if k in os.environ}
+    for gate in gates:
+        print(f"\n{gate.name}  [{gate.tier}]")
+        print(f"  proves   {gate.proves or '(not stated)'}")
+        print(f"  run      {gate.run}")
+        if gate.uses:
+            print(f"  uses     {gate.uses}")
+        if gate.depends_on:
+            print(f"  after    {', '.join(gate.depends_on)}")
+        if gate.needs:
+            print(f"  needs    {', '.join(gate.needs)}")
+        if gate.resource:
+            print(f"  resource {gate.resource}")
+        if gate.timeout is not None:
+            print(f"  timeout  {gate.timeout:g}s")
+
+        env = build_env(project, gate.env)
+        declared = {k: v for k, v in env.items() if k not in inherited}
+        if declared:
+            print("  env      (declared and inherited-from-project; inherited operator vars omitted)")
+            for key in sorted(declared):
+                # Redacted on the same rule the guard's own messages use. A
+                # preview that leaks the credential it refused to use is worse
+                # than no preview: this output is read at a terminal that gets
+                # scrolled back through and pasted into issues.
+                print(f"           {key}={guard._redact(declared[key])}")
+
+        # The guard's verdict, before the run pays for finding out.
+        refused = []
+        for key in sorted(k for k in env if k.endswith(("_URL", "_DSN", "_CONN", "_URI"))):
+            try:
+                guard.guard_dsn(key, env[key], project=project.project)
+            except guard.GuardError as exc:
+                refused.append(str(exc))
+        if refused:
+            print("  GUARD    REFUSES:")
+            for line in refused:
+                print(f"           {line}")
+        elif any(k in env for k in ("DATABASE_URL", "REDIS_URL")):
+            print("  guard    passes")
+
+        confinement = sandbox.plan(gate, path.parent if (path := project.source) else None)
+        if gate.denies:
+            state = "confined" if confinement.confined else "NOT CONFINED"
+            print(f"  denies   {', '.join(gate.denies)} ({state})")
+            if confinement.reason:
+                print(f"           {confinement.reason}")
+    print()
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="llocal-ci",
@@ -76,6 +145,14 @@ def _parser() -> argparse.ArgumentParser:
         help="replace every command with `false`; proves the runner reports failure",
     )
     parser.add_argument("--list", action="store_true", help="list gates and exit")
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help=(
+            "with --list: print each gate's resolved command, effective environment, "
+            "guard verdict, and confinement — what it *will* run, without running it"
+        ),
+    )
     parser.add_argument(
         "--schema",
         action="store_true",
@@ -233,10 +310,12 @@ def main(argv: list[str] | None = None) -> int:
             trust.acknowledge(run_dir, project)
 
     if args.list:
-        for gate in gates:
-            depends = f" after {','.join(gate.depends_on)}" if gate.depends_on else ""
-            print(f"{gate.tier:9} {gate.name:22} {gate.proves or gate.run}{depends}")
-        return 0
+        if not args.verbose:
+            for gate in gates:
+                depends = f" after {','.join(gate.depends_on)}" if gate.depends_on else ""
+                print(f"{gate.tier:9} {gate.name:22} {gate.proves or gate.run}{depends}")
+            return 0
+        return _list_verbose(project, gates)
 
     if args.order:
         from .history import propose_dependencies

@@ -415,3 +415,109 @@ def _write(tmp_path: Path, body: str) -> Path:
     path = tmp_path / "ci.toml"
     path.write_text(body)
     return path
+
+
+# ── D22: what a gate will run, without running it ───────────────────────────
+
+
+def _verbose(tmp_path: Path, body: str, capsys) -> str:
+    from llocal_ci.cli import main
+
+    config = tmp_path / "ci.toml"
+    config.write_text(body, encoding="utf-8")
+    assert main(["--config", str(config), "--list", "--verbose"]) == 0
+    return capsys.readouterr().out
+
+
+def test_verbose_list_shows_the_resolved_command(tmp_path, capsys):
+    """`--list` prints a name and a promise. The gap between that and the
+    command is where the `uses`-resolves-against-the-wrong-config defect lived,
+    and it is invisible in the summary."""
+    out = _verbose(
+        tmp_path,
+        'project = "d"\nschema_version = 5\n'
+        '[[gates]]\nname = "g"\nrun = "pytest -q tests/x"\ntier = "fast"\n'
+        'proves = "x works"\n',
+        capsys,
+    )
+    assert "pytest -q tests/x" in out and "x works" in out
+
+
+def test_verbose_list_names_a_guard_refusal_before_the_run(tmp_path, capsys):
+    """The whole point of the flag: the operator finds out a gate points at a
+    protected database without spending the wall clock to be told."""
+    out = _verbose(
+        tmp_path,
+        'project = "demo"\nschema_version = 5\n'
+        '[env]\nDATABASE_URL = "postgresql://u:p@localhost/demo"\n'
+        '[[gates]]\nname = "g"\nrun = "pytest"\ntier = "fast"\n',
+        capsys,
+    )
+    assert "GUARD    REFUSES" in out
+    assert "names the protected database" in out
+
+
+def test_the_refusal_does_not_print_the_credential(tmp_path, capsys):
+    """A preview that leaks the password it refused to use is worse than no
+    preview — this is the D21 shape, in the new code path."""
+    out = _verbose(
+        tmp_path,
+        'project = "demo"\nschema_version = 5\n'
+        '[env]\nDATABASE_URL = "postgresql://u:hunter2@localhost/demo"\n'
+        '[[gates]]\nname = "g"\nrun = "pytest"\ntier = "fast"\n',
+        capsys,
+    )
+    assert "hunter2" not in out and "***" in out
+
+
+def test_a_typo_d_key_is_a_config_error_not_a_silent_no_op(tmp_path, capsys):
+    """The gate that looked confined and was not. `--verbose` reports the
+    confinement; the loader refuses the misspelling before it can be reported
+    as absent."""
+    from llocal_ci.cli import main
+
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        'project = "d"\nschema_version = 5\n'
+        '[[gates]]\nname = "g"\nrun = "pytest"\ntier = "fast"\ndencies = ["network"]\n',
+        encoding="utf-8",
+    )
+    assert main(["--config", str(config), "--list", "--verbose"]) == 2
+    assert "dencies" in capsys.readouterr().err
+
+
+def test_verbose_list_labels_the_confinement(tmp_path, capsys):
+    """A `denies` the platform cannot enforce reads as a boundary that is not
+    there, and the run itself says so on a line the operator has scrolled past."""
+    from llocal_ci.config import Gate
+    from llocal_ci.sandbox import plan
+
+    expected = "confined" if plan(
+        Gate(name="g", run="pytest", tier="fast", denies=("network",)), tmp_path
+    ).confined else "NOT CONFINED"
+    out = _verbose(
+        tmp_path,
+        'project = "d"\nschema_version = 5\n'
+        '[[gates]]\nname = "g"\nrun = "pytest"\ntier = "fast"\ndenes = ["network"]\n'.replace(
+            "denes", "denies"
+        ),
+        capsys,
+    )
+    assert f"network ({expected})" in out
+
+
+def test_plain_list_stays_terse(tmp_path, capsys):
+    """`--verbose` must not become the default: `--list` is the thing an
+    operator reads to remember a gate's name, and a preview that prints six
+    lines per gate is not that."""
+    from llocal_ci.cli import main
+
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        'project = "d"\nschema_version = 5\n'
+        '[[gates]]\nname = "g"\nrun = "pytest -q"\ntier = "fast"\nproves = "x"\n',
+        encoding="utf-8",
+    )
+    assert main(["--config", str(config), "--list"]) == 0
+    out = capsys.readouterr().out
+    assert out.strip() == "fast      g                      x"
