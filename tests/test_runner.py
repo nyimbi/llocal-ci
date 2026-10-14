@@ -11,7 +11,7 @@ from pathlib import Path
 
 from llocal_ci.config import Gate, Project
 from llocal_ci.registry import decide
-from llocal_ci.runner import run_gates
+from llocal_ci.runner import Run, run_gates
 
 
 def _project(tmp_path: Path, gates: tuple[Gate, ...]) -> Project:
@@ -205,10 +205,61 @@ def test_a_run_that_verified_nothing_exits_non_zero(tmp_path):
         project, decide((gate,), probe=lambda _: False), run_dir=tmp_path / "runs"
     )
     assert run.passed == []
-    assert run.exit_code() == 1
+    # `3`, not `1`: no gate failed. The tree may be fine; the machine has no
+    # database. A wrapper script reading `$?` needs to tell those apart, because
+    # one is a defect to fix in the repository and the other is not.
+    assert run.exit_code() == 3
 
 
 def test_an_empty_gate_set_is_not_a_failure(tmp_path):
     """No gates selected at all is a no-op, not a failed verification."""
     run = run_gates(_project(tmp_path, ()), [], run_dir=tmp_path / "runs")
     assert run.exit_code() == 0
+
+
+# ── D10: two different non-zero codes ───────────────────────────────────────
+
+
+def test_a_failed_gate_and_an_unverified_run_are_distinguishable(tmp_path):
+    """They shared exit 1, and a wrapper reading `$?` could not tell them apart.
+    They call for different actions: one is a defect in the tree, the other is a
+    missing capability — a Makefile target reported a broken build for a
+    database that was not running."""
+    boom = Gate(name="boom", run="false", tier="fast")
+    failed = run_gates(
+        _project(tmp_path, (boom,)), decide((boom,), probe=lambda _: True),
+        run_dir=tmp_path / "r1",
+    )
+    skip = Gate(name="s", run="true", tier="fast", needs=("docker",))
+    unverified = run_gates(
+        _project(tmp_path, (skip,)), decide((skip,), probe=lambda _: False),
+        run_dir=tmp_path / "r2",
+    )
+    assert failed.exit_code() == Run.EXIT_FAILED == 1
+    assert unverified.exit_code() == Run.EXIT_NOTHING_VERIFIED == 3
+    assert failed.exit_code() != unverified.exit_code()
+
+
+def test_a_failure_outranks_nothing_verified(tmp_path):
+    """A run with one real failure and one skip is a failed run, whatever the
+    skip count: the actionable finding wins."""
+    boom = Gate(name="boom", run="false", tier="fast")
+    skip = Gate(name="s", run="true", tier="fast", needs=("docker",))
+    run = run_gates(
+        _project(tmp_path, (boom, skip)),
+        decide((boom, skip), probe=lambda need: need != "docker"),
+        run_dir=tmp_path / "runs",
+    )
+    assert run.exit_code() == Run.EXIT_FAILED
+
+
+def test_three_is_not_two(tmp_path):
+    """`2` already means a config error at the CLI boundary. A run that started
+    and verified nothing is a different finding from a config that never
+    loaded."""
+    from llocal_ci.cli import main
+
+    config = tmp_path / "ci.toml"
+    config.write_text('project = "d"\n[[gates]]\nname = "g"\nrun = "true"\nnotakey = 1\n')
+    assert main(["--config", str(config)]) == 2
+    assert Run.EXIT_NOTHING_VERIFIED == 3

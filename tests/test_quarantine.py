@@ -193,7 +193,7 @@ def test_a_run_whose_only_result_is_quarantined_verified_nothing():
     run whose only gate is quarantined-and-failing checked nothing, and exiting
     0 for that is the empty-result success this tool exists to prevent."""
     run = Run(results=[Result("g", "FAIL", 1.0, quarantined_until=_days(7))])
-    assert run.exit_code() == 1
+    assert run.exit_code() == Run.EXIT_NOTHING_VERIFIED
 
 
 def test_quarantine_does_not_excuse_a_flaky_gate(tmp_path):

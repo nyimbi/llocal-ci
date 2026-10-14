@@ -169,6 +169,23 @@ nothing, and a check that measures nothing must fail rather than report success.
   and the gate still runs and still reports `QUARANTINED` — a deferral that
   lapses, not a deletion.
 
+## Exit codes
+
+`$?` is the contract, because a wrapper script reads it and nothing else:
+
+| Code | Meaning | What the operator does |
+|------|---------|------------------------|
+| `0` | Every selected gate passed, was cached, or was quarantined | Nothing |
+| `1` | A gate failed. The tree is broken | Fix the code |
+| `2` | The invocation or the config is wrong | Fix the command or `ci.toml` |
+| `3` | Nothing failed, and nothing was verified | Fix the machine |
+
+`3` is not a shade of `1`. A gate whose `needs` is unsatisfied under `--only`
+reports `SKIP:no postgres`; no gate failed, but none measured anything either,
+and the operator's next move is to start a database rather than to edit code.
+Collapsing those into one code makes a wrapper treat an unconfigured machine as
+a broken branch.
+
 ## Canary
 
 A dispatcher you have never watched fail is not evidence it can fail:

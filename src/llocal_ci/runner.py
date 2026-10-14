@@ -182,32 +182,44 @@ class Run:
         """Failures excused by an unexpired quarantine."""
         return [r for r in self.results if r.quarantined_until]
 
-    def exit_code(self, *, allow_flaky: bool = False) -> int:
-        """1 on any failure, and 1 when the run verified nothing.
+    #: A gate failed. The tree is broken.
+    EXIT_FAILED = 1
+    #: No gate failed, and nothing was verified either — every gate skipped,
+    #: every result came from the cache, or the selection was empty.
+    EXIT_NOTHING_VERIFIED = 3
 
-        A run in which every gate skipped checked nothing, so exiting 0 would
-        report success for an empty result — the failure mode this tool exists
-        to prevent. `--only` on a gate whose capability is absent is the common
-        case: the operator asked for a verification and got none.
+    def exit_code(self, *, allow_flaky: bool = False) -> int:
+        """`1` when a gate failed, `3` when the run verified nothing, else `0`.
+
+        The two used to share exit 1, and a wrapper script reading `$?` could not
+        tell them apart. They call for different actions: a failure is a defect in
+        the tree, while "verified nothing" is a missing capability or a
+        mis-selection — an environment condition the operator fixes outside the
+        repository. Collapsing them meant a Makefile target reported a broken
+        build for a database that was not running.
+
+        `3` rather than `2`: `2` already means a config error at the CLI
+        boundary, and a run that started and verified nothing is a different
+        finding from a config that never loaded.
 
         FLAKY counts as non-passing unless the project opts in. The most common
-        way a CI suite lies is a flaky gate averaged into green, and an opt-in
-        is the only way to make that visible without making it unworkable.
+        way a CI suite lies is a flaky gate averaged into green, and an opt-in is
+        the only way to make that visible without making it unworkable.
         """
         # A quarantined failure is not a failure for the exit code — that is the
         # whole point of the deferral — but it is listed in the summary and in
         # the JSON, so it cannot become invisible.
         if [r for r in self.failed if not r.quarantined_until]:
-            return 1
+            return self.EXIT_FAILED
         if self.flaky and not allow_flaky:
-            return 1
+            return self.EXIT_FAILED
         # `--allow-flaky` opts a retried pass back in as a verification. Without
         # this the flag would only silence the flaky check while the
         # "verified nothing" rule below still fired on a run whose only result
         # was FLAKY — an opt-out that does not opt out.
         verified = self.passed or self.cached or (self.flaky if allow_flaky else [])
         if self.results and not verified:
-            return 1
+            return self.EXIT_NOTHING_VERIFIED
         return 0
 
     def as_dict(self, project: str = "", config: str = "") -> dict:
