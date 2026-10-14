@@ -170,8 +170,16 @@ nothing, and a check that measures nothing must fail rather than report success.
 A dispatcher you have never watched fail is not evidence it can fail:
 
 ```bash
-llocal-ci --canary     # every command becomes `false`; every gate must FAIL
+llocal-ci --canary         # every command becomes `false`; every gate must FAIL
+llocal-ci --canary-guard   # a protected DSN is planted; the guard must refuse
 ```
+
+Both are needed and they prove different things. `--canary` runs the guard first
+and reports its refusal directly, so it proves the subprocess dispatcher reports
+failure and proves nothing about the guard. `--canary-guard` plants a DSN naming
+the maintenance database in every gate's *effective* environment — including a
+gate that overrides `DATABASE_URL`, which is the path the guard exists for — and
+requires the refusal.
 
 ## Tests
 

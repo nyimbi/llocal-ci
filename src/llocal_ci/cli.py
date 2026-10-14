@@ -14,7 +14,7 @@ from . import config as config_mod
 from .config import TIERS, ConfigError, Project
 from . import schema
 from .registry import EndpointError, configured_endpoint, decide
-from .runner import run_gates, summarize, write_manifest
+from .runner import Run, run_gates, summarize, write_manifest
 
 #: Gates the tool ships, declared in ci.toml as `uses = "<name>"`. Resolved to
 #: a `python -m` invocation of the shipped module, so a project never copies
@@ -142,7 +142,18 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--canary",
         action="store_true",
-        help="replace every command with `false`; proves the runner reports failure",
+        help=(
+            "replace every command with `false`; proves the runner reports failure. "
+            "Add --canary-guard to prove the guard refuses too"
+        ),
+    )
+    parser.add_argument(
+        "--canary-guard",
+        action="store_true",
+        help=(
+            "plant a protected DSN in every gate's environment and require the guard "
+            "to refuse it — `--canary` alone proves nothing about the guard"
+        ),
     )
     parser.add_argument("--list", action="store_true", help="list gates and exit")
     parser.add_argument(
@@ -406,6 +417,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"llocal-ci — {project.project} — tier {args.tier} ({len(gates)} gates)")
         print(f"config: {path}")
         print()
+
+    if args.canary_guard:
+        from .runner import canary_guard
+
+        if not args.events and not args.json:
+            print(f"llocal-ci — {project.project} — guard canary ({len(decisions)} gates)")
+            print()
+        results = canary_guard(project, decisions)
+        for result in results:
+            print(f"  {result.status:5} {result.name}: {result.detail}")
+        outcome = Run(results=results)
+        summarize(outcome)
+        return outcome.exit_code()
 
     outcome = run_gates(
         project,

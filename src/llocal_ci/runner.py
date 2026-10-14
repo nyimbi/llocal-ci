@@ -526,6 +526,62 @@ def _printer(quiet: bool, events: bool):
     return say
 
 
+#: The DSN the guard canary plants. It names the maintenance database, which
+#: `guard.ALWAYS_PROTECTED` refuses unconditionally — so the canary does not
+#: depend on the project's denylist being configured, and a project that sets
+#: `CI_PROTECTED_DATABASES` to something narrow cannot make it pass by accident.
+CANARY_DSN = "postgresql://canary:canary@127.0.0.1:1/postgres"
+
+
+def canary_guard(project: Project, decisions: list[Decision]) -> list[Result]:
+    """Plant a protected DSN and watch the guard refuse it (D11).
+
+    `--canary` replaces every command with `false` and proves the *dispatcher*
+    reports failure. It runs the guard first, and the guard's refusal is
+    reported directly, so `--canary` proves nothing whatever about the guard.
+    The README claimed the flag proved the dispatcher "cannot fail open", which
+    is a broader claim than the implementation supported.
+
+    This closes it the only way the tool's own philosophy allows: by watching
+    the guard fail. Each gate's *effective* environment is built exactly as a
+    real run builds it, the protected DSN is planted over whatever the gate
+    declared, and the guard must refuse. A gate where it does not is a FAIL,
+    because a guard that can be walked past is not a guard.
+
+    The plant goes in at the gate level rather than the project level on
+    purpose: a gate that overrides `DATABASE_URL` is precisely the case the
+    guard exists for, and planting at the project level would leave the
+    override path untested.
+    """
+    results: list[Result] = []
+    for decision in decisions:
+        gate = decision.gate
+        env = build_env(project, gate.env)
+        env["DATABASE_URL"] = CANARY_DSN
+        try:
+            for var in _guarded_names(env):
+                if var in env:
+                    env[var] = guard_dsn(var, env.get(var), project=project.project)
+        except GuardError:
+            results.append(
+                Result(
+                    gate.name, "PASS", 0.0,
+                    detail="guard refused the planted protected DSN",
+                )
+            )
+            continue
+        results.append(
+            Result(
+                gate.name, "FAIL", 0.0,
+                detail=(
+                    "guard did NOT refuse a DSN naming the protected database — the "
+                    "guard is not applied on this gate's path"
+                ),
+            )
+        )
+    return results
+
+
 def _quarantine(gate: Gate) -> str:
     """The quarantine's expiry when it is still in force, else `""`.
 
