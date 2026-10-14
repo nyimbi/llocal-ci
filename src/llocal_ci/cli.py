@@ -305,6 +305,14 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="compare against a recorded run even though the tree has changed since",
     )
+    parser.add_argument(
+        "--metrics",
+        default=None,
+        nargs="?",
+        const="-",
+        metavar="PATH",
+        help="export the run history as Prometheus metrics (default: stdout)",
+    )
     return parser
 
 
@@ -393,6 +401,7 @@ def main(argv: list[str] | None = None) -> int:
         or args.recheck
         or args.mutate
         or args.health
+        or args.metrics is not None
     ):
         from . import trust
 
@@ -534,6 +543,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  {name}: {stats['latest']:.1f}s vs p95 {stats['p95']:.1f}s "
                       f"({stats['factor']:.1f}x)")
         return 0
+
+    if args.metrics is not None:
+        from .metrics import write as write_metrics
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        destination = None if args.metrics == "-" else Path(args.metrics)
+        return write_metrics(run_dir, destination)
 
     if args.replay is not None:
         from .replay import replay

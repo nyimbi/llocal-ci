@@ -240,6 +240,35 @@ network look like a rotted register, and folding it into `HOLDS` is the same
 lie one level down. The exit codes follow: `1` for a moved fact, `3` when
 nothing was re-checked or nothing could be reached.
 
+## CI health as a time series
+
+`--history` answers "is this gate healthy" for the moment it is printed. The
+failure that matters is the one nobody is looking at — a suite four times slower
+over three months, a flake rate that climbed from zero — and both are invisible
+in any single run and obvious in a series.
+
+```bash
+llocal-ci --metrics                 # Prometheus text format, to stdout
+llocal-ci --metrics /var/lib/prom/metrics/llocal-ci.prom
+```
+
+The format is Prometheus' text exposition: a plain text contract, no client
+library, diffable in a repository, `curl` is enough to check it.
+
+Three rules decide the content. **A cached result is not a run** — a gate cached
+four hundred times and run twice has two samples, and
+`llocal_ci_gate_runs_total` counts executions. **An absent series is not a
+zero**: a gate with no observations emits no `gate_pass_rate` sample rather than
+a `0`, because a zero rate and an unmeasured gate are the same number and
+opposite findings. That boundary is between a *count* and a *rate* — zero flakes
+is the truth about a gate that never flaked and is exported, while a zero rate
+is not. And **a gate name is escaped**: a name with a quote in it would
+otherwise make Prometheus reject the whole scrape, taking down every other
+metric on the host.
+
+Nothing is exported as a pass rate computed here; the counts go out and the rate
+is the query's business. A rate computed twice is a rate that drifts.
+
 ## Did it really pass, or did it just pass once?
 
 A manifest says what a run observed. It cannot say whether the observation
