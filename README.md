@@ -158,6 +158,48 @@ Divergent inputs are not a defect: a frontend and a backend gate legitimately
 never move together. Read each pair against what its `proves` line claims, and
 fix the claim or the `touches` globs.
 
+## Can a gate detect this class of defect?
+
+`--falsify` proves a gate responds to *one* mutation a human wrote. That is a
+statement about a specific patch, and a gate can be written to fail on exactly
+that patch and nothing else. `--mutate` asks the broader question: mutate the
+files the gate declares it `touches`, run the gate against each mutant, and
+count what it killed.
+
+```bash
+llocal-ci --mutate
+#    38%  classify: 3/8 mutant(s) killed
+#         SURVIVED  a.py:10:12 bool: 'and' -> 'or'
+#         SURVIVED  a.py:14:12 compare: '==' -> '!='
+```
+
+The operators are `compare`, `bool`, and `return` — classes of defect rather
+than arbitrary edits, so the report can say which kind a gate is blind to. A
+gate that kills none of them is a gate that checks nothing, whatever its
+`proves` line claims. The incident this answers: 24 unreachable endpoints behind
+a green suite whose only test asserted the routes were *registered*. "The suite
+passes" and "the suite can detect this" are different claims.
+
+Four rules keep the measurement honest, and each is a way the naive version
+lies. A mutant that does not parse is killed by the interpreter, not the gate,
+so it is discarded and never counted as a kill — counting those is how a score
+reaches 100% on a gate that runs `true`. A rewrite that changes nothing is not a
+mutation. The jurisdiction is the gate's own `touches`: mutating the whole tree
+reports survivors that were never the gate's business, and the operator learns
+to read the report as noise. And a campaign that generated no mutant exits `3`,
+because "nothing ran" and "everything was killed" must not share an exit code.
+
+A survivor is a question, not a verdict. Mutation testing has always had
+*equivalent mutants* — a rewrite that changes the text and not the meaning — and
+a survivor is either one of those or a hole in the gate. The file, the line, and
+the rewrite are printed so four lines of reading settles which. That is also why
+a survivor exits `0`: it is a finding for a human, not a machine.
+
+The budget (`--mutants`, default 12) is chosen to separate "kills everything"
+from "kills nothing" rather than to rank two working gates. Selection is
+deterministic — files sorted by path, sites by position — so the same tree
+scores the same on every machine, and a moving score is not a measurement.
+
 ## Facts that rot
 
 Some of the most useful evidence a gate carries is *negative*: a vendor page

@@ -220,6 +220,21 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--mutate",
+        action="store_true",
+        help=(
+            "mutate the files each gate declares it `touches` and report which "
+            "classes of defect the gate fails to notice"
+        ),
+    )
+    parser.add_argument(
+        "--mutants",
+        type=int,
+        default=12,
+        metavar="N",
+        help="with --mutate: sites to test each gate against (default 12)",
+    )
+    parser.add_argument(
         "--recheck",
         action="store_true",
         help=(
@@ -365,6 +380,7 @@ def main(argv: list[str] | None = None) -> int:
         or args.coverage
         or args.order
         or args.recheck
+        or args.mutate
         or args.health
     ):
         from . import trust
@@ -392,6 +408,26 @@ def main(argv: list[str] | None = None) -> int:
         claims = {g.name: g.proves for g in project.gates}
         found = holes(run_dir, claims)
         print(coverage_report(found, examined=examined_pairs(run_dir, claims)))
+        return 0
+
+    if args.mutate:
+        from .mutate import campaigns, report as mutate_report
+
+        results = campaigns(
+            project, gates, path.parent,
+            run_dir=Path(args.run_dir) if args.run_dir else None,
+            budget=max(1, args.mutants),
+        )
+        print(mutate_report(results))
+        # A survivor is a question, not a verdict — it is either a hole in the
+        # gate or an equivalent mutant, and only a human reading four lines can
+        # say which. So a survivor does not fail the run; a campaign that
+        # *measured nothing* does, with exit 3, because that is this tool's own
+        # defect class and the one reading a report must never be able to give
+        # to "nothing ran" is "clean".
+        measured = [r for r in results if not r.reason and r.tested]
+        if not measured:
+            return 3
         return 0
 
     if args.recheck:
