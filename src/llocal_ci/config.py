@@ -88,6 +88,13 @@ class Project:
     env: dict[str, str] = field(default_factory=dict)
     #: Where the config was read from, so messages can name the real file.
     source: Path | None = None
+    #: Whether the run refuses when a tracked file holds a connection string
+    #: naming a protected database. On by default: the hardcoded DSN is exactly
+    #: the path the environment guard cannot cover, and a check that is off by
+    #: default is off. A project with a legitimate exception acknowledges the
+    #: *line* (`# ci-dsn-ok: <reason>`) rather than turning this off, because a
+    #: file-wide or repo-wide exemption silently covers the next DSN added.
+    scan_dsns: bool = True
 
     def tier(self, name: str) -> tuple[Gate, ...]:
         """The gates in `name`. `default` includes `fast`; `fast` is `fast`."""
@@ -219,8 +226,18 @@ def load(path: Path) -> Project:
             )
         )
 
+    scan = raw.get("scan_dsns", True)
+    if not isinstance(scan, bool):
+        raise ConfigError(f"{path}: `scan_dsns` must be true or false.")
+
     _validate_dependencies(gates, path)
-    return Project(project=project, gates=tuple(gates), env=dict(env), source=path)
+    return Project(
+        project=project,
+        gates=tuple(gates),
+        env=dict(env),
+        source=path,
+        scan_dsns=scan,
+    )
 
 
 def _string_tuple(entry: dict, key: str, where: str, name: str) -> tuple[str, ...]:

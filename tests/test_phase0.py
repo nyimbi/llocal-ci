@@ -68,7 +68,7 @@ def test_a_query_string_password_is_redacted():
     Canary: revert `_redact` to the userinfo-only form and this fails.
     """
     with pytest.raises(GuardError) as exc:
-        guard_dsn("DATABASE_URL", "postgresql://u@localhost:5432/postgres?password=hunter2")
+        guard_dsn("DATABASE_URL", "postgresql://u@localhost:5432/postgres?password=hunter2")  # ci-dsn-ok: redaction input
     assert "hunter2" not in str(exc.value)
     assert "password=***" in str(exc.value)
 

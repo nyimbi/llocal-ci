@@ -19,8 +19,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import signal
 import subprocess
+import sys
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -181,6 +183,34 @@ class Run:
         }
 
 
+#: Credential shapes redacted from a gate's log before it is printed. A failing
+#: suite prints its own config, and that config holds the DSN — so the
+#: credential lands in the terminal and the scrollback, which is where it then
+#: gets pasted into a bug report.
+#:
+#: Deliberately not gitleaks. Redaction that shells out to a binary which may
+#: not be installed is redaction that silently does nothing on the machine that
+#: lacks it — the failure mode is a control that reports itself applied and is
+#: not. `secrets.py` already owns the thorough ruleset and can afford a missing
+#: binary, because there the binary *is* the check.
+_SECRET_SHAPES = (
+    re.compile(r"(?i)(password|passwd|pwd|secret|token|api[_-]?key)(\s*[=:]\s*)(\S+)"),
+    re.compile(r"(?i)(://[^:/@\s]+):([^@/\s]+)@"),  # user:password@ in a URL
+    re.compile(r"(?i)(preshared[_-]?key|bearer)\s*[=:]?\s*(\S+)"),
+)
+
+
+def redact_log(text: str) -> str:
+    """Mask credential-shaped strings before a log tail reaches the terminal."""
+    out = text
+    for pattern in _SECRET_SHAPES:
+        if pattern.groups == 2:
+            out = pattern.sub(r"\1:***@", out)
+        else:
+            out = pattern.sub(r"\1\2***", out)
+    return out
+
+
 def _tail(path: Path, lines: int = TAIL_LINES) -> str:
     """The last `lines` lines of a log, in O(lines) memory.
 
@@ -328,6 +358,7 @@ def run_gates(
     ignore = run_dir / ".gitignore"
     if not ignore.exists():
         ignore.write_text("*\n", encoding="utf-8")
+    _harden(run_dir)
 
     outcome = Run()
     outcome.run_id = _new_run_id(project.source.parent if project.source else None)
@@ -479,7 +510,7 @@ def execute_gate(
 
     say(f"  FAIL  {gate.name} (exit {returncode}, {elapsed:.1f}s)")
     say(f"        log: {log}")
-    tail = _tail(log)
+    tail = redact_log(_tail(log))
     if tail:
         say("        " + "\n        ".join(tail.splitlines()))
     _emit(events, {"event": "fail", "gate": gate.name, "seconds": round(elapsed, 3), "exit": returncode})
@@ -502,6 +533,39 @@ def _new_run_id(root: Path | None) -> str:
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     return f"{stamp}-{tree_hash(root)}"
+
+
+def _harden(run_dir: Path) -> None:
+    """Owner-only permissions, and refuse a run dir git is already tracking.
+
+    The logs hold whatever the gate printed, which for a failing suite can be a
+    DSN and a credential. `.gitignore` keeps that out of a *commit*; mode 0700
+    keeps it out of another local account, and the two cover different readers.
+
+    A run dir inside a tracked path is the case `.gitignore` cannot fix: if
+    `.ci-runs/` is already in the index, the ignore file is inert and the next
+    `git add -A` commits the logs. Warned rather than refused — the operator's
+    fix is a one-line `git rm -r --cached`, and refusing would strand them.
+    """
+    try:
+        run_dir.chmod(0o700)
+    except OSError:
+        pass  # a filesystem without modes (a mounted share) is not a failure
+    try:
+        proc = subprocess.run(
+            ["git", "ls-files", "--error-unmatch", str(run_dir)],
+            cwd=run_dir,
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        return
+    if proc.returncode == 0:
+        print(
+            f"warning: {run_dir} is tracked by git, so its .gitignore is inert and "
+            "gate logs will be committed. Run: git rm -r --cached " + str(run_dir),
+            file=sys.stderr,
+        )
 
 
 def tree_hash(root: Path | None) -> str:

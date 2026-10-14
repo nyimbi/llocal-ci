@@ -97,6 +97,11 @@ def _parser() -> argparse.ArgumentParser:
         help="prove each gate can fail, by applying its declared `falsify` mutation",
     )
     parser.add_argument(
+        "--trust",
+        action="store_true",
+        help="acknowledge the current ci.toml's commands, so the next change stops the run",
+    )
+    parser.add_argument(
         "--touches",
         default=None,
         metavar="BASE",
@@ -149,7 +154,38 @@ def main(argv: list[str] | None = None) -> int:
             print(f"capability error: SPICEDB_ENDPOINT: {exc}", file=sys.stderr)
             return 2
 
+    # The environment guard sees every DSN the runner exports; it cannot see one
+    # written into the source. That is the recorded incident — ten test modules
+    # hardcoding the production DSN, two of them seeding it — and it is the one
+    # path an environment control structurally cannot cover. Refused before any
+    # gate runs, so nothing has connected by the time the report is printed.
+    if project.scan_dsns:
+        from .discover import report, scan
+
+        findings = scan(path.parent, project=project.project)
+        if findings:
+            print(report(findings), file=sys.stderr)
+            return 2
+
     decisions = decide(gates)
+
+    # A gate's `run` is arbitrary code from a file. The environment is
+    # allowlisted, the DSNs guarded, the logs redacted — none of which covers
+    # *which commands you agreed to run*. Refused before execution, and the
+    # refusal names the gates that are new rather than saying "something
+    # changed", because the latter is not actionable and gets acknowledged
+    # unread.
+    run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+    if not args.list and not args.history:
+        from . import trust
+
+        known = trust.load(run_dir)
+        changes = trust.unacknowledged(project, run_dir)
+        if changes and not args.trust:
+            print(trust.report(changes), file=sys.stderr)
+            return 2
+        if args.trust or not known:
+            trust.acknowledge(run_dir, project)
 
     if args.list:
         for gate in gates:
@@ -194,7 +230,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"config: {path}")
         print()
 
-    run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
     outcome = run_gates(
         project,
         decisions,
