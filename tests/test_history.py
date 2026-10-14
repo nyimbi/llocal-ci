@@ -11,7 +11,15 @@ import json
 from pathlib import Path
 
 from llocal_ci.config import Gate
-from llocal_ci.history import GateHistory, load, score, seen_before, signature, slow_gates
+from llocal_ci.history import (
+    GateHistory,
+    load,
+    propose_dependencies,
+    score,
+    seen_before,
+    signature,
+    slow_gates,
+)
 from llocal_ci.ledger import Proof, declaration_hash, latest, record, unproven
 
 
@@ -294,3 +302,75 @@ def test_a_quarantined_failure_counts_as_both(tmp_path):
     )
     gate = load(run_dir)["g"]
     assert gate.failures == 1 and gate.quarantined == 1
+
+
+# ── D28: dependency proposals ───────────────────────────────────────────────
+
+
+def test_an_edge_is_proposed_when_one_failure_implies_the_other(tmp_path):
+    """8 runs: `a` fails in 7, `b` in 6, `c` in 5, each set a subset of the last.
+    Every subset relation with a strictly larger superset is an edge."""
+    run_dir = tmp_path / "runs"
+    for i in range(8):
+        _manifest(run_dir, f"r{i}", [
+            {"name": "a", "status": "FAIL" if i < 7 else "PASS"},
+            {"name": "b", "status": "FAIL" if i < 6 else "PASS"},
+            {"name": "c", "status": "FAIL" if i < 5 else "PASS"},
+        ])
+    edges = {(e.gate, e.depends_on) for e in propose_dependencies(run_dir)}
+    assert edges == {("c", "a"), ("c", "b"), ("b", "a")}
+
+
+def test_a_gate_that_fails_alone_is_not_given_an_edge(tmp_path):
+    """`depends_on` means "do not run me unless it passed". A gate that fails on
+    its own has no such dependency, and proposing one would serialise the suite
+    behind a gate that has nothing to do with it."""
+    run_dir = tmp_path / "runs"
+    for i in range(10):
+        _manifest(run_dir, f"r{i}", [
+            {"name": "a", "status": "FAIL" if i < 5 else "PASS"},
+            {"name": "b", "status": "FAIL" if i >= 5 else "PASS"},
+        ])
+    assert propose_dependencies(run_dir) == []
+
+
+def test_the_direction_is_decided_by_the_asymmetry(tmp_path):
+    """Both failed in exactly the same runs: the data cannot say which way the
+    edge goes, and an edge chosen arbitrarily is a coin flip presented as an
+    inference."""
+    run_dir = tmp_path / "runs"
+    for i in range(6):
+        status = "FAIL" if i < 5 else "PASS"
+        _manifest(run_dir, f"r{i}", [{"name": "a", "status": status}, {"name": "b", "status": status}])
+    assert propose_dependencies(run_dir) == []
+
+
+def test_four_coincidental_failures_are_not_enough(tmp_path):
+    """A suggestion made on four runs is one the operator learns to ignore,
+    which costs the true ones too."""
+    run_dir = tmp_path / "runs"
+    for i in range(6):
+        _manifest(run_dir, f"r{i}", [
+            {"name": "a", "status": "FAIL" if i < 6 else "PASS"},
+            {"name": "b", "status": "FAIL" if i < 4 else "PASS"},
+        ])
+    assert propose_dependencies(run_dir) == []
+
+
+def test_the_evidence_is_stated_with_the_edge(tmp_path):
+    """Correlation over a handful of runs is not causation, and the count is
+    what lets the operator judge the claim rather than accept it."""
+    run_dir = tmp_path / "runs"
+    for i in range(8):
+        _manifest(run_dir, f"r{i}", [
+            {"name": "a", "status": "FAIL" if i < 7 else "PASS"},
+            {"name": "b", "status": "FAIL" if i < 5 else "PASS"},
+        ])
+    edge = propose_dependencies(run_dir)[0]
+    assert edge.gate == "b" and edge.depends_on == "a"
+    assert edge.support == 5 and edge.total == 7
+    assert "5 runs" in edge.reason and "7 runs" in edge.reason
+
+
+def test_no_history_proposes_nothing(tmp_path):
+    assert propose_dependencies(tmp_path / "absent") == []

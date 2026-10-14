@@ -338,3 +338,77 @@ def slow_gates(run_dir: Path, factor: float = 2.0) -> dict[str, dict[str, float]
         if baseline and latest > baseline * factor:
             out[name] = {"latest": latest, "p95": baseline, "factor": latest / baseline}
     return out
+
+
+#: The minimum number of runs in which B failed before a `depends_on` edge is
+#: proposed. With two runs, "B only ever failed when A did" is a coincidence; the
+#: suggestion has to be supported by evidence, and a suggestion made on noise is
+#: one the operator learns to ignore — which costs the true ones too.
+MIN_SUPPORT = 5
+
+
+@dataclass(frozen=True)
+class Edge:
+    """A proposed `depends_on`, with the evidence and the reason it is a guess."""
+
+    gate: str
+    depends_on: str
+    support: int
+    total: int
+    reason: str
+
+
+def propose_dependencies(
+    run_dir: Path, *, min_support: int = MIN_SUPPORT
+) -> list[Edge]:
+    """Propose `depends_on` edges from observed co-failures (D28).
+
+    The inference is asymmetric on purpose. An edge `B depends_on A` is proposed
+    when **every** run in which B failed is also a run in which A failed, and A
+    failed in at least one run where B did not. That second condition is what
+    makes the edge directional: it separates "A's failure causes B's" from the
+    two gates failing independently at the same rate, which co-failure alone
+    cannot distinguish.
+
+    It is still a *proposal*. Correlation over a handful of runs cannot establish
+    causation, and the honest output says so — `reason` names the count, so the
+    operator can see the sample the claim rests on rather than being handed a
+    conclusion.
+    """
+    failed_in: dict[str, set[str]] = {}
+    for manifest in _manifests(run_dir):
+        run_id = manifest.get("run_id") or manifest["_path"]
+        for entry in manifest.get("gates", []):
+            if entry.get("status") == "FAIL" and entry.get("name"):
+                failed_in.setdefault(entry["name"], set()).add(run_id)
+
+    edges: list[Edge] = []
+    for gate, runs in sorted(failed_in.items()):
+        if len(runs) < min_support:
+            continue
+        for other, other_runs in sorted(failed_in.items()):
+            if other == gate:
+                continue
+            if not runs <= other_runs:
+                continue
+            if other_runs == runs:
+                # Each failed in exactly the same runs. Direction is undecidable
+                # from this data, and an edge chosen arbitrarily would be a
+                # coin flip presented as an inference.
+                continue
+            edges.append(
+                Edge(
+                    gate=gate,
+                    depends_on=other,
+                    support=len(runs),
+                    total=len(other_runs),
+                    reason=(
+                        f"{gate} failed in {len(runs)} runs, all of which also failed "
+                        f"{other}; {other} failed in {len(other_runs)} runs without {gate} "
+                        "— a shared cause reads the same way"
+                    ),
+                )
+            )
+    # Strongest first, then alphabetical so the output is stable across runs.
+    edges.sort(key=lambda e: (-e.support, e.gate, e.depends_on))
+    return edges

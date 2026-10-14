@@ -95,6 +95,11 @@ def _parser() -> argparse.ArgumentParser:
         help="show per-gate history (pass rate, flake, duration trend) and exit",
     )
     parser.add_argument(
+        "--order",
+        action="store_true",
+        help="propose `depends_on` edges from co-failure in the history, and exit",
+    )
+    parser.add_argument(
         "--health",
         action="store_true",
         help="score each gate on its history and exit (which gates are worth their runtime)",
@@ -231,6 +236,30 @@ def main(argv: list[str] | None = None) -> int:
         for gate in gates:
             depends = f" after {','.join(gate.depends_on)}" if gate.depends_on else ""
             print(f"{gate.tier:9} {gate.name:22} {gate.proves or gate.run}{depends}")
+        return 0
+
+    if args.order:
+        from .history import propose_dependencies
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        edges = propose_dependencies(run_dir)
+        declared = {(g.name, d) for g in gates for d in g.depends_on}
+        if not edges:
+            print(
+                "no dependency to propose: no gate has failed in enough runs, "
+                "with another gate failing every time it did."
+            )
+            return 0
+        print("PROPOSED depends_on (from co-failure in the history, not from causation):")
+        for edge in edges:
+            mark = " (already declared)" if (edge.gate, edge.depends_on) in declared else ""
+            print(f"  {edge.gate} depends_on {edge.depends_on}{mark}")
+            print(f"    {edge.reason}")
+        print(
+            "\nCorrelation over a handful of runs is not causation: a third cause "
+            "reads exactly this way. Add the edge only where it is also true by "
+            "construction."
+        )
         return 0
 
     if args.health:

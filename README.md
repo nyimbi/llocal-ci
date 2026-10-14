@@ -115,6 +115,12 @@ llocal-ci --health
 #                                                equally consistent with checking nothing
 ```
 
+`--order` proposes `depends_on` edges from the history: a gate that has never
+failed except in runs where another gate also failed is a gate that may need to
+run after it. It prints the counts the proposal rests on, because correlation
+over a handful of runs is not causation and a shared third cause reads exactly
+the same way.
+
 `--history` shows the raw counts the score is computed from. Cached results are
 excluded from every rate: a gate cached 400 times and run twice has two samples,
 and a "has not failed in 402 runs" suspicion built on cache hits is built on
