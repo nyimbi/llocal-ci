@@ -93,15 +93,60 @@ def fingerprint(root: Path, gate: Gate) -> str:
     return _digest(inputs)
 
 
-def key(root: Path, gate: Gate) -> str | None:
+def observed_key(root: Path, gate: Gate, reads: tuple[str, ...]) -> str | None:
+    """The gate's cache key over the paths it was *observed* to read.
+
+    The declaration is a statement of intent written before anyone watched the
+    gate run; the observation is what it did. Where the two disagree, the
+    observation is smaller — a gate that reads a fixture only on the branch
+    where a test fails has not read it on a green run — and a key over a smaller
+    set serves a green result for a tree that fails. That is why this is opt-in
+    per gate (`cache_on_observed = true`) rather than the default: the operator
+    is asserting that this gate's read set is stable across the outcomes it can
+    produce, and only they can know that.
+
+    A gate opted in with no observation recorded is **not cached**. The safe
+    direction for "I do not know what this reads" is to run it, and an
+    unobserved gate is precisely that case.
+    """
+    if not reads:
+        return None
+    parts: list[str] = []
+    for name in sorted(set(reads)):
+        path = root / name
+        try:
+            content = path.read_bytes()
+        except OSError:
+            return None  # an input that vanished is not an input that is unchanged
+        parts.append(f"{name}:{hashlib.sha256(content).hexdigest()}")
+    return _digest(
+        [
+            gate.name,
+            gate.run,
+            gate.uses,
+            json.dumps(sorted(gate.env.items())),
+            "observed",
+            *parts,
+        ]
+    )
+
+
+def key(root: Path, gate: Gate, reads: tuple[str, ...] | None = None) -> str | None:
     """The gate's cache key, or None when it cannot be cached.
 
     `None` for a gate with no declared inputs, a gate whose globs matched
     nothing, or a gate carrying a mutation — a `falsify` gate is asking whether
     the gate *can* fail, which is not a question a previous run answers.
+
+    `reads` is the observed read set, and it is consulted only for a gate that
+    opted in with `cache_on_observed`. For every other gate the declaration
+    stays the key, because the declaration is a superset by intent and a
+    superset is the safe direction for a cache.
     """
     if gate.falsify:
         return None
+    if gate.cache_on_observed:
+        return observed_key(root, gate, reads or ())
     inputs = _inputs(root, gate)
     if not inputs:
         return None
@@ -122,9 +167,9 @@ def _path(cache_dir: Path, gate: str) -> Path:
     return cache_dir / f"{_digest([gate])}.json"
 
 
-def lookup(cache_dir: Path, root: Path, gate: Gate) -> Entry | None:
+def lookup(cache_dir: Path, root: Path, gate: Gate, reads: tuple[str, ...] | None = None) -> Entry | None:
     """The cached entry for this gate's current inputs, or None."""
-    wanted = key(root, gate)
+    wanted = key(root, gate, reads)
     if wanted is None:
         return None
     path = _path(cache_dir, gate.name)
@@ -146,11 +191,11 @@ def lookup(cache_dir: Path, root: Path, gate: Gate) -> Entry | None:
     )
 
 
-def store(cache_dir: Path, root: Path, gate: Gate, entry: Entry) -> None:
+def store(cache_dir: Path, root: Path, gate: Gate, entry: Entry, reads: tuple[str, ...] | None = None) -> None:
     """Record a result under the key for the inputs it was produced from."""
     if entry.status not in ("PASS", "FAIL"):
         return  # a skip is a fact about this machine, not about the tree
-    current = key(root, gate)
+    current = key(root, gate, reads)
     if current is None:
         return
     cache_dir.mkdir(parents=True, exist_ok=True)

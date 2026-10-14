@@ -8,9 +8,13 @@ happen — a result from an earlier tree, or a gate that failed before it passed
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
+from llocal_ci import observe
 from llocal_ci.cache import lookup, store, key
 from llocal_ci.config import Gate
 
@@ -177,6 +181,161 @@ def test_editing_a_touched_file_invalidates_the_cache(tmp_path):
     (root / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
     _run(root, COUNTED)
     assert (root / "n.txt").read_text().count("x") == 2
+
+
+# ── the key, over observed inputs ───────────────────────────────────────────
+
+
+def test_an_observed_key_is_not_the_declared_key(tmp_path):
+    """The two are different questions: "did anything I declared change" and
+    "did anything I actually read change". A gate keyed on the declaration is
+    re-run for a change to a file it never opened."""
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n", "docs/b.md": "b\n"})
+    gate = _gate(touches=("src/**", "docs/**"), cache_on_observed=True)
+    declared = key(root, _gate(touches=("src/**", "docs/**")))
+    assert declared != key(root, gate, reads=("src/a.py",))
+
+
+def test_an_observed_key_differs_from_the_declared_key_on_identical_inputs(tmp_path):
+    """The collision the two key spaces would otherwise have. A gate declaring
+    `src/**` that matches exactly the one file it reads produces the same
+    material either way, so flipping `cache_on_observed` on would silently
+    serve an entry produced under the declaration — a key that did not change
+    when the question did."""
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    plain = _gate(touches=("src/**",))
+    opted = _gate(touches=("src/**",), cache_on_observed=True)
+    assert key(root, plain) != key(root, opted, reads=("src/a.py",))
+
+
+def test_an_observed_key_ignores_an_unread_declared_file(tmp_path):
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n", "docs/b.md": "b\n"})
+    gate = _gate(touches=("src/**", "docs/**"), cache_on_observed=True)
+    before = key(root, gate, reads=("src/a.py",))
+    (root / "docs" / "b.md").write_text("changed\n", encoding="utf-8")
+    assert key(root, gate, reads=("src/a.py",)) == before
+
+
+def test_an_observed_key_follows_a_read_file(tmp_path):
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    gate = _gate(touches=("src/**",), cache_on_observed=True)
+    before = key(root, gate, reads=("src/a.py",))
+    (root / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    assert key(root, gate, reads=("src/a.py",)) != before
+
+
+def test_a_gate_not_opted_in_ignores_the_observation_entirely(tmp_path):
+    """The default stays the declaration, because the declaration is a superset
+    by intent and a superset is the safe direction for a cache."""
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    gate = _gate(touches=("src/**",))
+    assert key(root, gate, reads=("src/a.py",)) == key(root, gate)
+
+
+def test_an_opted_in_gate_with_no_observation_is_not_cached(tmp_path):
+    """An unobserved gate is exactly the "I do not know what this reads" case,
+    and the safe answer for that is to run it."""
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    gate = _gate(touches=("src/**",), cache_on_observed=True)
+    assert key(root, gate, reads=()) is None
+
+
+def test_an_observed_input_that_vanished_is_not_cached(tmp_path):
+    """A recorded read set naming a file that is now gone is a read set from a
+    tree that no longer exists. Hashing it as unchanged is the failure."""
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    gate = _gate(touches=("src/**",), cache_on_observed=True)
+    assert key(root, gate, reads=("src/gone.py",)) is None
+
+
+def test_an_observed_key_is_stable_across_read_order(tmp_path):
+    """A trace reports opens in the order the gate made them, which is not a
+    property of the tree. A key that changed with it would miss every time."""
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n", "src/b.py": "y = 2\n"})
+    gate = _gate(touches=("src/**",), cache_on_observed=True)
+    assert key(root, gate, reads=("src/a.py", "src/b.py")) == key(
+        root, gate, reads=("src/b.py", "src/a.py")
+    )
+
+
+def test_observed_keying_needs_touches(tmp_path):
+    """The observed set is the narrower of the two, and the declaration is what
+    bounds it. Without one the gate would be cached on whatever it happened to
+    open on its first run."""
+    root = _repo(tmp_path, {})
+    from llocal_ci.config import ConfigError, load
+
+    (root / "ci.toml").write_text(
+        'project = "d"\nschema_version = 10\n'
+        '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n'
+        "cache_on_observed = true\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError) as exc:
+        load(root / "ci.toml")
+    assert "cache_on_observed" in str(exc.value)
+    assert "touches" in str(exc.value)
+
+
+def test_cache_on_observed_must_be_a_bool(tmp_path):
+    from llocal_ci.config import ConfigError, load
+
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    (root / "ci.toml").write_text(
+        'project = "d"\nschema_version = 10\n'
+        '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n'
+        'touches = ["src/**"]\ncache_on_observed = "yes"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError) as exc:
+        load(root / "ci.toml")
+    assert "must be true or false" in str(exc.value)
+
+
+def test_a_gate_opted_in_without_an_observation_says_so(tmp_path, capsys):
+    """Named, not silently uncached: a gate that re-runs every time should say
+    why, rather than letting the operator infer it from the absent speed-up."""
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    body = (
+        'project = "d"\nschema_version = 10\n'
+        '[[gates]]\nname = "counted"\nrun = "echo x >> n.txt"\n'
+        'touches = ["src/**"]\ncache_on_observed = true\ntier = "fast"\n'
+    )
+    assert _run(root, body) == 0
+    assert "no recorded trace" in capsys.readouterr().err
+    assert (root / "n.txt").read_text().count("x") == 1
+
+
+def test_an_observed_gate_is_cached_across_an_unread_declared_change(tmp_path):
+    """The whole point, end to end: the declared glob covers `docs/**`, the
+    observation says the gate never opened it, and a change there is served
+    from the cache instead of re-running a gate it cannot affect."""
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n", "docs/b.md": "b\n"})
+    run_dir = root / "r"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / observe.OBSERVATIONS_NAME).write_text(
+        json.dumps(
+            [
+                {
+                    "gate": "counted",
+                    "method": "traced",
+                    "reads": ["src/a.py"],
+                    "writes": [],
+                    "why": "",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    body = (
+        'project = "d"\nschema_version = 10\n'
+        '[[gates]]\nname = "counted"\nrun = "echo x >> n.txt"\n'
+        'touches = ["src/**", "docs/**"]\ncache_on_observed = true\ntier = "fast"\n'
+    )
+    assert _run(root, body) == 0
+    (root / "docs" / "b.md").write_text("changed\n", encoding="utf-8")
+    assert _run(root, body) == 0
+    assert (root / "n.txt").read_text().count("x") == 1
 
 
 FLAKY = (

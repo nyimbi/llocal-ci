@@ -7,6 +7,7 @@ import dataclasses
 import json
 import os
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from . import config as config_mod
 from .config import TIERS, ConfigError, Project
 from . import schema
 from .registry import EndpointError, configured_endpoint, decide
-from .runner import Run, run_gates, summarize, write_manifest
+from .runner import DEFAULT_TIMEOUT, Run, run_gates, summarize, write_manifest
 
 #: Gates the tool ships, declared in ci.toml as `uses = "<name>"`. Resolved to
 #: a `python -m` invocation of the shipped module, so a project never copies
@@ -368,6 +369,11 @@ def _parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help="export a recorded run as an in-toto/DSSE attestation (default: stdout)",
     )
+    parser.add_argument(
+        "--observe",
+        action="store_true",
+        help="run each gate under a tracer to see what it actually reads, and compare with `touches`",
+    )
     return parser
 
 
@@ -655,6 +661,85 @@ def main(argv: list[str] | None = None) -> int:
         print(cost_report(measure(project, run_dir)))
         return 0
 
+    if args.observe:
+        # Not read-only: it executes the gates. It therefore passes through the
+        # trust check above like any other run — a mode that runs a repository's
+        # commands while exempting itself from the acknowledgement that governs
+        # running them is the trust check's own blind spot.
+        from .observe import (
+            NONE,
+            Observation,
+            ObserveError,
+            Snapshot,
+            as_json,
+            discrepancies,
+            observe_snapshot,
+            record,
+            report as observe_report,
+            traced,
+        )
+
+        root = path.parent
+        run_dir.mkdir(parents=True, exist_ok=True)
+        observations: list[Observation] = []
+        declared = {gate.name: gate.touches for gate in gates}
+        for gate in gates:
+            command = gate.run
+            before = Snapshot.take(root)
+            try:
+                seen = traced(
+                    command,
+                    root,
+                    timeout=float(gate.timeout or DEFAULT_TIMEOUT),
+                    gate=gate.name,
+                )
+            except ObserveError as exc:
+                # The fallback is weaker and says so. Reporting the refusal as
+                # an empty read set would be a confident wrong answer about a
+                # gate nobody watched.
+                if not exc.ran:
+                    # The tracer never attached, so the command never ran and
+                    # the snapshot's two halves would differ by nothing at all.
+                    # Running it here is what makes the fallback an observation.
+                    try:
+                        subprocess.run(
+                            command,
+                            shell=True,
+                            cwd=root,
+                            capture_output=True,
+                            text=True,
+                            timeout=float(gate.timeout or DEFAULT_TIMEOUT),
+                            check=False,
+                        )
+                    except (subprocess.TimeoutExpired, OSError):
+                        pass  # the snapshot below still reports what it saw
+                after = Snapshot.take(root)
+                seen = observe_snapshot(before, after, gate=gate.name)
+                seen = Observation(
+                    gate=seen.gate,
+                    method=seen.method,
+                    reads=seen.reads,
+                    writes=seen.writes,
+                    why=f"{exc} — fell back to a snapshot",
+                )
+            observations.append(
+                Observation(
+                    gate=seen.gate,
+                    method=seen.method if seen.method != NONE else NONE,
+                    reads=seen.reads,
+                    writes=seen.writes,
+                    why=seen.why,
+                    declared=gate.touches,
+                )
+            )
+        found = discrepancies(observations, declared)
+        record(run_dir, observations)
+        if args.json:
+            print(json.dumps(as_json(observations, found), indent=2, sort_keys=True))
+        else:
+            print(observe_report(observations, found))
+        return 0
+
     if args.attest is not None:
         from .attest import AttestError, export as export_attestation
 
@@ -759,6 +844,35 @@ def main(argv: list[str] | None = None) -> int:
         summarize(outcome)
         return outcome.exit_code()
 
+    # The observed read sets recorded by an earlier `--observe`, for the gates
+    # that opted into keying on them. Read here rather than in the runner so the
+    # runner stays pure in its inputs — and so a gate that did not opt in never
+    # sees an observation at all.
+    observed: dict[str, tuple[str, ...]] = {}
+    if any(gate.cache_on_observed for gate in project.gates):
+        from .observe import load_recorded
+
+        for seen in load_recorded(run_dir):
+            if seen.can_see_reads():
+                observed[seen.gate] = seen.reads
+        missing = sorted(
+            gate.name
+            for gate in project.gates
+            if gate.cache_on_observed and gate.name not in observed
+        )
+        if missing:
+            # Named, not silently uncached. A gate opted into observation but
+            # never observed is a gate that will re-run every time, and the
+            # operator should learn that from the tool rather than from the
+            # absence of a speed-up.
+            print(
+                "  note: "
+                + ", ".join(missing)
+                + " set `cache_on_observed` but has no recorded trace, so they "
+                "will not be cached. Run `--observe` first.",
+                file=sys.stderr,
+            )
+
     outcome = run_gates(
         project,
         decisions,
@@ -770,6 +884,7 @@ def main(argv: list[str] | None = None) -> int:
         fail_fast=args.fail_fast,
         use_cache=not args.no_cache,
         repeat=max(1, args.repeat),
+        observed=observed,
     )
     manifest = write_manifest(outcome, project, path)
 

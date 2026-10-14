@@ -158,6 +158,68 @@ Divergent inputs are not a defect: a frontend and a backend gate legitimately
 never move together. Read each pair against what its `proves` line claims, and
 fix the claim or the `touches` globs.
 
+### What did the gate actually read?
+
+Every `touches` above is a guess written by hand before anyone watched the gate
+run. `--observe` watches it, and reports where the declaration and the
+observation disagree.
+
+```bash
+llocal-ci --observe
+# gate                     method     reads  writes  note
+# migration-chain          snapshot       0       1  dtruss wrote no trace to
+#                                                    .ci-runs/trace.out: no such file. It
+#                                                    failed before running the command, so
+#                                                    nothing was observed about it. — fell
+#                                                    back to a snapshot
+#
+# 1 gate(s) were observed by snapshot, which sees writes and cannot see reads. Their
+# `reads` column is zero because nothing was measured, not because nothing was read —
+# do not read it as an empty input set.
+#
+# DISCREPANCIES AGAINST `touches`:
+#   undeclared-write     migration-chain          .ci-tmp/alembic.ini — written but not
+#                                                 declared: two runs of the same tree are
+#                                                 not the same run
+```
+
+**Two methods, and the report says which.** A syscall trace (`strace` on Linux,
+`dtruss` on macOS) sees every `open` the gate and its children make, so it can
+answer "what did this read". Where no tracer can attach — macOS `dtruss` needs
+privileges `fs_usage` will not grant an ordinary user — the fallback is a
+before/after directory snapshot, which sees writes and **cannot see reads at
+all**. Those are kept in separate columns because reporting a snapshot's empty
+read set as "this gate reads nothing" is a confident wrong answer about a gate
+nobody watched.
+
+**The unprivileged half is still worth having.** A gate that writes outside its
+declared inputs is a defect regardless of what it reads: it means two runs of the
+same tree are not the same run, and the second is contaminated by the first.
+That check runs everywhere, today, without a tracer.
+
+**The declaration stays the key.** A gate that opens a fixture only on the branch
+where a test fails will not have read it on a green run, and a cache keyed on the
+observed set would then serve a green result for the tree that fails. So the
+observation is *reported* and the declaration keeps keying the cache — unless a
+gate opts in:
+
+```toml
+[[gates]]
+name = "unit"
+run = "pytest -q tests/unit"
+touches = ["src/**", "docs/**"]
+cache_on_observed = true
+```
+
+Now that gate's cache key covers the files it was *observed* to read, so a change
+to `docs/**` — declared, never opened — is served from the cache instead of
+re-running a gate it cannot affect. Opt in per gate, because you are asserting
+that this gate's read set is stable across the outcomes it can produce, and only
+you can know that. An opted-in gate with no recorded trace is not cached and says
+so on stderr; `cache_on_observed` without `touches` is refused at load, since the
+declaration is what bounds the observed set and without one the gate would be
+cached on whatever it happened to open first.
+
 `--cost` prices each gate on its recorded history. Duration alone is the wrong
 number: a two-minute gate holding the `db` lease blocks every other database
 gate for those two minutes, while a five-minute gate that holds nothing blocks

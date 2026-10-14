@@ -457,6 +457,7 @@ def run_gates(
     fail_fast: bool = False,
     use_cache: bool = True,
     repeat: int = 1,
+    observed: dict[str, tuple[str, ...]] | None = None,
 ) -> Run:
     """Execute the decisions in order, guarding DSNs before any command.
 
@@ -538,7 +539,7 @@ def run_gates(
                 project, wave[0], repeat=repeat, logs_dir=logs_dir, taken=taken_logs,
                 say=say, events=events, canary=canary,
                 cache_dir=cache_dir, root=root, use_cache=use_cache,
-                run_clock=run_clock,
+                run_clock=run_clock, observed=observed,
             )
             outcome.results.append(result)
             stop = fail_fast and result.status == "FAIL"
@@ -549,7 +550,7 @@ def run_gates(
                     _execute, project, d, repeat=repeat, logs_dir=logs_dir,
                     taken=taken_logs, say=say, events=events, canary=canary,
                     cache_dir=cache_dir, root=root, use_cache=use_cache,
-                    run_clock=run_clock,
+                    run_clock=run_clock, observed=observed,
                 ): d
                 for d in wave
             }
@@ -700,6 +701,7 @@ def _execute(
     root: Path | None = None,
     use_cache: bool = True,
     run_clock: float = 0.0,
+    observed: dict[str, tuple[str, ...]] | None = None,
 ) -> Result:
     """Run a gate once, or `repeat` times when stability is being measured.
 
@@ -713,7 +715,7 @@ def _execute(
             project, decision, logs_dir=logs_dir, taken=taken,
             say=say, events=events, canary=canary,
             cache_dir=cache_dir, root=root, use_cache=use_cache,
-            run_clock=run_clock,
+            run_clock=run_clock, observed=observed,
         )
 
     gate = decision.gate
@@ -726,7 +728,7 @@ def _execute(
             project, decision, logs_dir=logs_dir, taken=taken,
             say=say, events=events, canary=canary,
             cache_dir=cache_dir, root=root, use_cache=False,
-            run_clock=run_clock, label=f".r{i + 1}",
+            run_clock=run_clock, label=f".r{i + 1}", observed=observed,
         )
         for i in range(repeat)
     ]
@@ -769,6 +771,7 @@ def execute_gate(
     use_cache: bool = True,
     run_clock: float = 0.0,
     label: str = "",
+    observed: dict[str, tuple[str, ...]] | None = None,
 ) -> Result:
     """Guard, run, and classify one gate. Pure in its inputs, so the sequential
     and parallel drivers share one implementation.
@@ -787,6 +790,10 @@ def execute_gate(
     # result so history can answer a question no single run can: did two gates
     # that claim the same jurisdiction ever look at the same change?
     inputs = cache.fingerprint(root, gate) if root is not None else ""
+    # The observed read set, when one was recorded by `--observe`. Consulted
+    # only by a gate that opted in with `cache_on_observed`; every other gate
+    # keys on its declaration, unchanged.
+    reads = (observed or {}).get(gate.name, ())
 
     # A cache hit is checked *after* the guard and the sandbox plan, never
     # before: those two are properties of this run's configuration, and a
@@ -797,7 +804,7 @@ def execute_gate(
         and cache_dir is not None
         and root is not None
     ):
-        hit = cache.lookup(cache_dir, root, gate)
+        hit = cache.lookup(cache_dir, root, gate, reads)
         if hit is not None:
             say(
                 f"  CACHED {gate.name} — unchanged inputs, {hit.status} in a previous run"
@@ -880,6 +887,7 @@ def execute_gate(
                 cache_dir, root, gate,
                 cache.Entry("", gate.name, "PASS", f"flaky (passed on attempt {attempts})",
                             elapsed, _utcnow()),
+                reads,
             )
         return Result(
             gate.name, "FLAKY", elapsed, log=log, attempts=attempts,
@@ -907,6 +915,7 @@ def execute_gate(
             cache.store(
                 cache_dir, root, gate,
                 cache.Entry("", gate.name, "PASS", "", elapsed, _utcnow()),
+                reads,
             )
         return Result(
             gate.name, "PASS", elapsed, log=log, attempts=attempts,

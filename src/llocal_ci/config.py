@@ -45,7 +45,7 @@ GATE_KEYS = frozenset(
     {
         "name", "run", "uses", "tier", "proves", "needs", "denies", "env",
         "timeout", "depends_on", "touches", "falsify", "resource", "retries",
-        "quarantine_until", "exits", "expects",
+        "quarantine_until", "exits", "expects", "cache_on_observed",
     }
 )
 
@@ -123,6 +123,12 @@ class Gate:
     #: the gates a diff can affect. Empty means "always run", which is the safe
     #: default: an undeclared input is one the tool must not assume unchanged.
     touches: tuple[str, ...] = ()
+    #: Key this gate's cache on the paths it was *observed* to read rather than
+    #: the ones it declares. Opt-in per gate, because it is the operator
+    #: asserting that this gate's read set is stable across the outcomes it can
+    #: produce — a gate that opens a fixture only on the branch where a test
+    #: fails would otherwise be served a green result for the tree that fails.
+    cache_on_observed: bool = False
     #: ISO date after which a quarantined gate fails again. Before it, the gate
     #: runs, reports `QUARANTINED`, and does not fail the run. Bounded on
     #: purpose: the temptation with a flaky gate is to delete it, which loses
@@ -427,6 +433,22 @@ def load(path: Path) -> Project:
                 f"{where} ({name}): `falsify` must be a table of string values "
                 "(e.g. `{ file = \"x.py\", find = \"...\", replace = \"...\" }`)."
             )
+        cache_on_observed = entry.get("cache_on_observed", False)
+        if not isinstance(cache_on_observed, bool):
+            raise ConfigError(
+                f"{where} ({name}): `cache_on_observed` must be true or false."
+            )
+        if cache_on_observed and not touches:
+            # A key over an observed read set is still a key over *something*,
+            # and a gate declaring no inputs at all has no jurisdiction to be
+            # cached on. Refused rather than ignored: a key that silently does
+            # nothing reads as a cache that is working.
+            raise ConfigError(
+                f"{where} ({name}): `cache_on_observed` needs `touches`. The "
+                "observed set is the *narrower* of the two, and the declaration "
+                "is what bounds it; without one the gate would be cached on "
+                "whatever it happened to open on its first run."
+            )
         gates.append(
             Gate(
                 name=name,
@@ -442,6 +464,7 @@ def load(path: Path) -> Project:
                 timeout=float(timeout) if timeout is not None else None,
                 depends_on=depends_on,
                 touches=touches,
+                cache_on_observed=cache_on_observed,
                 falsify=dict(falsify),
                 resource=resource,
                 exits=exits,
