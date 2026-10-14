@@ -67,6 +67,10 @@ FEATURES: dict[str, int] = {
     # schema 9 — cost accounting
     "cost": 9,
     "weights": 9,
+    # Signing adds no config key: `--sign` is a flag, and a config at version 9
+    # is honoured identically by a build that can sign and one that cannot. A
+    # phantom entry here would make this table a list of things rather than a
+    # list of *keys*, and the check exists to name a dropped declaration.
 }
 
 

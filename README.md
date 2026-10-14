@@ -337,6 +337,45 @@ not showing and where the full log is.
 colour. Folding them into pass or fail would be the summary that stops meaning
 anything, in a document that outlives the terminal that printed it.
 
+## Evidence somebody else can check
+
+A manifest is a claim: these gates, this tree, these verdicts. Nothing about a
+JSON file makes the claim true, and nothing makes it yours — copy it to another
+machine and it is a text file someone could have written by hand.
+
+```bash
+llocal-ci --keygen                     # once per machine, not per repo
+llocal-ci --sign                       # sign this run's manifest
+llocal-ci --verify                     # check the newest run
+llocal-ci --verify run/manifest.json --public-key alice.pub
+```
+
+Ed25519, via the optional `cryptography` extra (`uv tool install --editable
+'~/src/pjs/llocal-ci[sign]'`). Not hand-rolled: an implementation written here
+would be unaudited arithmetic standing between a manifest and the claim it
+makes, and a signature scheme whose correctness rests on the author's
+arithmetic is one that verifies whatever it feels like.
+
+Three verdicts, because they are three findings with three next moves:
+
+| Verdict | Exit | What it means |
+|---------|------|---------------|
+| `SIGNED` | `0` | The document has not changed since that key signed it |
+| `INVALID` | `1` | It changed after signing, or a different key signed it |
+| `UNSIGNED` | `3` | There is no signature to check |
+
+`UNSIGNED` exits `3`, not `1` — an unconfigured machine is not a tampered one,
+and a wrapper that cannot tell them apart will page someone at the wrong time.
+
+**What a signature does not say.** It does not attest that the gates ran, that
+they ran on the tree the manifest names, or that the tree is the one you meant.
+A tool that signs its own output cannot make its own output true, and the
+verifier prints that limit every time rather than documenting it once — a reader
+who sees `SIGNED` and stops reading has concluded the gates ran. Without
+`--public-key` the check is against the key carried in the manifest, which
+answers only whether the file is intact; anyone can generate a key and sign a
+lie, and the output says so.
+
 ## CI health as a time series
 
 `--history` answers "is this gate healthy" for the moment it is printed. The

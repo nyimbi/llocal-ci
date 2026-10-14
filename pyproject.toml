@@ -7,6 +7,13 @@ requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = ["tomli>=2.0; python_version < '3.11'"]
 
+# Signing is the one thing here that needs a third-party primitive, and it is
+# optional because everything else in the tool runs on the standard library. An
+# Ed25519 written in this repo would be unaudited arithmetic standing between a
+# manifest and the claim it makes, which is a worse trade than an extra.
+[project.optional-dependencies]
+sign = ["cryptography>=42"]
+
 [project.scripts]
 llocal-ci = "llocal_ci.cli:main"
 
@@ -25,7 +32,7 @@ build-backend = "hatchling.build"
 packages = ["src/llocal_ci"]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "cryptography>=42"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

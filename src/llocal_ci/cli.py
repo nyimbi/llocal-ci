@@ -336,7 +336,54 @@ def _parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help="export the run history as Prometheus metrics (default: stdout)",
     )
+    parser.add_argument(
+        "--sign",
+        action="store_true",
+        help="sign this run's manifest with the local key, so it can be verified elsewhere",
+    )
+    parser.add_argument(
+        "--keygen",
+        action="store_true",
+        help="create the local Ed25519 signing key (refuses to overwrite one)",
+    )
+    parser.add_argument(
+        "--verify",
+        default=None,
+        nargs="?",
+        const="latest",
+        metavar="MANIFEST",
+        help="verify a signed manifest: a path, or 'latest' for this project's newest run",
+    )
+    parser.add_argument(
+        "--public-key",
+        default=None,
+        metavar="PATH",
+        help="the public key --verify checks against (default: the local one)",
+    )
     return parser
+
+
+def _manifest_path(argument: str, run_dir: Path) -> Path | None:
+    """Resolve `--verify`'s argument: a manifest path, a run directory, or
+    `latest` for this project's newest run.
+
+    A *run* directory is accepted, because `--run-dir` prints one and the obvious
+    next thing to type is the directory rather than the file inside it. A bare
+    directory that is not a run is refused rather than read: `.ci-runs` itself
+    contains `trust.json` and `falsify.jsonl`, and treating whichever entry a
+    glob returns first as a manifest is how a verifier reports on the wrong file.
+    """
+    if argument == "latest":
+        from .report import latest as newest
+
+        try:
+            return run_dir / newest(run_dir) / "manifest.json"
+        except Exception:
+            return None
+    given = Path(argument)
+    if given.is_dir():
+        given = given / "manifest.json"
+    return given if given.is_file() else None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -350,6 +397,21 @@ def main(argv: list[str] | None = None) -> int:
         reconfigure(line_buffering=True)
 
     args = _parser().parse_args(argv)
+
+    if args.keygen:
+        # Before the config is read: minting a key is a fact about this machine,
+        # not about a project, and a repo whose config this build refuses is
+        # still a repo you may want to be able to sign for.
+        from .sign import SignError, generate, key_dir, public_text
+
+        try:
+            key_path, _ = generate()
+        except SignError as exc:
+            print(f"signing error: {exc}", file=sys.stderr)
+            return 2
+        print(f"created {key_path} (mode 0600) and {key_dir() / 'signing.pub'}")
+        print(f"public key: {public_text()}")
+        return 0
 
     if args.schema:
         # Printed before the config is read: the question "what does this build
@@ -427,6 +489,7 @@ def main(argv: list[str] | None = None) -> int:
         or args.metrics is not None
         or args.report is not None
         or args.cost
+        or args.verify is not None
     ):
         from . import trust
 
@@ -583,6 +646,40 @@ def main(argv: list[str] | None = None) -> int:
         print(cost_report(measure(project, run_dir)))
         return 0
 
+    if args.verify is not None:
+        from .sign import SIGNED, SignError, UNSIGNED, describe, verify
+
+        manifest = _manifest_path(args.verify, run_dir)
+        if manifest is None:
+            print(f"no manifest to verify at {args.verify}", file=sys.stderr)
+            return 2
+        # No key named means no key trusted. The manifest carries its own, so
+        # the check degrades to "is this document intact" rather than failing —
+        # but the output says so, because verifying against a key that travelled
+        # with the thing it vouches for is not the same claim.
+        try:
+            key = (
+                Path(args.public_key).read_text(encoding="utf-8")
+                if args.public_key
+                else None
+            )
+            document = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"cannot read {manifest}: {exc}", file=sys.stderr)
+            return 2
+        except SignError as exc:
+            print(f"signing error: {exc}", file=sys.stderr)
+            return 2
+        verdict, detail = verify(document, key)
+        print(f"{manifest}\n  {describe(verdict, detail, trusted_key=key is not None)}")
+        # `UNSIGNED` exits 3, not 1. Nothing was verified and nothing was
+        # disproved, which is the tool's own distinction: an unconfigured
+        # machine is not a tampered one, and a wrapper must be able to tell
+        # them apart.
+        if verdict == UNSIGNED:
+            return 3
+        return 0 if verdict == SIGNED else 1
+
     if args.metrics is not None:
         from .metrics import write as write_metrics
 
@@ -646,7 +743,22 @@ def main(argv: list[str] | None = None) -> int:
         use_cache=not args.no_cache,
         repeat=max(1, args.repeat),
     )
-    write_manifest(outcome, project, path)
+    manifest = write_manifest(outcome, project, path)
+
+    if args.sign:
+        from .sign import SignError, describe, fingerprint, public_text, sign_file
+
+        # Refused loudly rather than skipped: a run that asked to be signed and
+        # was not produces an unsigned manifest that the operator will later
+        # describe as signed, which is a worse outcome than a failed flag.
+        try:
+            if manifest is None:
+                raise SignError("this run wrote no manifest to sign")
+            sign_file(manifest)
+            print(f"signed {manifest} with key {fingerprint(public_text())}")
+        except SignError as exc:
+            print(f"signing error: {exc}", file=sys.stderr)
+            return 2
 
     if args.notify and project.notify:
         from .notify import dispatch, report as notify_report
