@@ -240,6 +240,37 @@ network look like a rotted register, and folding it into `HOLDS` is the same
 lie one level down. The exit codes follow: `1` for a moved fact, `3` when
 nothing was re-checked or nothing could be reached.
 
+## Did it really pass, or did it just pass once?
+
+A manifest says what a run observed. It cannot say whether the observation
+repeats, and "it passed when I ran it" is the sentence every flaky gate is
+built on. `--replay` re-runs a recorded run's gates against the same tree and
+compares the verdicts, so non-determinism becomes a measurement.
+
+```bash
+llocal-ci --replay latest
+# SAME     ruff-check               PASS -> PASS
+# DIFFERED migration-chain          PASS -> FAIL — same tree, different verdict
+# EXCUSED  db-tests                 CACHED — a claim about an earlier run
+```
+
+Three rules, each a way the naive version lies. **The cache is off**, because a
+served cache hit would report `SAME` for a gate that never executed — this
+tool's own defect class, inside the mode written to detect it. **The tree is
+checked first**: replaying against a different tree is a comparison of two runs,
+not a replay of one, and reporting "the results differ" there is a finding about
+your editing rather than about the gate. `--replay-force` is the
+acknowledgement that you want the comparison anyway.
+
+**Nothing comparable is not success.** A record whose gates were all cached or
+skipped compared nothing and exits `3`. Each exclusion prints its own reason,
+because a gate dropped from a comparison without a line saying why is a gate the
+reader will assume was compared. A gate the config no longer declares is `GONE`
+and one the record never ran is `ADDED` — the comparison is partial and says so.
+
+Replay executes the recorded commands, so it passes through the trust check like
+any other run.
+
 ## The guard
 
 Every DSN the runner exports is checked before any command runs. A gate pointed

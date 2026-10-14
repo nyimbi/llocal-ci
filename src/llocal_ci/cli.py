@@ -294,6 +294,17 @@ def _parser() -> argparse.ArgumentParser:
         metavar="BASE",
         help="run only gates whose declared `touches` globs a `BASE..HEAD` diff affects",
     )
+    parser.add_argument(
+        "--replay",
+        default=None,
+        metavar="RUN_ID",
+        help="re-run a recorded run's gates on the same tree and report what did not reproduce",
+    )
+    parser.add_argument(
+        "--replay-force",
+        action="store_true",
+        help="compare against a recorded run even though the tree has changed since",
+    )
     return parser
 
 
@@ -523,6 +534,22 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  {name}: {stats['latest']:.1f}s vs p95 {stats['p95']:.1f}s "
                       f"({stats['factor']:.1f}x)")
         return 0
+
+    if args.replay is not None:
+        from .replay import replay
+
+        # Not a read-only mode: replay executes the recorded gates, so it passes
+        # through the trust check above like any other run. A mode that runs a
+        # repo's commands while exempting itself from the acknowledgement that
+        # governs running them would be the trust check's own blind spot.
+        return replay(
+            project,
+            gates,
+            Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs",
+            args.replay,
+            path,
+            force=args.replay_force,
+        )
 
     if args.falsify:
         from .falsify import falsify_all
