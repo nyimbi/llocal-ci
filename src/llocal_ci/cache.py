@@ -21,6 +21,7 @@ That distinction decides the rest:
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from dataclasses import dataclass
@@ -93,7 +94,62 @@ def fingerprint(root: Path, gate: Gate) -> str:
     return _digest(inputs)
 
 
-def observed_key(root: Path, gate: Gate, reads: tuple[str, ...]) -> str | None:
+#: Gate fields that cannot change what a run of this gate *does*, and so cannot
+#: change the verdict a cache entry stands for. Enumerated as exclusions rather
+#: than as inclusions, and that direction is the whole point: a field added to
+#: `Gate` later is part of the key by default, and the cost of being wrong is a
+#: cache miss rather than a cached PASS for a gate that would now fail.
+#:
+#:   * `tier` — selects whether the gate runs, not what it does.
+#:   * `proves` — a label for the summary.
+#:   * `depends_on` — ordering, not behaviour.
+#:   * `resource` — a scheduling lease.
+#:   * `expects` — read by `--recheck`, never by a run.
+#:   * `cache_on_observed` — the switch that chose this key function.
+#:   * `env` — excluded here because the *effective* env is added separately;
+#:     `gate.env` alone is not the environment the gate ran in.
+_VERDICT_NEUTRAL = frozenset(
+    {"tier", "proves", "depends_on", "resource", "expects", "cache_on_observed", "env"}
+)
+
+
+def _env_part(env: dict[str, str] | None) -> str:
+    """The environment the gate actually ran in, as key material.
+
+    `gate.env` is the gate's own declaration; the *effective* env also carries
+    the project's `[env]` defaults, which is where a `DATABASE_URL` usually
+    lives. Keying on the declaration alone means a project that repoints its
+    database does not invalidate the cache, and the run reports CACHED for a
+    PASS produced against a different database.
+    """
+    return json.dumps(sorted((env or {}).items()))
+
+
+def _gate_part(gate: Gate, env: dict[str, str] | None) -> list[str]:
+    """Everything about the gate that a cached verdict depends on.
+
+    Derived from the dataclass rather than listed by hand. Three separate
+    defects came from listing by hand: the effective env was missing, so a
+    database move was served a cached PASS; `denies` was missing, so removing a
+    confinement was served the verdict from when it was confined; and `exits`
+    was missing, so a gate that started exiting 2 was served a PASS from when
+    `[0, 1]` was declared. Each was found by asking "what else is not in the
+    key", which is not a question a hand-written list ever stops asking.
+    """
+    fields = {
+        f.name: getattr(gate, f.name)
+        for f in dataclasses.fields(gate)
+        if f.name not in _VERDICT_NEUTRAL
+    }
+    return [
+        json.dumps(fields, sort_keys=True, default=list),
+        _env_part(env if env is not None else gate.env),
+    ]
+
+
+def observed_key(
+    root: Path, gate: Gate, reads: tuple[str, ...], env: dict[str, str] | None = None
+) -> str | None:
     """The gate's cache key over the paths it was *observed* to read.
 
     The declaration is a statement of intent written before anyone watched the
@@ -119,19 +175,15 @@ def observed_key(root: Path, gate: Gate, reads: tuple[str, ...]) -> str | None:
         except OSError:
             return None  # an input that vanished is not an input that is unchanged
         parts.append(f"{name}:{hashlib.sha256(content).hexdigest()}")
-    return _digest(
-        [
-            gate.name,
-            gate.run,
-            gate.uses,
-            json.dumps(sorted(gate.env.items())),
-            "observed",
-            *parts,
-        ]
-    )
+    return _digest([*_gate_part(gate, env), "observed", *parts])
 
 
-def key(root: Path, gate: Gate, reads: tuple[str, ...] | None = None) -> str | None:
+def key(
+    root: Path,
+    gate: Gate,
+    reads: tuple[str, ...] | None = None,
+    env: dict[str, str] | None = None,
+) -> str | None:
     """The gate's cache key, or None when it cannot be cached.
 
     `None` for a gate with no declared inputs, a gate whose globs matched
@@ -142,23 +194,19 @@ def key(root: Path, gate: Gate, reads: tuple[str, ...] | None = None) -> str | N
     opted in with `cache_on_observed`. For every other gate the declaration
     stays the key, because the declaration is a superset by intent and a
     superset is the safe direction for a cache.
+
+    `env` is the *effective* environment the gate will run in — the project's
+    `[env]` defaults under the gate's own. Omitted, it falls back to the gate's
+    declaration, which is what a caller with no project to hand would have.
     """
     if gate.falsify:
         return None
     if gate.cache_on_observed:
-        return observed_key(root, gate, reads or ())
+        return observed_key(root, gate, reads or (), env)
     inputs = _inputs(root, gate)
     if not inputs:
         return None
-    return _digest(
-        [
-            gate.name,
-            gate.run,
-            gate.uses,
-            json.dumps(sorted(gate.env.items())),
-            *inputs,
-        ]
-    )
+    return _digest([*_gate_part(gate, env), *inputs])
 
 
 def _path(cache_dir: Path, gate: str) -> Path:
@@ -167,9 +215,15 @@ def _path(cache_dir: Path, gate: str) -> Path:
     return cache_dir / f"{_digest([gate])}.json"
 
 
-def lookup(cache_dir: Path, root: Path, gate: Gate, reads: tuple[str, ...] | None = None) -> Entry | None:
+def lookup(
+    cache_dir: Path,
+    root: Path,
+    gate: Gate,
+    reads: tuple[str, ...] | None = None,
+    env: dict[str, str] | None = None,
+) -> Entry | None:
     """The cached entry for this gate's current inputs, or None."""
-    wanted = key(root, gate, reads)
+    wanted = key(root, gate, reads, env)
     if wanted is None:
         return None
     path = _path(cache_dir, gate.name)
@@ -191,11 +245,18 @@ def lookup(cache_dir: Path, root: Path, gate: Gate, reads: tuple[str, ...] | Non
     )
 
 
-def store(cache_dir: Path, root: Path, gate: Gate, entry: Entry, reads: tuple[str, ...] | None = None) -> None:
+def store(
+    cache_dir: Path,
+    root: Path,
+    gate: Gate,
+    entry: Entry,
+    reads: tuple[str, ...] | None = None,
+    env: dict[str, str] | None = None,
+) -> None:
     """Record a result under the key for the inputs it was produced from."""
     if entry.status not in ("PASS", "FAIL"):
         return  # a skip is a fact about this machine, not about the tree
-    current = key(root, gate, reads)
+    current = key(root, gate, reads, env)
     if current is None:
         return
     cache_dir.mkdir(parents=True, exist_ok=True)

@@ -795,16 +795,45 @@ def execute_gate(
     # keys on its declaration, unchanged.
     reads = (observed or {}).get(gate.name, ())
 
-    # A cache hit is checked *after* the guard and the sandbox plan, never
-    # before: those two are properties of this run's configuration, and a
-    # changed config must not be served a result produced under the old one.
+    # The effective environment, built before the cache is consulted because
+    # the key covers it. `gate.env` alone is not enough: a project that moves
+    # its `[env] DATABASE_URL` from `devdb` to `otherdb` changes what this gate
+    # verified without touching the gate, and a key blind to that serves a PASS
+    # from the old database for a tree nobody tested against the new one.
+    gate_env = build_env(project, gate.env)
+
+    # The guard, before anything executes *and before the cache is consulted*.
+    # A refusal is a FAIL. Run it on the gate's *effective* env: a gate that
+    # overrides a DSN is exactly the case the guard exists for, and checking
+    # only the project defaults would let a per-gate override reach production.
+    #
+    # Before the cache, not after, because the two are ordered by what they
+    # protect: a cached PASS is a claim about a previous tree, and a run whose
+    # guard refuses must not be able to report one. Checking the cache first
+    # meant a config change that made the guard refuse was answered with a
+    # cached green — the refusal never ran.
+    try:
+        for var in _guarded_names(gate_env):
+            if var in gate_env:
+                gate_env[var] = guard_dsn(var, gate_env.get(var), project=project.project)
+    except GuardError as exc:
+        say(f"  FAIL  {gate.name}: {exc}")
+        _emit(events, {"event": "fail", "gate": gate.name, "detail": str(exc)})
+        return Result(gate.name, "FAIL", 0.0, detail=str(exc), inputs=inputs)
+
+    # A cache hit is checked after the guard, never before: the guard is a
+    # property of this run's configuration, and a refusal must not be answered
+    # with a result produced under a configuration that did not refuse.
+    # The sandbox plan is deliberately *not* hoisted above this — a plan is
+    # recomputed on every execution anyway, and hoisting it would run the
+    # platform probe on a gate that is about to be served from the cache.
     if (
         use_cache
         and not canary
         and cache_dir is not None
         and root is not None
     ):
-        hit = cache.lookup(cache_dir, root, gate, reads)
+        hit = cache.lookup(cache_dir, root, gate, reads, gate_env)
         if hit is not None:
             say(
                 f"  CACHED {gate.name} — unchanged inputs, {hit.status} in a previous run"
@@ -822,21 +851,6 @@ def execute_gate(
                 start_offset=0.0,
                 inputs=inputs,
             )
-
-    gate_env = build_env(project, gate.env)
-
-    # The guard, before anything executes. A refusal is a FAIL. Run it on the
-    # gate's *effective* env: a gate that overrides a DSN is exactly the case
-    # the guard exists for, and checking only the project defaults would let a
-    # per-gate override reach production.
-    try:
-        for var in _guarded_names(gate_env):
-            if var in gate_env:
-                gate_env[var] = guard_dsn(var, gate_env.get(var), project=project.project)
-    except GuardError as exc:
-        say(f"  FAIL  {gate.name}: {exc}")
-        _emit(events, {"event": "fail", "gate": gate.name, "detail": str(exc)})
-        return Result(gate.name, "FAIL", 0.0, detail=str(exc), inputs=inputs)
 
     with _log_lock:
         name = _log_name(f"{gate.name}{label}", taken)
@@ -887,7 +901,7 @@ def execute_gate(
                 cache_dir, root, gate,
                 cache.Entry("", gate.name, "PASS", f"flaky (passed on attempt {attempts})",
                             elapsed, _utcnow()),
-                reads,
+                reads, gate_env,
             )
         return Result(
             gate.name, "FLAKY", elapsed, log=log, attempts=attempts,
@@ -915,7 +929,7 @@ def execute_gate(
             cache.store(
                 cache_dir, root, gate,
                 cache.Entry("", gate.name, "PASS", "", elapsed, _utcnow()),
-                reads,
+                reads, gate_env,
             )
         return Result(
             gate.name, "PASS", elapsed, log=log, attempts=attempts,

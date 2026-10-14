@@ -211,6 +211,60 @@ the design promised a message with install instructions.
 Severity S3 on its own; S1 in aggregate, because a gate whose failure output is a
 traceback trains the operator to stop reading gate output.
 
+### D26. A guard refusal is answered with a cached green
+
+`runner.py:794-817` consults the cache *before* the guard runs, and the comment directly
+above that block claims the opposite — "A cache hit is checked *after* the guard and the
+sandbox plan, never before". The comment describes the intended order; the code does not
+implement it. This is the shape the register keeps finding: a control that is documented,
+correct in isolation, and not applied on the path that matters.
+
+The guard reads `CI_PROTECTED_DATABASES` from the **ambient environment**, which is not in
+the cache key. So an operator who tightens the denylist — the one action the guard's own
+error message tells them to take — is served the cached PASS the guard exists to refuse.
+
+Reproduced against the tree at `9972be1` with the pre-fix `runner.py` restored from
+`git archive`:
+
+```
+$ llocal-ci --config ci.toml --trust           # stagingdb not protected
+  PASS  g (0.0s)
+$ CI_PROTECTED_DATABASES="postgres,stagingdb" llocal-ci --config ci.toml --trust
+  CACHED g — unchanged inputs, PASS in a previous run      # <- the guard never ran
+```
+
+With the order corrected the second invocation refuses:
+
+```
+  FAIL  g: DATABASE_URL=...:5432/stagingdb: names the protected database 'stagingdb'.
+```
+
+The same block had a second defect. The key covered `gate.env` — the gate's own
+declaration — but not the *effective* env, which is `project.env` under `gate.env` and is
+where a `DATABASE_URL` usually lives. A project that repointed `[env] DATABASE_URL` from
+`devdb` to `otherdb` was served a PASS produced against `devdb`:
+
+```
+$ llocal-ci --config ci.toml --trust           # [env] DATABASE_URL = .../devdb
+  PASS  g (0.0s)
+$ # edit [env] DATABASE_URL to .../otherdb, nothing else
+$ llocal-ci --config ci.toml --trust
+  CACHED g — unchanged inputs, PASS in a previous run
+$ wc -l < n.txt
+1                                               # one execution, across a database move
+```
+
+Both are fixed by building the effective env before the cache is consulted, running the
+guard there, and keying on `_env_part(effective)` rather than the declaration. The two
+halves are separately canaried: restoring the old order fails
+`test_the_guard_runs_before_the_cache_is_consulted`, and keying on the declaration fails
+`test_a_changed_project_env_invalidates_a_stored_result`.
+
+Severity S1: a guard refusal answered with a cached green is a green that verifies
+nothing, which is the tool's own defect class.
+
+---
+
 ---
 
 ## S2 — wrong result, loudly

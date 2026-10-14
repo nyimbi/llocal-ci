@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from llocal_ci import observe
+from llocal_ci import cache, observe
 from llocal_ci.cache import lookup, store, key
 from llocal_ci.config import Gate
 
@@ -181,6 +181,163 @@ def test_editing_a_touched_file_invalidates_the_cache(tmp_path):
     (root / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
     _run(root, COUNTED)
     assert (root / "n.txt").read_text().count("x") == 2
+
+
+# ── the key, over the environment the gate runs in ──────────────────────────
+
+
+def test_the_project_env_is_part_of_the_key(tmp_path):
+    """A project that repoints its database changes what the gate verified
+    without touching the gate. A key blind to that serves a PASS from the old
+    database for a tree nobody tested against the new one."""
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    gate = _gate(touches=("src/**",))
+    assert key(root, gate, env={"DATABASE_URL": "postgresql:///devdb"}) != key(
+        root, gate, env={"DATABASE_URL": "postgresql:///otherdb"}
+    )
+
+
+def test_the_effective_env_is_what_keys_not_the_declaration(tmp_path):
+    """`gate.env` is the gate's own declaration; the effective env also carries
+    the project's `[env]` defaults, which is where a `DATABASE_URL` usually
+    lives. Keying on the declaration alone is the defect."""
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    gate = _gate(touches=("src/**",))
+    assert key(root, gate, env={"DATABASE_URL": "postgresql:///a"}) != key(
+        root, gate, env={"DATABASE_URL": "postgresql:///b"}
+    )
+
+
+def test_a_changed_project_env_invalidates_a_stored_result(tmp_path):
+    """End to end, through the runner: the gate runs, the project's env moves,
+    and the gate runs again rather than being served the earlier verdict."""
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    body = (
+        'project = "d"\nschema_version = 10\n'
+        "[env]\nDATABASE_URL = \"{dsn}\"\n"
+        '[[gates]]\nname = "counted"\nrun = "echo x >> n.txt"\n'
+        'touches = ["src/**"]\ntier = "fast"\n'
+    )
+    assert _run(root, body.format(dsn="postgresql://u:p@localhost:5432/devdb")) == 0
+    assert _run(root, body.format(dsn="postgresql://u:p@localhost:5432/otherdb")) == 0
+    assert (root / "n.txt").read_text().count("x") == 2
+
+
+def test_an_unchanged_project_env_still_hits(tmp_path):
+    """The other direction, or the fix would be "never cache anything"."""
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    body = (
+        'project = "d"\nschema_version = 10\n'
+        "[env]\nDATABASE_URL = \"postgresql://u:p@localhost:5432/devdb\"\n"
+        '[[gates]]\nname = "counted"\nrun = "echo x >> n.txt"\n'
+        'touches = ["src/**"]\ntier = "fast"\n'
+    )
+    assert _run(root, body) == 0
+    assert _run(root, body) == 0
+    assert (root / "n.txt").read_text().count("x") == 1
+
+
+def test_the_guard_runs_before_the_cache_is_consulted(tmp_path, monkeypatch):
+    """The ordering the comment above the check already claimed and the code did
+    not do. The guard reads `CI_PROTECTED_DATABASES` from the ambient
+    environment, which is not in the cache key — so with the cache checked
+    first, an operator who tightens the denylist is answered with the cached
+    PASS the guard exists to refuse.
+
+    A cached green that a refusal would have blocked is the tool's own defect
+    class: green, and verifying nothing.
+    """
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    body = (
+        'project = "d"\nschema_version = 10\n'
+        "[env]\nDATABASE_URL = \"postgresql://u:p@localhost:5432/stagingdb\"\n"
+        '[[gates]]\nname = "counted"\nrun = "echo x >> n.txt"\n'
+        'touches = ["src/**"]\ntier = "fast"\n'
+    )
+    # Run once with `stagingdb` unprotected: the gate passes and is cached.
+    monkeypatch.delenv("CI_PROTECTED_DATABASES", raising=False)
+    assert _run(root, body) == 0
+
+    # Now the operator protects it. Same config, same inputs, same key — and
+    # the guard must refuse rather than serve the cached PASS.
+    monkeypatch.setenv("CI_PROTECTED_DATABASES", "postgres,stagingdb")
+    assert _run(root, body) == 1
+    assert (root / "n.txt").read_text().count("x") == 1
+
+
+def test_every_verdict_bearing_field_is_in_the_key(tmp_path):
+    """The class, not the instance. Three separate defects came from listing the
+    key's fields by hand — the effective env, `denies`, and `exits` — and each
+    was found only by asking what else was missing. This asks the question once:
+    every `Gate` field that is not explicitly verdict-neutral must move the key.
+    """
+    import dataclasses
+
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    base = _gate(touches=("src/**",))
+    for f in dataclasses.fields(Gate):
+        if f.name in cache._VERDICT_NEUTRAL:
+            continue
+        # A value of the right shape that differs from the default.
+        if f.name == "falsify":
+            changed = {"file": "a.py", "find": "x", "replace": "y"}
+        elif isinstance(f.default, tuple):
+            changed = ("zzz",)
+        elif isinstance(f.default, bool):
+            changed = not f.default
+        elif isinstance(f.default, (int, float)):
+            changed = (f.default or 0) + 1
+        elif isinstance(f.default, str):
+            changed = (f.default or "") + "zzz"
+        else:
+            changed = "zzz"
+        overrides: dict[str, object] = {"touches": ("src/**",)}
+        overrides[f.name] = changed
+        other = _gate(**overrides)  # type: ignore[arg-type]
+        assert key(root, base) != key(root, other), f"`{f.name}` is not in the key"
+
+
+def test_a_denies_change_invalidates_the_cache(tmp_path):
+    """Removing a confinement must not be served the verdict from when the gate
+    was confined. A cached PASS for a gate that would now reach the network is
+    a green that describes a run nobody performed."""
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    body = (
+        'project = "d"\nschema_version = 10\n'
+        '[[gates]]\nname = "counted"\nrun = "echo x >> n.txt"\n'
+        'touches = ["src/**"]\ntier = "fast"\n'
+    )
+    assert _run(root, body + 'denies = ["network"]\n') == 0
+    assert _run(root, body) == 0
+    assert (root / "n.txt").read_text().count("x") == 2
+
+
+def test_an_exits_change_invalidates_the_cache(tmp_path):
+    """A gate that declared `[0, 1]` and now declares `[0]` is a different
+    contract, and the earlier PASS was produced under the looser one."""
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    body = (
+        'project = "d"\nschema_version = 10\n'
+        '[[gates]]\nname = "counted"\nrun = "echo x >> n.txt"\n'
+        'touches = ["src/**"]\ntier = "fast"\n'
+    )
+    assert _run(root, body + "exits = [0, 1]\n") == 0
+    assert _run(root, body) == 0
+    assert (root / "n.txt").read_text().count("x") == 2
+
+
+def test_a_verdict_neutral_field_does_not_invalidate_the_cache(tmp_path):
+    """The other direction. A field that provably cannot change the verdict must
+    not cause a re-run, or the cache is defeated by editing a comment field."""
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    body = (
+        'project = "d"\nschema_version = 10\n'
+        '[[gates]]\nname = "counted"\nrun = "echo x >> n.txt"\n'
+        'touches = ["src/**"]\ntier = "fast"\n'
+    )
+    assert _run(root, body + 'proves = "one thing"\n') == 0
+    assert _run(root, body + 'proves = "another thing"\n') == 0
+    assert (root / "n.txt").read_text().count("x") == 1
 
 
 # ── the key, over observed inputs ───────────────────────────────────────────
