@@ -12,7 +12,14 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from llocal_ci.gates.secrets import _DECLARATION_FILES, _tracked_tree
+import pytest
+
+from llocal_ci.gates.secrets import (
+    _DECLARATION_FILES,
+    _tracked_tree,
+    ScanError,
+    scan,
+)
 
 
 def _repo(tmp_path: Path) -> Path:
@@ -51,3 +58,59 @@ def test_the_declaration_file_is_not_staged_for_scanning(tmp_path):
 
 def test_the_declaration_set_names_ci_toml():
     assert "ci.toml" in _DECLARATION_FILES
+
+
+# ── D7: a missing scanner is a message, not a traceback ─────────────────────
+
+
+def test_an_explicit_binary_that_does_not_exist_is_a_scan_error(tmp_path, monkeypatch):
+    """`GITLEAKS_BIN` was trusted, so the failure surfaced as a
+    `FileNotFoundError` from `subprocess.run` — an `OSError` escaping past every
+    `except ScanError`. The operator got a traceback in the log where the design
+    promised install instructions, and a gate whose failure output is a
+    traceback trains the operator to stop reading gate output."""
+    monkeypatch.setenv("GITLEAKS_BIN", str(tmp_path / "absent"))
+    with pytest.raises(ScanError) as exc:
+        scan(tmp_path, tmp_path / "cfg.toml")
+    assert "not an executable file" in str(exc.value)
+    assert "brew install gitleaks" in str(exc.value)
+
+
+def test_a_binary_that_is_not_executable_is_a_scan_error(tmp_path, monkeypatch):
+    """A permission bit lost in a checkout is the same failure one step later."""
+    target = tmp_path / "gitleaks"
+    target.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    target.chmod(0o644)
+    monkeypatch.setenv("GITLEAKS_BIN", str(target))
+    with pytest.raises(ScanError) as exc:
+        scan(tmp_path, tmp_path / "cfg.toml")
+    assert "not an executable file" in str(exc.value)
+
+
+def test_a_binary_that_cannot_be_executed_is_a_scan_error(tmp_path, monkeypatch):
+    """An executable file of the wrong architecture, or with a bad interpreter
+    line, raises `OSError` from `run` itself — before any exit code exists."""
+    target = tmp_path / "gitleaks"
+    target.write_text("not an executable format at all\n", encoding="utf-8")
+    target.chmod(0o755)
+    monkeypatch.setenv("GITLEAKS_BIN", str(target))
+    with pytest.raises(ScanError) as exc:
+        scan(tmp_path, tmp_path / "cfg.toml")
+    assert "could not run" in str(exc.value)
+
+
+def test_the_gate_main_reports_it_as_a_config_error(tmp_path, monkeypatch, capsys):
+    """Exit 2 and one line, not a traceback — the gate's own contract."""
+    from llocal_ci.gates import secrets as module
+
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        'project = "d"\nschema_version = 5\n'
+        '[secrets]\ncanaries = []\npaths = ["."]\n',
+        encoding="utf-8",
+    )
+    (tmp_path / ".gitleaks.toml").write_text("", encoding="utf-8")
+    monkeypatch.setenv("GITLEAKS_BIN", str(tmp_path / "absent"))
+    assert module.main(["--project-root", str(tmp_path), "--config", str(config)]) == 2
+    out = capsys.readouterr().out
+    assert "ERROR:" in out and "Traceback" not in out

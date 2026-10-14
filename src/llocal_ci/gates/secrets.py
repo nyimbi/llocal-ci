@@ -57,6 +57,18 @@ class Canary:
 def _binary() -> str:
     explicit = os.environ.get("GITLEAKS_BIN")
     if explicit:
+        # Checked for existence rather than trusted. Trusting it means the
+        # failure surfaces as a `FileNotFoundError` from `subprocess.run` — an
+        # `OSError` escaping past every `except ScanError`, so the operator gets
+        # a Python traceback where the design promised a message. A gate whose
+        # failure output is a traceback trains the operator to stop reading it.
+        if not os.path.isfile(explicit) or not os.access(explicit, os.X_OK):
+            raise ScanError(
+                f"GITLEAKS_BIN={explicit} is not an executable file. Unset it to "
+                "search PATH, or point it at the binary.\n"
+                "  macOS:  brew install gitleaks\n"
+                "  or:     https://github.com/gitleaks/gitleaks/releases"
+            )
         return explicit
     found = shutil.which("gitleaks")
     if not found:
@@ -82,24 +94,32 @@ def scan(directory: Path, config: Path) -> set[str]:
     binary = _binary()
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "report.json"
-        proc = subprocess.run(
-            [
-                binary,
-                "detect",
-                "--no-git",
-                "--source",
-                str(directory),
-                "--config",
-                str(config),
-                "--redact",
-                "--report-format",
-                "json",
-                "--report-path",
-                str(report),
-            ],
-            capture_output=True,
-            text=True,
-        )
+        # An executable that exists but cannot be run — wrong architecture, a bad
+        # interpreter line, a permission bit lost in a checkout — raises
+        # `OSError` from `run` itself, before any exit code exists. Typed here so
+        # it reaches the operator as the gate's own message rather than a
+        # traceback that scrolls the real finding off the screen.
+        try:
+            proc = subprocess.run(
+                [
+                    binary,
+                    "detect",
+                    "--no-git",
+                    "--source",
+                    str(directory),
+                    "--config",
+                    str(config),
+                    "--redact",
+                    "--report-format",
+                    "json",
+                    "--report-path",
+                    str(report),
+                ],
+                capture_output=True,
+                text=True,
+            )
+        except OSError as exc:
+            raise ScanError(f"could not run {binary}: {exc}") from None
         # gitleaks exits 1 when it finds something; that is not an error here.
         if proc.returncode not in (0, 1):
             raise ScanError(
