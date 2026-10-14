@@ -131,6 +131,12 @@ class Result:
     #: a duration alone cannot express: three 10s gates are 30s serially and
     #: 10s in parallel, and the durations are identical in both cases.
     start_offset: float = 0.0
+    #: Whether the command returned a code outside its declared `exits` set.
+    #: A breach is a failure of the *contract*, which is a different finding
+    #: from a gate that looked at the tree and found something: the first says
+    #: the gate did not do what it declared, the second says the tree is wrong.
+    #: Both fail the run, and the operator's next move differs.
+    contract_breach: bool = False
 
 
 @dataclass
@@ -255,6 +261,7 @@ class Run:
                     "start_offset": round(r.start_offset, 3),
                     "cached_from": r.cached_from,
                     "quarantined_until": r.quarantined_until,
+                    "contract_breach": r.contract_breach,
                     "log": str(r.log) if r.log else None,
                 }
                 for r in self.results
@@ -703,6 +710,12 @@ def execute_gate(
         returncode, timed_out = _attempt(command, gate_env, project, log, timeout)
         if returncode == 0 or attempts > gate.retries:
             break
+        # A code outside the declared alphabet is not a flake. A config error is
+        # deterministic, so retrying it buys two more identical failures and the
+        # same log, and the retry loop's whole purpose is the gate that failed
+        # for a reason that will not repeat.
+        if gate.exits and returncode not in gate.exits:
+            break
         # The retry is what makes a flaky suite survivable; the FLAKY status
         # below is what stops the retry from hiding it.
         first_failure = "timeout" if timed_out else f"exit {returncode}"
@@ -752,11 +765,26 @@ def execute_gate(
             gate.name, "PASS", elapsed, log=log, attempts=attempts, start_offset=offset
         )
 
-    excused = _quarantine(gate)
+    # A breach is a fact about the gate's behaviour, not about the tree, and it
+    # is not deferrable. The whole reason to declare an exit alphabet is that a
+    # tool which starts exiting 2 must stop reading as a pass; a quarantine that
+    # excused the breach would restore exactly that reading, one date at a time.
+    breach = bool(gate.exits) and returncode not in gate.exits
+    excused = "" if breach else _quarantine(gate)
     # The status stays FAIL — the gate did fail, and a report that says otherwise
     # is the skip-reported-as-pass failure with a date on it. What the quarantine
     # changes is the exit code and the attention it demands.
-    if excused:
+    if breach:
+        # Named as a contract breach rather than as an ordinary failure, because
+        # the two send the operator to different places. `exit 2` on a gate that
+        # declared `[0, 1]` is a config problem the gate hit, not a defect in the
+        # tree — and reading it as "the tree is broken" is how a tool that starts
+        # exiting 2 gets triaged as a code failure for a week.
+        say(
+            f"  FAIL  {gate.name} (exit {returncode}, outside the declared "
+            f"exits {list(gate.exits)}, {elapsed:.1f}s)"
+        )
+    elif excused:
         say(f"  QUARANTINED {gate.name} (exit {returncode}, excused until {excused})")
     else:
         say(f"  FAIL  {gate.name} (exit {returncode}, {elapsed:.1f}s)")
@@ -765,10 +793,15 @@ def execute_gate(
     if tail:
         say("        " + "\n        ".join(tail.splitlines()))
     _emit(events, {"event": "fail", "gate": gate.name, "seconds": round(elapsed, 3),
-                   "exit": returncode, "quarantined_until": excused})
+                   "exit": returncode, "quarantined_until": excused,
+                   "contract_breach": breach})
     return Result(
         gate.name, "FAIL", elapsed, log=log, attempts=attempts,
-        detail=f"exit {returncode}", start_offset=offset, quarantined_until=excused,
+        detail=(
+            f"exit {returncode} outside declared exits {list(gate.exits)}"
+            if breach else f"exit {returncode}"
+        ),
+        start_offset=offset, quarantined_until=excused, contract_breach=breach,
     )
 
 
@@ -981,6 +1014,16 @@ def summarize(run: Run, history_dir: Path | None = None, gates: tuple = ()) -> N
         print("  FAILED:")
         for result in run.failed:
             if result.quarantined_until:
+                continue
+            if result.contract_breach:
+                # Its own line, not a `[NEW]`/`[KNOWN]` label: the gate did not
+                # disagree with the tree, it returned a code it said it never
+                # would, and the history's failure classifier would compare it
+                # against earlier tree-failures it has nothing in common with.
+                print(
+                    f"    - {result.name} ({result.detail})"
+                    "  [CONTRACT — the gate returned a code outside its declared `exits`]"
+                )
                 continue
             label = _classify(history_dir, run, result)
             print(f"    - {result.name} ({result.detail}){label}")

@@ -86,6 +86,8 @@ def _list_verbose(project: Project, gates: tuple) -> int:
             print(f"  resource {gate.resource}")
         if gate.timeout is not None:
             print(f"  timeout  {gate.timeout:g}s")
+        if gate.exits:
+            print(f"  exits    {', '.join(str(c) for c in gate.exits)}")
 
         env = build_env(project, gate.env)
         declared = {k: v for k, v in env.items() if k not in inherited}

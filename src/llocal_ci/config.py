@@ -44,7 +44,8 @@ NEEDS = ("db", "redis", "docker", "network", "spicedb")
 GATE_KEYS = frozenset(
     {
         "name", "run", "uses", "tier", "proves", "needs", "denies", "env",
-        "timeout", "depends_on", "touches", "falsify", "resource", "retries", "quarantine_until",
+        "timeout", "depends_on", "touches", "falsify", "resource", "retries",
+        "quarantine_until", "exits",
     }
 )
 
@@ -113,6 +114,13 @@ class Gate:
     #: Two gates holding the same lease never run concurrently — the condition
     #: under which a parallel run is correct rather than lucky.
     resource: str = ""
+    #: The exit codes this gate's command is *allowed* to return. Empty means
+    #: any code but zero is a failure, which is the behaviour every gate had
+    #: before the contract existed. Declaring the alphabet is how a gate that
+    #: exits 2 on a config problem stops being indistinguishable from a pass:
+    #: a non-zero code outside the set is a **failure of the contract**, which
+    #: is a different finding from a gate that found something.
+    exits: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -357,6 +365,7 @@ def load(path: Path) -> Project:
         resource = entry.get("resource", "")
         if not isinstance(resource, str):
             raise ConfigError(f"{where} ({name}): `resource` must be a string.")
+        exits = _exit_codes(entry, where, name)
         falsify = entry.get("falsify", {})
         if not isinstance(falsify, dict) or not all(
             isinstance(k, str) and isinstance(v, str) for k, v in falsify.items()
@@ -382,6 +391,7 @@ def load(path: Path) -> Project:
                 touches=touches,
                 falsify=dict(falsify),
                 resource=resource,
+                exits=exits,
             )
         )
 
@@ -403,6 +413,43 @@ def _string_tuple(entry: dict, key: str, where: str, name: str) -> tuple[str, ..
     value = entry.get(key, [])
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         raise ConfigError(f"{where} ({name}): `{key}` must be a list of strings.")
+    return tuple(value)
+
+
+def _exit_codes(entry: dict, where: str, name: str) -> tuple[int, ...]:
+    """The exit codes this gate's command may return.
+
+    Refused rather than accepted with a warning, because a contract the tool
+    half-honours is worse than none: the operator writes `exits = [0, 1]`
+    believing a `2` will be caught, and a build that drops the key silently
+    leaves them with the reading they were trying to replace.
+
+    `0` is not required. A gate may declare that it never passes — a probe
+    asserting a service is *down*, say — and requiring `0` would make that
+    unwritable rather than unusual. What is refused is an empty list, which
+    declares a gate that can never succeed and reads as a declaration.
+    """
+    value = entry.get("exits")
+    if value is None:
+        return ()
+    if not isinstance(value, list) or not value:
+        raise ConfigError(
+            f"{where} ({name}): `exits` must be a non-empty list of integers "
+            "(e.g. `[0, 1]`). An empty list would declare a gate that can "
+            "never succeed."
+        )
+    for code in value:
+        # `bool` is an `int` in Python, and `exits = [true]` would silently mean
+        # `[1]`. The same trap `retries` guards against, one line away.
+        if not isinstance(code, int) or isinstance(code, bool):
+            raise ConfigError(
+                f"{where} ({name}): `exits` must contain integers, not {code!r}."
+            )
+    if len(set(value)) != len(value):
+        raise ConfigError(
+            f"{where} ({name}): `exits` repeats a code. A duplicate is not a "
+            "contract, it is a typo that reads as one."
+        )
     return tuple(value)
 
 

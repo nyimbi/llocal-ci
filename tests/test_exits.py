@@ -1,0 +1,205 @@
+"""A gate declares the exit codes it may return, and the runner holds it to them.
+
+Without the contract, every non-zero code is the same event: the tree is broken.
+That reading is wrong for a whole class of codes. A tool that exits `2` on a
+config problem, a suite that exits `3` for "skipped internally", a linter that
+exits `2` for "I could not parse this file" — each is the gate reporting that it
+did not do what it declared, and each was indistinguishable from a real finding.
+
+The contract is declared per gate because there is no default alphabet to infer:
+`2` means a config error in `ruff` and "no tests collected" in `pytest`, so the
+tool cannot know without being told. Declaring nothing keeps the old behaviour,
+which is why this is additive.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from llocal_ci.config import ConfigError, Gate, load
+
+HEAD = 'project = "d"\nschema_version = 6\n'
+
+
+def _write(tmp_path: Path, body: str) -> Path:
+    path = tmp_path / "ci.toml"
+    path.write_text(body, encoding="utf-8")
+    return path
+
+
+def _run(tmp_path: Path, body: str, *flags: str) -> tuple[int, str]:
+    import subprocess
+
+    from llocal_ci.cli import main
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    config = _write(tmp_path, body)
+    code = main(
+        ["--config", str(config), "--trust", "--run-dir", str(tmp_path / "r"), *flags]
+    )
+    return code, ""
+
+
+# ── the declaration is validated ────────────────────────────────────────────
+
+
+def test_the_key_needs_schema_six(tmp_path):
+    """A config declaring 5 and using `exits` would have the contract dropped by
+    an older build and run with the alphabet the operator was replacing."""
+    path = _write(
+        tmp_path,
+        'project = "d"\nschema_version = 5\n'
+        '[[gates]]\nname = "g"\nrun = "true"\nexits = [0, 1]\n',
+    )
+    with pytest.raises(ConfigError) as exc:
+        load(path)
+    assert "exits" in str(exc.value)
+
+
+def test_an_empty_alphabet_is_refused(tmp_path):
+    """It declares a gate that can never succeed, which reads as a declaration
+    rather than as the typo it is."""
+    path = _write(tmp_path, HEAD + '[[gates]]\nname = "g"\nrun = "true"\nexits = []\n')
+    with pytest.raises(ConfigError) as exc:
+        load(path)
+    assert "exits" in str(exc.value) and "never succeed" in str(exc.value)
+
+
+def test_a_boolean_is_not_an_exit_code(tmp_path):
+    """`bool` is an `int` in Python, so `exits = [true]` would silently mean
+    `[1]`. The same trap `retries` guards against."""
+    path = _write(tmp_path, HEAD + '[[gates]]\nname = "g"\nrun = "true"\nexits = [true]\n')
+    with pytest.raises(ConfigError) as exc:
+        load(path)
+    assert "integers" in str(exc.value)
+
+
+def test_a_repeated_code_is_refused(tmp_path):
+    path = _write(tmp_path, HEAD + '[[gates]]\nname = "g"\nrun = "true"\nexits = [0, 0]\n')
+    with pytest.raises(ConfigError) as exc:
+        load(path)
+    assert "repeats" in str(exc.value)
+
+
+def test_zero_is_not_required(tmp_path):
+    """A gate may assert that a service is *down*. Requiring `0` would make that
+    unwritable rather than merely unusual."""
+    path = _write(tmp_path, HEAD + '[[gates]]\nname = "g"\nrun = "false"\nexits = [1]\n')
+    assert load(path).gates[0].exits == (1,)
+
+
+def test_an_absent_key_keeps_the_old_behaviour(tmp_path):
+    path = _write(tmp_path, HEAD + '[[gates]]\nname = "g"\nrun = "true"\n')
+    assert load(path).gates[0].exits == ()
+
+
+# ── the contract is enforced ────────────────────────────────────────────────
+
+
+def test_a_code_inside_the_alphabet_is_an_ordinary_failure(tmp_path):
+    """`1` declared and `1` returned is a gate that looked at the tree and found
+    something. It is not a breach, and labelling it one would send the operator
+    to the config instead of to the code."""
+    code, _ = _run(
+        tmp_path,
+        HEAD + '[[gates]]\nname = "g"\nrun = "exit 1"\ntier = "fast"\nexits = [0, 1]\n',
+    )
+    assert code == 1
+
+
+def test_a_code_outside_the_alphabet_is_a_breach(tmp_path, capsys):
+    code, _ = _run(
+        tmp_path,
+        HEAD + '[[gates]]\nname = "g"\nrun = "exit 2"\ntier = "fast"\nexits = [0, 1]\n',
+    )
+    out = capsys.readouterr().out
+    assert code == 1, "a breach still fails the run"
+    assert "CONTRACT" in out
+    assert "outside the declared exits" in out
+
+
+def test_the_manifest_records_the_breach(tmp_path):
+    """A JSON consumer must be able to tell the two failures apart, or the
+    machine-readable report says the tree is broken for a config problem."""
+    import json
+
+    _run(
+        tmp_path,
+        HEAD + '[[gates]]\nname = "g"\nrun = "exit 2"\ntier = "fast"\nexits = [0, 1]\n',
+    )
+    manifest = json.loads(
+        sorted((tmp_path / "r").glob("**/manifest.json"))[-1].read_text(encoding="utf-8")
+    )
+    assert manifest["gates"][0]["contract_breach"] is True
+
+
+def test_a_breach_is_not_quarantined(tmp_path):
+    """A quarantine that excused a breach would restore exactly the reading the
+    contract exists to end: a tool that starts exiting 2 on a config problem,
+    read as a pass, one date at a time."""
+    import datetime
+
+    soon = (datetime.date.today() + datetime.timedelta(days=7)).isoformat()
+    code, _ = _run(
+        tmp_path,
+        HEAD + '[[gates]]\nname = "good"\nrun = "true"\ntier = "fast"\n'
+        '[[gates]]\nname = "g"\nrun = "exit 2"\ntier = "fast"\nexits = [0, 1]\n'
+        f'quarantine_until = "{soon}"\n',
+    )
+    assert code == 1
+
+
+def test_a_breach_is_not_retried(tmp_path):
+    """A config error is deterministic. Retrying it buys two more identical
+    failures and the same log, and the retry loop exists for the gate that
+    failed for a reason that will not repeat."""
+    code, _ = _run(
+        tmp_path,
+        HEAD + '[[gates]]\nname = "g"\nrun = "echo try >> t.txt; exit 2"\ntier = "fast"\n'
+        'exits = [0, 1]\nretries = 3\n',
+    )
+    tries = (tmp_path / "t.txt").read_text(encoding="utf-8").count("try")
+    assert code == 1 and tries == 1, f"ran {tries} times"
+
+
+def test_an_undeclared_alphabet_retries_as_before(tmp_path):
+    """The control: with no contract, `exit 2` is an ordinary failure and the
+    retry loop's behaviour is unchanged."""
+    _run(
+        tmp_path,
+        HEAD + '[[gates]]\nname = "g"\nrun = "echo try >> t.txt; exit 2"\ntier = "fast"\n'
+        "retries = 3\n",
+    )
+    tries = (tmp_path / "t.txt").read_text(encoding="utf-8").count("try")
+    assert tries == 4, f"ran {tries} times, expected the original 4"
+
+
+# ── the declaration is visible before the run ───────────────────────────────
+
+
+def test_verbose_list_shows_the_alphabet(tmp_path, capsys):
+    from llocal_ci.cli import main
+
+    config = _write(
+        tmp_path,
+        HEAD + '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\nexits = [0, 1, 2]\n',
+    )
+    assert main(["--config", str(config), "--list", "--verbose"]) == 0
+    out = capsys.readouterr().out
+    assert "exits    0, 1, 2" in out
+
+
+def test_a_gate_with_no_alphabet_shows_no_line(tmp_path, capsys):
+    """The line is a declaration, and a gate that made none has none to show."""
+    from llocal_ci.cli import main
+
+    config = _write(tmp_path, HEAD + '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n')
+    assert main(["--config", str(config), "--list", "--verbose"]) == 0
+    assert "exits" not in capsys.readouterr().out
+
+
+def test_the_gate_dataclass_defaults_to_no_contract():
+    assert Gate(name="g", run="true", tier="fast").exits == ()

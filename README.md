@@ -168,6 +168,12 @@ nothing, and a check that measures nothing must fail rather than report success.
 - Quarantine a gate silently. `quarantine_until` defers a failing gate to a date,
   and the gate still runs and still reports `QUARANTINED` — a deferral that
   lapses, not a deletion.
+- Read a non-zero exit as one event. A gate may declare `exits = [0, 1]`, the
+  alphabet it is allowed to return, and a code outside it is reported
+  `[CONTRACT]` — a different finding from a gate that looked at the tree and
+  found something. `ruff` exits `2` for a file it cannot parse and `pytest`
+  exits `2` for a config error; neither is a defect in the code, and without the
+  declaration both read as one.
 - Print a `proves` line that contradicts its command. `proves` is the contract
   with the reader, so a claim naming types on a command that runs a formatter is
   reported by `--list --verbose` and counted in `--health`. The checker reads
