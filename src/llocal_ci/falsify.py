@@ -39,7 +39,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import Gate, Project
-from .runner import DEFAULT_TIMEOUT, build_env, _kill_group
+from .ledger import Proof, declaration_hash, record
+from .runner import DEFAULT_TIMEOUT, _kill_group, build_env
 
 
 @dataclass(frozen=True)
@@ -142,6 +143,22 @@ def falsify_all(
     run_dir.mkdir(parents=True, exist_ok=True)
     print(f"falsifying {len(gates)} gate(s)")
     verdicts = [falsify_gate(project, gate, source_root, run_dir) for gate in gates]
+    from datetime import datetime, timezone
+
+    when = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    record(
+        run_dir,
+        [
+            Proof(
+                gate=v.gate,
+                declaration=declaration_hash(next(g for g in gates if g.name == v.gate)),
+                proven=v.falsified,
+                when=when,
+                detail=v.detail,
+            )
+            for v in verdicts
+        ],
+    )
     unproven = [v for v in verdicts if not v.falsified]
     for verdict in verdicts:
         mark = "PROVEN " if verdict.falsified else "UNPROVEN"

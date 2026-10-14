@@ -584,16 +584,49 @@ def guard_redact(value: str) -> str:
     return _redact(value) if "://" in value else value
 
 
-def summarize(run: Run) -> None:
+def summarize(run: Run, history_dir: Path | None = None, gates: tuple = ()) -> None:
+    """The run's verdict, with what the history adds to it.
+
+    Two facts the per-run view cannot express and that decide what to do next:
+    whether a failure is **new** or a recurrence, and whether a gate has ever
+    been shown able to fail. Without the first, every failure looks equally
+    urgent and the operator learns to triage by guesswork; without the second, a
+    gate that verifies nothing is indistinguishable from one that verifies
+    everything.
+    """
     print()
     print("=" * 60)
     print(f"  {len(run.passed)} passed, {len(run.failed)} failed, {len(run.skipped)} skipped")
     if run.failed:
         print("  FAILED:")
         for result in run.failed:
-            print(f"    - {result.name} ({result.detail})")
+            label = _classify(history_dir, run, result)
+            print(f"    - {result.name} ({result.detail}){label}")
     if run.skipped:
         print("  SKIPPED (not counted as passes):")
         for result in run.skipped:
             print(f"    - {result.name}: {result.reason}")
+    if history_dir is not None and gates:
+        _report_unproven(history_dir, gates)
     print("=" * 60)
+
+
+def _classify(history_dir: Path | None, run: Run, result: Result) -> str:
+    if history_dir is None:
+        return ""
+    from .history import seen_before
+
+    detail = f"{result.detail} {result.log or ''}"
+    if seen_before(history_dir, result.name, detail, exclude_run=run.run_id):
+        return "  [KNOWN — same failure as an earlier run]"
+    return "  [NEW — not seen in this history]"
+
+
+def _report_unproven(history_dir: Path, gates: tuple) -> None:
+    from .ledger import unproven
+
+    stale = unproven(gates, history_dir)
+    if stale:
+        shown = ", ".join(stale[:5]) + ("..." if len(stale) > 5 else "")
+        print(f"  UNPROVEN ({len(stale)}): {shown}")
+        print("    These gates have never been shown to fail. `llocal-ci --falsify`.")

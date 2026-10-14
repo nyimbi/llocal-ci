@@ -80,6 +80,11 @@ def _parser() -> argparse.ArgumentParser:
         metavar="N",
         help="run up to N independent gates concurrently (default 1: sequential)",
     )
+    parser.add_argument(
+        "--history",
+        action="store_true",
+        help="show per-gate history (pass rate, flake, duration trend) and exit",
+    )
     parser.add_argument("--json", action="store_true", help="emit the run as JSON")
     parser.add_argument(
         "--events",
@@ -152,6 +157,28 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{gate.tier:9} {gate.name:22} {gate.proves or gate.run}{depends}")
         return 0
 
+    if args.history:
+        from .history import load, slow_gates
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        history = load(run_dir)
+        if not history:
+            print(f"no history under {run_dir} yet")
+            return 0
+        print(f"{'gate':24} {'runs':>5} {'pass%':>6} {'median':>8} {'p95':>8}  health")
+        for name, gate in sorted(history.items()):
+            print(
+                f"{name:24} {gate.runs:>5} {gate.pass_rate * 100:>5.0f}% "
+                f"{gate.median_seconds:>7.2f}s {gate.p95_seconds:>7.2f}s  {gate.health()}"
+            )
+        slow = slow_gates(run_dir)
+        if slow:
+            print("\nSLOWER THAN THEIR OWN p95:")
+            for name, stats in sorted(slow.items()):
+                print(f"  {name}: {stats['latest']:.1f}s vs p95 {stats['p95']:.1f}s "
+                      f"({stats['factor']:.1f}x)")
+        return 0
+
     if args.falsify:
         from .falsify import falsify_all
 
@@ -182,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps(outcome.as_dict(project.project, str(path)), indent=2, sort_keys=True))
     elif not args.events:
-        summarize(outcome)
+        summarize(outcome, history_dir=run_dir, gates=gates)
 
     # Asked to run something, ran nothing: that is a failure, not a pass. A
     # runner that exits 0 having verified nothing is the whole defect class.
