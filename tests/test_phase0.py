@@ -521,3 +521,109 @@ def test_plain_list_stays_terse(tmp_path, capsys):
     assert main(["--config", str(config), "--list"]) == 0
     out = capsys.readouterr().out
     assert out.strip() == "fast      g                      x"
+
+
+# ── D8 / D9: `--only` means one thing, and the help says what ───────────────
+
+
+def test_only_is_applied_in_exactly_one_place(tmp_path):
+    """The defect was two filters that had to agree about what `--only` means.
+    The fix deleted one, and this asserts the property directly: `run_gates` has
+    no way to filter by name, so the CLI's selection is the only selection.
+
+    Canary: re-add an `only` parameter to `run_gates` and this fails.
+    """
+    import inspect
+
+    from llocal_ci.runner import run_gates
+
+    params = inspect.signature(run_gates).parameters
+    assert "only" not in params, "run_gates filters by name again"
+
+
+def test_only_overrides_the_tier_and_the_help_says_so(tmp_path, capsys):
+    """`--only` on a gate outside the tier runs it — useful, and surprising
+    unless stated. The help string carries the precedence, and the behaviour
+    must match it: an e2e gate named by `--only` runs under `--tier fast`."""
+    from llocal_ci.cli import main
+
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        'project = "d"\nschema_version = 11\n'
+        '[[gates]]\nname = "fast-one"\nrun = "true"\ntier = "fast"\n'
+        '[[gates]]\nname = "e2e-one"\nrun = "true"\ntier = "e2e"\n',
+        encoding="utf-8",
+    )
+    # The help states the precedence. Argparse wraps it, so compare on
+    # normalised whitespace — the claim is in the text, not in one line.
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    assert "overrides --tier" in " ".join(capsys.readouterr().out.split())
+
+    # And the behaviour honours it: the e2e gate runs under a fast tier.
+    assert main(["--config", str(config), "--trust", "--tier", "fast",
+                 "--only", "e2e-one", "--run-dir", str(tmp_path / ".ci-runs"),
+                 "--json"]) == 0
+    document = json.loads(capsys.readouterr().out)
+    assert [g["name"] for g in document["gates"]] == ["e2e-one"]
+
+
+def test_the_run_dir_gets_its_own_gitignore(tmp_path):
+    """D19. `.ci-runs/` holds logs that can contain a DSN. The tool writes the
+    ignore file itself rather than assuming the operator did — a run dir whose
+    contents are not ignored is one `git add -A` from being committed."""
+    gate = Gate(name="g", run="true", tier="fast")
+    run_dir = tmp_path / "runs"
+    _run(tmp_path, gate)
+    ignore = run_dir / ".gitignore"
+    assert ignore.is_file(), "the run dir was not given a .gitignore"
+    assert ignore.read_text().strip() == "*"
+
+
+def test_tail_streams_rather_than_materialising(tmp_path, monkeypatch):
+    """D20. The property is bounded *memory*, not the text: any content
+    assertion passes against `read_text().splitlines()[-40:]` too, so it would
+    pin nothing. This hands `_tail` a handle that refuses `readlines()` and
+    `read()`, and iterates correctly. A streaming implementation works; one that
+    materialises the file to slice it raises, which is the defect.
+
+    Canary: replace `deque(handle, maxlen=lines)` with
+    `handle.readlines()[-lines:]` and this fails with the refusal.
+    """
+    from llocal_ci import runner
+
+    class StreamingOnly:
+        """Iterable, but any whole-file read is a defect signal."""
+
+        def __init__(self, lines: list[str]) -> None:
+            self._lines = lines
+
+        def __iter__(self):
+            return iter(self._lines)
+
+        def readlines(self, *a, **kw):
+            raise AssertionError("readlines() materialises the whole log")
+
+        def read(self, *a, **kw):
+            raise AssertionError("read() materialises the whole log")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    total = 5000
+    handle = StreamingOnly([f"line {i}\n" for i in range(total)])
+
+    real_open = Path.open
+
+    def fake_open(self, *a, **kw):
+        if self == tmp_path / "big.log":
+            return handle
+        return real_open(self, *a, **kw)
+
+    monkeypatch.setattr(Path, "open", fake_open)
+    tail = runner._tail(tmp_path / "big.log", lines=40)
+    assert tail.splitlines()[-1] == f"line {total - 1}"
+    assert len(tail.splitlines()) == 40
