@@ -167,6 +167,40 @@ excluded from every rate: a gate cached 400 times and run twice has two samples,
 and a "has not failed in 402 runs" suspicion built on cache hits is built on
 nothing.
 
+`--blame` maps the lines a failing gate's log names to the commits that last
+touched them. A failing gate hands you a path, a line number and a diff; the
+question that decides what you do next — who changed this, when, and what did
+they say they were doing — takes a `git blame` per line, which nobody runs for
+four lines on a gate they did not write.
+
+```bash
+llocal-ci --blame
+# unit: 1 location(s) named in the log
+#   last touched by 1 commit(s), newest first:
+#     af941ae5c658  2026-10-14  Demo  add calc
+#       tests/test_calc.py:5
+```
+
+A line that is **uncommitted** gets its own row rather than a hash, because it
+is usually the answer:
+
+```bash
+llocal-ci --blame
+# unit: 1 location(s) named in the log
+#   1 line(s) are UNCOMMITTED — the failure is in work that is not in any commit:
+#     tests/test_calc.py:5
+```
+
+Only the paths the *log* names are blamed, never the gate's `touches` set: the
+log is what the gate reacted to, and a gate declaring twenty files while failing
+on one would otherwise produce nineteen blames of noise. A path that does not
+resolve at the root is matched against the tracked files by suffix — a gate that
+`cd`s into a subdirectory prints paths relative to it — but only when exactly
+one file matches; two matches is a `cd` to be fixed, not a coin flip to be
+guessed, and it is reported as ambiguous. Paths that match nothing are named
+too, because a gate failing in a file that does not exist is a config problem,
+which is a different finding from a gate failing in one that does.
+
 `--clusters` groups failures across the history by normalised cause. The per-run
 view can say "this gate failed"; it cannot say whether that is the fortieth time
 the same defect came back or the first time a new one arrived, and those call for

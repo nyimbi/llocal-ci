@@ -235,6 +235,14 @@ def _parser() -> argparse.ArgumentParser:
         help="show the timeout each gate would run under, and where the number came from, and exit",
     )
     parser.add_argument(
+        "--blame",
+        action="store_true",
+        help=(
+            "map the lines the newest failing log names to the commits that last "
+            "touched them, and exit"
+        ),
+    )
+    parser.add_argument(
         "--clusters",
         action="store_true",
         help=(
@@ -598,6 +606,7 @@ def main(argv: list[str] | None = None) -> int:
         or args.attest is not None
         or args.attribute is not None
         or args.timeouts
+        or args.blame
     ):
         from . import trust
 
@@ -708,6 +717,35 @@ def main(argv: list[str] | None = None) -> int:
             "construction."
         )
         return 0
+
+    if args.blame:
+        from .blame import latest_log, map_failure, report as blame_report
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        # Defaulted to the failing gates, not to all of them: the flag answers
+        # "why did this break", and a mapping for a gate that passed has no
+        # question behind it. `--only` narrows further, and a gate named there
+        # is mapped whether or not it failed, because asking is the question.
+        chosen = [g for g in gates if args.only == g.name] if args.only else list(gates)
+        if not chosen:
+            print(f"no gate named {args.only!r} in this config", file=sys.stderr)
+            return 2
+        mapped = 0
+        for gate in chosen:
+            log = latest_log(run_dir, gate.name)
+            if log is None and not args.only:
+                continue
+            mapping = map_failure(gate, path.parent, log)
+            print(blame_report(mapping))
+            if mapping.blames:
+                mapped += 1
+        if not mapped:
+            print(
+                f"no failing gate in {run_dir} had a log with a mappable location. "
+                "`--blame --only <gate>` maps a gate that did not fail, which is "
+                "how a log you kept by hand gets read."
+            )
+        return 0 if mapped else 2
 
     if args.timeouts:
         from .history import MIN_TIMEOUT_SAMPLES, suggested_timeouts, timeout_for
