@@ -94,6 +94,21 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="show per-gate history (pass rate, flake, duration trend) and exit",
     )
+    parser.add_argument(
+        "--fail-fast",
+        action="store_true",
+        help="stop starting gates after the first failure (the wave in flight completes)",
+    )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="re-run every gate, ignoring results cached for identical inputs",
+    )
+    parser.add_argument(
+        "--allow-flaky",
+        action="store_true",
+        help="exit 0 when the only non-passes are gates that passed on retry",
+    )
     parser.add_argument("--json", action="store_true", help="emit the run as JSON")
     parser.add_argument(
         "--events",
@@ -258,6 +273,8 @@ def main(argv: list[str] | None = None) -> int:
         events=args.events,
         quiet=args.events or args.json,
         jobs=max(1, args.jobs),
+        fail_fast=args.fail_fast,
+        use_cache=not args.no_cache,
     )
     write_manifest(outcome, project, path)
 
@@ -271,7 +288,7 @@ def main(argv: list[str] | None = None) -> int:
     if not outcome.results:
         print("no gates ran. Refusing to report success.", file=sys.stderr)
         return 1
-    return outcome.exit_code()
+    return outcome.exit_code(allow_flaky=args.allow_flaky)
 
 
 if __name__ == "__main__":

@@ -44,7 +44,7 @@ NEEDS = ("db", "redis", "docker", "network", "spicedb")
 GATE_KEYS = frozenset(
     {
         "name", "run", "uses", "tier", "proves", "needs", "denies", "env",
-        "timeout", "depends_on", "touches", "falsify", "resource",
+        "timeout", "depends_on", "touches", "falsify", "resource", "retries",
     }
 )
 
@@ -90,6 +90,10 @@ class Gate:
     #: the gates a diff can affect. Empty means "always run", which is the safe
     #: default: an undeclared input is one the tool must not assume unchanged.
     touches: tuple[str, ...] = ()
+    #: Extra attempts after a failure. A gate that passes only on a retry is
+    #: reported `FLAKY`, not `PASS`: the retry is what makes a flaky suite
+    #: survivable, and the status is what stops it being invisible.
+    retries: int = 0
     #: Capabilities this gate must *not* reach, enforced by the runner where the
     #: platform allows it (`sandbox.py`). The opposite polarity from `needs` on
     #: purpose: `needs` says what the gate requires to run, `denies` says what it
@@ -289,6 +293,11 @@ def load(path: Path) -> Project:
                 f"{', '.join(DENIES)}. A denial the runner cannot enforce would "
                 "read as a boundary that is not there."
             )
+        retries = entry.get("retries", 0)
+        if not isinstance(retries, int) or isinstance(retries, bool) or retries < 0:
+            raise ConfigError(
+                f"{where} ({name}): `retries` must be a non-negative integer."
+            )
         proves = entry.get("proves", "")
         if not isinstance(proves, str):
             raise ConfigError(f"{where} ({name}): `proves` must be a string.")
@@ -324,6 +333,7 @@ def load(path: Path) -> Project:
                 proves=proves,
                 needs=tuple(needs),
                 denies=tuple(denies),
+                retries=retries,
                 uses=uses.strip() if uses else "",
                 env=dict(gate_env),
                 timeout=float(timeout) if timeout is not None else None,

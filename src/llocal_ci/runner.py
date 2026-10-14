@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
 
-from . import sandbox
+from . import cache, sandbox
 from .schedule import schedule
 
 #: Guards the log-name allocator, which two concurrent gates can otherwise
@@ -106,12 +106,21 @@ DEFAULT_TIMEOUT = 1800.0
 @dataclass
 class Result:
     name: str
-    status: str  # PASS | FAIL | SKIP
+    #: PASS | FAIL | SKIP | CACHED | FLAKY. The last two exist so that neither
+    #: can be silently folded into PASS: a cached result is a claim about a
+    #: *previous* run, and a flaky gate passed only after failing first. Both
+    #: are weaker claims than "this just verified the tree", and a summary that
+    #: counts them as passes is the summary that stops meaning anything.
+    status: str
     seconds: float
     reason: str = ""
     log: Path | None = None
     detail: str = ""
     timed_out: bool = False
+    #: How many times it ran. >1 means the first attempt failed.
+    attempts: int = 1
+    #: The run_id whose result this one reuses, when `status == "CACHED"`.
+    cached_from: str = ""
 
 
 @dataclass
@@ -135,19 +144,44 @@ class Run:
 
     @property
     def passed(self) -> list[Result]:
+        """Gates that verified the tree in *this* run.
+
+        CACHED and FLAKY are deliberately absent. A cached result verified an
+        earlier tree; a flaky gate failed before it passed. Counting either as
+        a pass is how a suite reports green for something that is not.
+        """
         return [r for r in self.results if r.status == "PASS"]
 
-    def exit_code(self) -> int:
+    @property
+    def cached(self) -> list[Result]:
+        return [r for r in self.results if r.status == "CACHED"]
+
+    @property
+    def flaky(self) -> list[Result]:
+        return [r for r in self.results if r.status == "FLAKY"]
+
+    def exit_code(self, *, allow_flaky: bool = False) -> int:
         """1 on any failure, and 1 when the run verified nothing.
 
         A run in which every gate skipped checked nothing, so exiting 0 would
         report success for an empty result — the failure mode this tool exists
         to prevent. `--only` on a gate whose capability is absent is the common
         case: the operator asked for a verification and got none.
+
+        FLAKY counts as non-passing unless the project opts in. The most common
+        way a CI suite lies is a flaky gate averaged into green, and an opt-in
+        is the only way to make that visible without making it unworkable.
         """
         if self.failed:
             return 1
-        if self.results and not self.passed:
+        if self.flaky and not allow_flaky:
+            return 1
+        # `--allow-flaky` opts a retried pass back in as a verification. Without
+        # this the flag would only silence the flaky check while the
+        # "verified nothing" rule below still fired on a run whose only result
+        # was FLAKY — an opt-out that does not opt out.
+        verified = self.passed or self.cached or (self.flaky if allow_flaky else [])
+        if self.results and not verified:
             return 1
         return 0
 
@@ -168,6 +202,8 @@ class Run:
                 "passed": len(self.passed),
                 "failed": len(self.failed),
                 "skipped": len(self.skipped),
+                "cached": len(self.cached),
+                "flaky": len(self.flaky),
             },
             "gates": [
                 {
@@ -177,6 +213,8 @@ class Run:
                     "reason": r.reason,
                     "detail": r.detail,
                     "timed_out": r.timed_out,
+                    "attempts": r.attempts,
+                    "cached_from": r.cached_from,
                     "log": str(r.log) if r.log else None,
                 }
                 for r in self.results
@@ -339,6 +377,8 @@ def run_gates(
     events: bool = False,
     quiet: bool = False,
     jobs: int = 1,
+    fail_fast: bool = False,
+    use_cache: bool = True,
 ) -> Run:
     """Execute the decisions in order, guarding DSNs before any command.
 
@@ -361,8 +401,9 @@ def run_gates(
         ignore.write_text("*\n", encoding="utf-8")
     _harden(run_dir)
 
+    root = project.source.parent if project.source else None
     outcome = Run()
-    outcome.run_id = _new_run_id(project.source.parent if project.source else None)
+    outcome.run_id = _new_run_id(root)
     logs_dir = run_dir / outcome.run_id
     logs_dir.mkdir(parents=True, exist_ok=True)
     outcome.run_dir = logs_dir
@@ -388,25 +429,48 @@ def run_gates(
     else:
         ordered = [[d] for d in runnable]
 
+    cache_dir = run_dir / cache.CACHE_DIR
+    stop = False
     for wave in ordered:
-        if len(wave) == 1:
-            outcome.results.append(
-                execute_gate(
-                    project, wave[0], logs_dir=logs_dir, taken=taken_logs,
-                    say=say, events=events, canary=canary,
+        # `--fail-fast`: a wave already in flight completes — killing a running
+        # gate to save the remainder of its own wave costs more than it saves
+        # and leaves the resource leases in an unknown state — but no *later*
+        # wave starts. That is the honest boundary of the promise.
+        if stop:
+            for decision in wave:
+                outcome.results.append(
+                    Result(
+                        decision.gate.name,
+                        "SKIP",
+                        0.0,
+                        reason="not run: an earlier gate failed and --fail-fast was given",
+                    )
                 )
+            continue
+        if len(wave) == 1:
+            result = execute_gate(
+                project, wave[0], logs_dir=logs_dir, taken=taken_logs,
+                say=say, events=events, canary=canary,
+                cache_dir=cache_dir, root=root, use_cache=use_cache,
             )
+            outcome.results.append(result)
+            stop = fail_fast and result.status == "FAIL"
             continue
         with ThreadPoolExecutor(max_workers=len(wave)) as pool:
             futures = {
                 pool.submit(
                     execute_gate, project, d, logs_dir=logs_dir, taken=taken_logs,
                     say=say, events=events, canary=canary,
+                    cache_dir=cache_dir, root=root, use_cache=use_cache,
                 ): d
                 for d in wave
             }
+            wave_failed = False
             for future in futures:
-                outcome.results.append(future.result())
+                result = future.result()
+                outcome.results.append(result)
+                wave_failed = wave_failed or result.status == "FAIL"
+            stop = fail_fast and wave_failed
 
     # Report in declaration order, whatever order the waves executed in. A
     # report whose order depends on the scheduler's internal grouping is a
@@ -440,6 +504,9 @@ def execute_gate(
     say,
     events: bool,
     canary: bool,
+    cache_dir: Path | None = None,
+    root: Path | None = None,
+    use_cache: bool = True,
 ) -> Result:
     """Guard, run, and classify one gate. Pure in its inputs, so the sequential
     and parallel drivers share one implementation.
@@ -449,6 +516,33 @@ def execute_gate(
     fixed in one and not the other.
     """
     gate = decision.gate
+
+    # A cache hit is checked *after* the guard and the sandbox plan, never
+    # before: those two are properties of this run's configuration, and a
+    # changed config must not be served a result produced under the old one.
+    if (
+        use_cache
+        and not canary
+        and cache_dir is not None
+        and root is not None
+    ):
+        hit = cache.lookup(cache_dir, root, gate)
+        if hit is not None:
+            say(
+                f"  CACHED {gate.name} — unchanged inputs, {hit.status} in a previous run"
+            )
+            _emit(
+                events,
+                {"event": "cached", "gate": gate.name, "status": hit.status, "from": hit.when},
+            )
+            return Result(
+                gate.name,
+                "CACHED",
+                hit.seconds,
+                detail=f"cached {hit.status} from an earlier run on identical inputs",
+                cached_from=hit.when,
+            )
+
     gate_env = build_env(project, gate.env)
 
     # The guard, before anything executes. A refusal is a FAIL. Run it on the
@@ -482,6 +576,78 @@ def execute_gate(
     say(f"  RUN   {gate.name} — {gate.proves or gate.run}")
     _emit(events, {"event": "start", "gate": gate.name, "command": command, "timeout": timeout})
     started = time.monotonic()
+    attempts = 0
+    first_failure = ""
+    while True:
+        attempts += 1
+        returncode, timed_out = _attempt(command, gate_env, project, log, timeout)
+        if returncode == 0 or attempts > gate.retries:
+            break
+        # The retry is what makes a flaky suite survivable; the FLAKY status
+        # below is what stops the retry from hiding it.
+        first_failure = "timeout" if timed_out else f"exit {returncode}"
+        say(f"  RETRY {gate.name} — attempt {attempts} failed ({first_failure})")
+        _emit(
+            events,
+            {"event": "retry", "gate": gate.name, "attempt": attempts, "detail": first_failure},
+        )
+    elapsed = time.monotonic() - started
+    if attempts > 1 and returncode == 0:
+        say(f"  FLAKY {gate.name} (passed on attempt {attempts}, {elapsed:.1f}s)")
+        _emit(events, {"event": "flaky", "gate": gate.name, "attempts": attempts})
+        if cache_dir is not None and root is not None:
+            cache.store(
+                cache_dir, root, gate,
+                cache.Entry("", gate.name, "PASS", f"flaky (passed on attempt {attempts})",
+                            elapsed, _utcnow()),
+            )
+        return Result(
+            gate.name, "FLAKY", elapsed, log=log, attempts=attempts,
+            detail=f"failed ({first_failure}) then passed on attempt {attempts}",
+        )
+    if timed_out:
+        say(f"  FAIL  {gate.name} (timeout after {timeout:.0f}s)")
+        say(f"        log: {log}")
+        _emit(events, {"event": "fail", "gate": gate.name, "seconds": elapsed, "timed_out": True})
+        return Result(
+            gate.name, "FAIL", elapsed, log=log, attempts=attempts,
+            detail=f"timeout after {timeout:.0f}s", timed_out=True,
+        )
+    if returncode == 0:
+        say(f"  PASS  {gate.name} ({elapsed:.1f}s)")
+        _emit(events, {"event": "pass", "gate": gate.name, "seconds": round(elapsed, 3)})
+        if cache_dir is not None and root is not None:
+            cache.store(
+                cache_dir, root, gate,
+                cache.Entry("", gate.name, "PASS", "", elapsed, _utcnow()),
+            )
+        return Result(gate.name, "PASS", elapsed, log=log, attempts=attempts)
+
+    say(f"  FAIL  {gate.name} (exit {returncode}, {elapsed:.1f}s)")
+    say(f"        log: {log}")
+    tail = redact_log(_tail(log))
+    if tail:
+        say("        " + "\n        ".join(tail.splitlines()))
+    _emit(events, {"event": "fail", "gate": gate.name, "seconds": round(elapsed, 3), "exit": returncode})
+    return Result(
+        gate.name, "FAIL", elapsed, log=log, attempts=attempts, detail=f"exit {returncode}"
+    )
+
+
+def _attempt(
+    command: str,
+    gate_env: dict[str, str],
+    project: Project,
+    log: Path,
+    timeout: float,
+) -> tuple[int, bool]:
+    """Run the command once. Returns `(returncode, timed_out)`.
+
+    Extracted so the retry loop above reads as policy rather than as process
+    management, and so the timeout/process-group-kill pair exists in exactly one
+    place. A second copy of it is how one path gets the kill and the other keeps
+    the grandchild.
+    """
     with log.open("w", encoding="utf-8") as handle:
         proc = subprocess.Popen(
             command,
@@ -501,29 +667,7 @@ def execute_gate(
             _kill_group(proc)
             proc.wait()
             returncode, timed_out = -9, True
-    elapsed = time.monotonic() - started
-
-    if timed_out:
-        say(f"  FAIL  {gate.name} (timeout after {timeout:.0f}s)")
-        say(f"        log: {log}")
-        _emit(events, {"event": "fail", "gate": gate.name, "seconds": elapsed, "timed_out": True})
-        return Result(
-            gate.name, "FAIL", elapsed, log=log,
-            detail=f"timeout after {timeout:.0f}s", timed_out=True,
-        )
-
-    if returncode == 0:
-        say(f"  PASS  {gate.name} ({elapsed:.1f}s)")
-        _emit(events, {"event": "pass", "gate": gate.name, "seconds": round(elapsed, 3)})
-        return Result(gate.name, "PASS", elapsed, log=log)
-
-    say(f"  FAIL  {gate.name} (exit {returncode}, {elapsed:.1f}s)")
-    say(f"        log: {log}")
-    tail = redact_log(_tail(log))
-    if tail:
-        say("        " + "\n        ".join(tail.splitlines()))
-    _emit(events, {"event": "fail", "gate": gate.name, "seconds": round(elapsed, 3), "exit": returncode})
-    return Result(gate.name, "FAIL", elapsed, log=log, detail=f"exit {returncode}")
+    return returncode, timed_out
 
 
 def _utcnow() -> str:
@@ -669,7 +813,22 @@ def summarize(run: Run, history_dir: Path | None = None, gates: tuple = ()) -> N
     """
     print()
     print("=" * 60)
-    print(f"  {len(run.passed)} passed, {len(run.failed)} failed, {len(run.skipped)} skipped")
+    line = f"  {len(run.passed)} passed, {len(run.failed)} failed, {len(run.skipped)} skipped"
+    if run.cached:
+        line += f", {len(run.cached)} cached"
+    if run.flaky:
+        line += f", {len(run.flaky)} flaky"
+    print(line)
+    if run.cached:
+        # Named individually, because "3 cached" is a number and the operator
+        # needs to know *which* three did not actually run.
+        print("  CACHED (not verified in this run — unchanged inputs since an earlier run):")
+        for result in run.cached:
+            print(f"    - {result.name}: {result.detail}")
+    if run.flaky:
+        print("  FLAKY (failed first, passed on retry — not a clean pass):")
+        for result in run.flaky:
+            print(f"    - {result.name}: {result.detail}")
     if run.failed:
         print("  FAILED:")
         for result in run.failed:
