@@ -566,9 +566,37 @@ def run_gates(
     # the same tree would then show noise.
     order = {gate.name: index for index, gate in enumerate(project.gates)}
     outcome.results.sort(key=lambda r: order.get(r.name, len(order)))
+    # After every gate has finished, so no writer is holding a log open while it
+    # is replaced by a link. A gate's own `run` opens the file, and relinking a
+    # file a live process has open is how a log ends up holding one process's
+    # writes and another's inode.
+    _dedupe_logs(outcome.results, run_dir, say)
     outcome.finished = _utcnow()
     outcome.elapsed = time.monotonic() - run_clock
     return outcome
+
+
+def _dedupe_logs(results: list[Result], run_dir: Path, say) -> None:
+    """Store each distinct log once, keeping every path readable.
+
+    Reported rather than silent, because the saving is the kind of claim that is
+    easy to assert and hard to check: the tally counts inodes, so "3 shared" is
+    a fact about the filesystem and not a hope about the code.
+    """
+    from . import blobs
+
+    logs = [r.log for r in results if r.log is not None]
+    if not logs:
+        return
+    try:
+        tally = blobs.address(logs, run_dir)
+    except OSError as exc:
+        # A run directory on a filesystem that cannot hard-link is a reason to
+        # keep every log, not a reason to fail the run that produced them.
+        say(f"  (logs not deduplicated: {exc})")
+        return
+    if tally.shared:
+        say(f"  {tally.describe()}")
 
 
 def _printer(quiet: bool, events: bool):
