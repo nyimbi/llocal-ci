@@ -162,6 +162,26 @@ history that may simply be a record of past hangs. `--adaptive-timeouts` turns i
 on for a run; it is off by default, so two runs of an unchanged tree do the same
 thing.
 
+`--touches BASE` selects the gates a diff can affect, and with it the tool
+predicts the ones likely to fail before running anything. The rule is a
+conditional frequency over the recorded diffs: which gates failed in the runs
+where *these* globs moved.
+
+```bash
+llocal-ci --touches HEAD
+#   LIKELY TO FAIL (1) — from the diff and 7 run(s) of history:
+#     - unit: src/** moved in 7 recorded run(s) and this gate failed in 7 of them (100%)
+```
+
+A frequency rather than a correlation coefficient, because the sample is a
+handful of runs and a coefficient on eight points is a number with a decimal
+point pretending to be a measurement. Three conditions keep it from crying
+wolf: the glob must have moved in at least five *failed* runs, the failure rate
+must exceed half, and a gate declaring no `touches` has no rule at all — its
+inputs are unknown, not empty. The denominator counts only runs where the gate
+**executed**: a cached result verified an earlier tree, and counting it as a run
+where the inputs turned out fine dilutes the rate until no rule survives.
+
 `--history` shows the raw counts the score is computed from. Cached results are
 excluded from every rate: a gate cached 400 times and run twice has two samples,
 and a "has not failed in 402 runs" suspicion built on cache hits is built on

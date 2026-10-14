@@ -181,6 +181,16 @@ class Run:
     #: reading; these are for arithmetic, and a difference of two wall-clock
     #: stamps is wrong across an NTP step or a DST boundary.
     elapsed: float = 0.0
+    #: The files the diff touched, as `select.changed_files` returned them.
+    #: Recorded so a later run can ask a question the current one cannot answer:
+    #: which gates failed in the runs where *these* inputs moved (F46). Without
+    #: it the history holds verdicts with no record of what was under test, and
+    #: "this gate failed when `services/auth/**` changed" is unanswerable.
+    #:
+    #: Empty when nothing was selected from a diff — a full run has no base to
+    #: compare against, and an empty list is the honest record of that rather
+    #: than a claim that no file changed.
+    changed: list[str] = field(default_factory=list)
 
     def wall_seconds(self) -> float:
         return self.elapsed
@@ -284,6 +294,7 @@ class Run:
             "config": config,
             "started": self.started,
             "finished": self.finished,
+            "changed": self.changed,
             "exit_code": self.exit_code(),
             "counts": {
                 "passed": len(self.passed),
@@ -476,6 +487,7 @@ def run_gates(
     observed: dict[str, tuple[str, ...]] | None = None,
     sink=None,
     adaptive: bool = False,
+    changed: list[str] | None = None,
 ) -> Run:
     """Execute the decisions in order, guarding DSNs before any command.
 
@@ -507,6 +519,7 @@ def run_gates(
 
     root = project.source.parent if project.source else None
     outcome = Run()
+    outcome.changed = list(changed or [])
     outcome.run_id = _new_run_id(root)
     logs_dir = run_dir / outcome.run_id
     logs_dir.mkdir(parents=True, exist_ok=True)

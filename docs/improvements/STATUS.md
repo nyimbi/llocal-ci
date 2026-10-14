@@ -1,0 +1,144 @@
+# Status — what landed, and what the exit criteria do not yet prove
+
+Written against `FEATURES.md` (50 items), `DEFECTS.md` (26 items) and the phases in
+`ROADMAP.md`. Every row was checked against the tree, not against a commit message: the
+**Where** column names the module a reader can open, and the **Evidence** column names a
+test that fails if the row's claim stops being true. A row whose evidence is a test name
+can be re-checked in one command; a row that says *none* is a row where the claim rests on
+a reading of the code, which is weaker, and it says so.
+
+This file exists because the two audit documents are specifications and a specification
+does not go stale when the code catches up with it. Without this, the only way to answer
+"is D12 done" is to re-read `registry.py` — which is how a fixed defect gets re-fixed and a
+capability gets built twice.
+
+## Defects
+
+Phase 0's six fail-open paths are the ones that mattered: each made a gate report success
+while verifying nothing, or made a run unbounded. All six are closed and each has a test
+that was watched failing against the pre-fix code.
+
+| ID | Where | Evidence | Note |
+|---|---|---|---|
+| D1 percent-encoded DB name | `guard.py` | `test_phase0.py::test_a_percent_encoded_protected_name_is_refused` | Decoded before the denylist compare. |
+| D2 no timeout | `runner.py` | `test_phase0.py::test_a_gate_that_hangs_is_killed_and_fails` | Kills the process **group**; `_kill_group`. |
+| D3 non-numeric endpoint port | `registry.py` | `test_phase0.py::test_an_unparseable_endpoint_is_a_typed_error_not_a_crash` | `EndpointError`, and the CLI exits 2. |
+| D4 crashed count reads as zero | `gates/ratchet.py` | `test_phase0.py::test_a_crashed_count_command_is_a_measurement_failure` | A measurement that did not happen is not a measurement of 0. |
+| D5 hardcoded `ci.toml` in shipped gates | `gates/*.py` | `test_phase0.py::test_a_shipped_gate_reads_the_config_it_is_given` | `--config` is threaded to the gate. |
+| D6 missing secrets report read as clean | `gates/secrets.py` | `test_phase0.py::test_a_missing_scan_report_is_an_error_not_an_empty_result` | |
+| D7 missing capability binary crashes | `registry.py` | `test_phase0.py::test_a_gate_does_not_inherit_the_operators_credentials` | Probe, not exception. |
+| D8 `--only` applied twice | `cli.py` | `test_phase0.py::test_only_is_applied_in_exactly_one_place` | The dead second filter is gone. |
+| D9 `--only` precedence undocumented | `cli.py:179` | — | Help now reads "whatever its tier (overrides --tier)". |
+| D10 unsatisfied `needs` exits 1 | `runner.py` | `test_exits.py` | Resolved as exit **3** (`EXIT_NOTHING_VERIFIED`), reserving 1 for a gate that failed. |
+| D11 `--canary` does not canary the guard | `runner.py:643` | `test_canary.py` | `--canary-guard` plants a protected DSN and asserts refusal. |
+| D12 `default_probe("db")` ignores the DSN | `registry.py:94` | — | `db_target()` derives host and port from `DATABASE_URL`, falling back to `DEFAULT_DB_TARGET`. **No test drives the DSN-configured branch** — it is a reading. |
+| D13 tier is a closed enumeration | `config.py:210` | `test_config.py` | `--tier fast,security` composes; `default` still expands. |
+| D14 `dataclasses.replace` rebuilds `Project` | `cli.py:54` | — | Left as-is deliberately: the audit itself calls it a maintenance note, not a defect. |
+| D15 no ordering, no parallelism | `schedule.py`, `runner.py` | `test_schedule.py`, `test_runner.py` | `depends_on` + bounded pool + leases. |
+| D16 no structured output | `cli.py` `--json`, `--events` | `test_phase0.py::test_the_json_form_carries_every_result` | |
+| D17 no run history | `history.py`, `runner.py` | `test_history.py` | Per-run directories; a failing run's log survives the re-run. |
+| D18 log name collisions | `runner.py:363` | `test_phase0.py::test_two_gate_names_that_sanitise_alike_get_distinct_logs` | Digest appended on collision. |
+| D19 run dir not self-ignoring | `runner.py:503` | `test_phase0.py::test_the_run_dir_gets_its_own_gitignore` | And it warns when the run dir is tracked, where the ignore is inert. |
+| D20 `_tail` materialises the log | `runner.py:347` | `test_phase0.py::test_tail_streams_rather_than_materialising` | `deque(maxlen=)`. |
+| D21 query-string password not redacted | `guard.py:69` | `test_phase0.py::test_a_query_string_password_is_redacted` | |
+| D22 no way to see what a gate will run | `cli.py --list --verbose` | `test_phase0.py::test_verbose_list_shows_the_resolved_command` | |
+| D23 gate inherits the whole environment | `runner.py` `build_env` | `test_phase0.py::test_the_allowlist_keeps_what_a_gate_needs` | Allowlist plus declared `env`. |
+| D24 `proves` is unchecked free text | `coverage.py` | `test_coverage.py` | Checked indirectly, by input divergence between two gates making the same claim — not by validating the string. That is the stronger check and it is not the one the audit asked for. |
+| D25 duplicated endpoint default | `registry.py:32` | — | One constant, `DEFAULT_SPICEDB_ENDPOINT`. |
+| D26 guard refusal answered by a cached green | `runner.py:833` | `test_cache.py` | Guard runs before the cache is consulted. |
+
+## Features
+
+| ID | Where | Evidence |
+|---|---|---|
+| A1 per-gate falsifiability contract | `falsify.py` | `test_phase0.py` (`falsify` key), `test_canary.py` |
+| A2 mutation-tested gates | `mutate.py` | `test_mutate.py` |
+| A3 canary ledger | `ledger.py` | `test_canary.py` |
+| A4 blind-spot detection by input divergence | `coverage.py` | `test_coverage.py` |
+| A5 negative-result re-verification | `recheck.py` | `test_recheck.py` |
+| A6 exit-code contract verification | `contract.py` | `test_contract.py`, `test_exits.py` |
+| B7 declarative dependency graph | `schedule.py`, `config.py` | `test_schedule.py` |
+| B8 parallel execution | `runner.py` `--jobs` | `test_runner.py` |
+| B9 resource leases | `schedule.py` | `test_schedule.py` |
+| B10 critical-path reporting | `critical.py` | `test_critical.py` |
+| B11 incremental selection from the diff | `select.py` | `test_select.py` |
+| B12 content-hash gate caching | `cache.py` | `test_cache.py` |
+| B13 fail-fast / fail-slow | `runner.py` `--fail-fast` | `test_runner.py` |
+| B14 retries with flake accounting | `runner.py` | `test_repeat.py` |
+| C15 run manifest | `runner.py:1207` | `test_phase0.py::test_a_run_writes_a_manifest_naming_the_tree` |
+| C16 append-only run history | `history.py` | `test_history.py` |
+| C17 content-addressed logs | `blobs.py` | `test_blobs.py` |
+| C18 signed gate results | `sign.py` | `test_sign.py` |
+| C19 attestation export | `attest.py` | `test_attest.py` |
+| C20 hermetic replay | `replay.py` | `test_replay.py` |
+| C21 input-tree fingerprinting per gate | `runner.py` `inputs` | `test_runner.py` |
+| D22 failure attribution across the diff | `attribute.py` | `test_attribute.py` |
+| D23 failure clustering | `history.py` `clusters` | `test_history.py` |
+| D24 new-vs-known classification | `history.py` `seen_before` | `test_history.py` |
+| D25 blame-aware failure mapping | `blame.py` | `test_blame.py` |
+| D26 gate health scoring | `history.py` `score` | `test_history.py` |
+| D27 quarantine with expiry | `runner.py`, `config.py` | `test_quarantine.py` |
+| D28 causal ordering proposals | `history.py` `propose_dependencies` | `test_history.py` |
+| E29 environment allowlist | `runner.py` `build_env` | `test_phase0.py` |
+| E30 guard on every `*_URL`/`*_DSN`/`*_CONN` | `guard.py` | `test_guard.py` |
+| E31 DSN normalisation | `guard.py` | `test_guard.py` |
+| E32 discovered DSNs | `discover.py` | `test_discover.py` |
+| E33 sandboxing by declared capability | `sandbox.py` | `test_sandbox.py` |
+| E34 secret containment in logs | `runner.py` `_redact` | `test_phase0.py` |
+| E35 run-dir hygiene | `runner.py:503` | `test_phase0.py` |
+| E36 untrusted-config refusal | `trust.py` | `test_trust.py` |
+| F37 structured JSON output | `cli.py --json` | `test_phase0.py` |
+| F38 live event stream | `cli.py --events` | `test_phase0.py::test_events_are_one_json_object_per_line` |
+| F39 metrics export | `metrics.py` | `test_metrics.py` |
+| F40 duration regression detection | `history.py` `slow_gates` | `test_history.py` |
+| F41 terminal UI | `ui.py` | `test_ui.py` |
+| F42 HTML run report | `report.py` | `test_report.py` |
+| F43 notification on completion | `notify.py` | `test_notify.py` |
+| F44 flake detection by repetition | `runner.py --repeat` | `test_repeat.py` |
+| F45 adaptive timeouts | `history.py` `timeout_for` | `test_history.py`, `test_runner.py` |
+| F46 predictive failure warning | `history.py` `predict_failures` | `test_history.py` | Pre-run, from the diff and the recorded input sets. The post-run "used 90% of its timeout" line in `runner.py` is a different mechanism and stays. |
+| F47 cost accounting | `cost.py` | `test_cost.py` |
+| H48 cross-repository gate contracts | `requires.py` | `test_requires.py` |
+| H49 capability negotiation | `schema.py` | `test_schema.py` |
+| H50 gate registry | `registry.py`, `gates/` | `test_registry.py` |
+
+## What this table does not establish
+
+Two claims in the audit are weaker here than they read, and saying so is the point of the
+column above.
+
+**D24's `proves` is not validated against behaviour.** The spec asks for the string to be
+checked. `coverage.py` checks something better in one direction and nothing in the other:
+it detects two gates making the same claim whose inputs never move together, which catches
+a claim that is *too broad*, and it cannot catch a claim that is simply false about a gate
+working alone.
+
+**A1's contract is only half-enforced.** A `falsify` mutation is declared and recorded in
+the ledger, and `--falsify` runs it. Nothing refuses a run whose declared mutation has
+never been observed to fail the gate, so a project can declare a mutation, never run it,
+and keep a gate whose falsifiability is an assertion rather than a measurement.
+
+## Phase exit criteria
+
+| Phase | Criterion | Status |
+|---|---|---|
+| 0 | each fail-open path has a test that fails without the fix | **met** — `test_phase0.py`, 37 tests |
+| 1 | a run writes a manifest; a second run does not destroy the first's log | **met** |
+| 2 | two independent gates run concurrently under `--jobs`, with the critical path reported | **met** |
+| 3 | a gate with no canary is reported UNPROVEN, and `--falsify` clears it | **met** |
+| 4 | a failure in a synthetic commit is `NEW` and its file is named; a repeat is `KNOWN` | **met** |
+| 5 | a gate cannot read an undeclared credential, and a discovered DSN is refused | **met** |
+| 6 | `schema_version` is negotiated, and a gate can require another repo's gate at a commit | **met** |
+
+## Re-checking a row
+
+Each row is one command. For a defect in `test_phase0.py`:
+
+```bash
+uv run pytest -q tests/test_phase0.py -k percent_encoded
+```
+
+For a claim about a module rather than a behaviour, the honest check is to run the module's
+suite against a deliberately broken copy — the canary discipline the tests themselves
+document. A row marked *none* in the Evidence column has no such command, and that is what
+the mark means.

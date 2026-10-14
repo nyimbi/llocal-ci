@@ -366,6 +366,13 @@ def seen_before(run_dir: Path, gate: str, detail: str, *, exclude_run: str = "")
 #: honest reading of that is "this gate is failing right now" — D24's `NEW`.
 MIN_CHRONIC = 2
 
+#: The statuses that mean the gate actually ran. Named once because three
+#: readers need the same set — `observed` counts them, `clusters` uses them as
+#: the denominator for "chronic", and `predict_failures` uses them as the
+#: denominator for a failure rate. Three copies of this tuple is three places
+#: for a new status to be added to two of them.
+EXECUTED = ("PASS", "FAIL", "FLAKY", "UNSTABLE")
+
 
 @dataclass(frozen=True)
 class Cluster:
@@ -443,7 +450,7 @@ def clusters(run_dir: Path, *, gate: str = "") -> list[Cluster]:
             # rather than about the gate; counting it as an observation would
             # make a cause look intermittent in proportion to how little the
             # gate ran.
-            if entry.get("status") in ("PASS", "FAIL", "FLAKY", "UNSTABLE"):
+            if entry.get("status") in EXECUTED:
                 observed.setdefault(name, set()).add(run_id)
             if entry.get("status") != "FAIL":
                 continue
@@ -658,3 +665,172 @@ def propose_dependencies(
     # Strongest first, then alphabetical so the output is stable across runs.
     edges.sort(key=lambda e: (-e.support, e.gate, e.depends_on))
     return edges
+
+
+#: The minimum number of *failed* runs in which a gate's declared inputs moved
+#: before "this input set predicts failure" is worth saying. Below this, one bad
+#: day and one file touched on it produce a rule, and a warning that fires on
+#: noise is a warning the operator learns to skip — which costs the true ones.
+#: Deliberately the same number as `MIN_SUPPORT`: both answer "is there enough
+#: evidence to say this out loud", and two thresholds for one question would
+#: drift apart.
+MIN_PREDICTION_SUPPORT = MIN_SUPPORT
+
+
+@dataclass(frozen=True)
+class Prediction:
+    """A gate the current diff suggests is about to fail, and the evidence."""
+
+    gate: str
+    #: The declared input globs the diff touched. Named individually, because
+    #: "something in this gate's inputs changed" is not actionable and "you
+    #: touched `services/auth/**`" is.
+    touched: tuple[str, ...]
+    #: Failed runs in which one of those globs moved.
+    failed: int
+    #: Runs in which one of those globs moved, failed or not.
+    moved: int
+    reason: str = ""
+
+    @property
+    def rate(self) -> float:
+        """The share of moving runs that failed. The whole basis of the claim."""
+        return self.failed / self.moved if self.moved else 0.0
+
+
+def predict_failures(
+    run_dir: Path,
+    gates: tuple[Gate, ...],
+    changed: list[str],
+    *,
+    min_support: int = MIN_PREDICTION_SUPPORT,
+) -> list[Prediction]:
+    """Gates whose declared inputs the diff moved and that failed when they moved.
+
+    This is F46, and it is the *pre-run* half: the answer is available before a
+    single gate has started, from the diff and the history alone. The post-run
+    observation that a gate used most of its timeout is a different mechanism —
+    it reports from the clock after the fact and cannot warn anybody.
+
+    The rule is a conditional frequency, not a correlation coefficient, because
+    the sample is a handful of runs and a coefficient on eight points is a
+    number with a decimal point pretending to be a measurement. "In the last
+    seven runs where `services/auth/**` changed, this gate failed five times" is
+    a claim an operator can check against their own memory of the week, which is
+    what makes it usable.
+
+    The three conditions that keep it honest:
+
+    * a glob must have **moved at least `min_support` times in failed runs**, or
+      the rule is one bad afternoon;
+    * the failure rate must exceed `MIN_PREDICTION_RATE`, so a gate that fails
+      1 time in 20 when its inputs move is not announced every time they do;
+    * a gate that declares no `touches` has no rule, because its inputs are
+      unknown rather than empty — the same distinction `cache.fingerprint`
+      draws, and collapsing it would make every undeclared gate look like a
+      perfect predictor of nothing.
+
+    The denominator is runs in which the gate **executed**, which is the same
+    status set `clusters` counts as observed. A gate that did not run cannot
+    testify that its inputs were safe: a CACHED result verified an earlier tree,
+    a SKIP verified nothing, and counting either as a run where the inputs
+    turned out fine dilutes the rate until no rule survives — the wrong
+    direction, since it hides the predictor rather than inventing one.
+    """
+    if not changed:
+        return []
+
+    # Which of each gate's globs the current diff matches. `fnmatch` semantics
+    # match `Path.glob`'s closely enough for the `**` and `*` forms a `touches`
+    # line uses, and the alternative — resolving the glob against the tree —
+    # would miss a file the diff *deleted*.
+    from fnmatch import fnmatch
+
+    candidates: dict[str, tuple[str, ...]] = {}
+    for gate in gates:
+        if not gate.touches:
+            continue
+        hit = tuple(sorted({p for p in gate.touches if any(fnmatch(f, p) for f in changed)}))
+        if hit:
+            candidates[gate.name] = hit
+    if not candidates:
+        return []
+
+    # Replay the history once, recording per run: which of each candidate's
+    # globs moved, and whether the gate failed.
+    moved_runs: dict[str, int] = {}
+    failed_runs: dict[str, int] = {}
+    for manifest in _manifests(run_dir):
+        files = manifest.get("changed")
+        # A manifest written before F46 has no `changed` key, and a full run
+        # records an empty one. Both are "the input set is not recorded", and
+        # reading either as "no file moved" would turn every older run into
+        # evidence that moving inputs are safe — the direction that hides a
+        # predictor rather than inventing one, which is why the skip is here and
+        # not a `files = files or []`.
+        if not isinstance(files, list) or not files:
+            continue
+        for entry in manifest.get("gates", []):
+            name = entry.get("name")
+            if name not in candidates:
+                continue
+            if entry.get("status") not in EXECUTED:
+                continue
+            globs = candidates[name]
+            if not any(fnmatch(str(f), g) for f in files for g in globs):
+                continue
+            moved_runs[name] = moved_runs.get(name, 0) + 1
+            if entry.get("status") == "FAIL":
+                failed_runs[name] = failed_runs.get(name, 0) + 1
+
+    out: list[Prediction] = []
+    for name, globs in sorted(candidates.items()):
+        failed = failed_runs.get(name, 0)
+        moved = moved_runs.get(name, 0)
+        if failed < min_support or not moved:
+            continue
+        rate = failed / moved
+        if rate < MIN_PREDICTION_RATE:
+            continue
+        out.append(
+            Prediction(
+                gate=name,
+                touched=globs,
+                failed=failed,
+                moved=moved,
+                reason=(
+                    f"{', '.join(globs)} moved in {moved} recorded run(s) and this gate "
+                    f"failed in {failed} of them"
+                ),
+            )
+        )
+    out.sort(key=lambda p: (-p.rate, -p.failed, p.gate))
+    return out
+
+
+#: The share of input-moving runs that must have failed before a prediction is
+#: announced. Half is the honest floor for "more often than not"; below it the
+#: warning is a coin flip with a justification attached, and an operator who
+#: follows coin flips stops reading the warning.
+MIN_PREDICTION_RATE = 0.5
+
+
+def recorded_runs(run_dir: Path) -> int:
+    """How many manifests the history holds. The denominator of every claim
+    made from it, and the number that turns "this gate fails when its inputs
+    move" into something a reader can weigh."""
+    return len(_manifests(run_dir))
+
+
+def prediction_report(predictions: list[Prediction], *, recorded: int) -> str:
+    """The predictions as an operator reads them, with the sample named."""
+    if not predictions:
+        return ""
+    lines = [f"  LIKELY TO FAIL ({len(predictions)}) — from the diff and {recorded} run(s) of history:"]
+    for item in predictions:
+        lines.append(f"    - {item.gate}: {item.reason} ({item.rate * 100:.0f}%)")
+    lines.append(
+        "    A conditional frequency over a handful of runs is not causation. Run them "
+        "deliberately, or re-run when the diff is smaller."
+    )
+    return "\n".join(lines)

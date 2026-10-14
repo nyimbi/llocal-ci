@@ -7,6 +7,7 @@ failing is not evidence it can fail. `--canary` replaces every command with
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from llocal_ci.config import Gate, Project
@@ -361,3 +362,37 @@ def test_without_the_flag_the_history_is_not_consulted(tmp_path, monkeypatch):
         run_dir=tmp_path / "runs",
     )
     assert called == []
+
+
+def test_the_manifest_records_the_diff_the_run_was_selected_from(tmp_path):
+    """F46's denominator is the input set, and a verdict with no record of what
+    was under test cannot answer "which gates failed when *these* files moved".
+    Carried on the Run rather than re-derived later, because the diff at the
+    time of the run is not recoverable from a manifest that does not hold it."""
+    from llocal_ci.runner import write_manifest
+
+    gate = Gate(name="g", run="true", tier="fast")
+    (tmp_path / "ci.toml").write_text("")
+    project = Project(project="demo", gates=(gate,), source=tmp_path / "ci.toml")
+    run = run_gates(
+        project,
+        decide((gate,), probe=lambda _: True),
+        run_dir=tmp_path / "runs",
+        changed=["a.py", "b/c.py"],
+    )
+    assert run.changed == ["a.py", "b/c.py"]
+    path = write_manifest(run, project, tmp_path / "ci.toml")
+    assert path is not None
+    assert json.loads(path.read_text())["changed"] == ["a.py", "b/c.py"]
+
+
+def test_a_run_with_no_diff_records_none(tmp_path):
+    """A full run has no base to compare against. An empty list is the honest
+    record of that, and F46 must not read it as "no file changed" — which is
+    why `predict_failures` skips a manifest whose `changed` is absent or empty
+    rather than treating it as a run where nothing moved."""
+    gate = Gate(name="g", run="true", tier="fast")
+    (tmp_path / "ci.toml").write_text("")
+    project = Project(project="demo", gates=(gate,), source=tmp_path / "ci.toml")
+    run = run_gates(project, decide((gate,), probe=lambda _: True), run_dir=tmp_path / "runs")
+    assert run.changed == []

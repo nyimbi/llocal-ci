@@ -552,10 +552,16 @@ def main(argv: list[str] | None = None) -> int:
             print(str(exc), file=sys.stderr)
             return 2
 
+    # The diff, computed once and carried into the run so the manifest records
+    # what was under test. Without it a later run holds verdicts with no record
+    # of the inputs that produced them, and F46's question — which gates failed
+    # in the runs where *these* files moved — has nothing to read.
+    changed: list[str] = []
     if args.touches:
-        from .select import affected
+        from .select import affected, changed_files
 
         gates = affected(gates, path.parent, args.touches)
+        changed = changed_files(path.parent, args.touches) or []
 
     # A capability endpoint that cannot be parsed is a config error, reported
     # before any gate runs. Validated here at the boundary rather than relying
@@ -1063,6 +1069,22 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
 
+    # F46, before anything runs. A prediction printed *after* the run is not a
+    # prediction; the whole point is that the operator can choose to run an
+    # expensive gate deliberately, or shrink the diff, rather than discovering
+    # the failure at the end. Silent when the history has no rule, which is the
+    # common case on a young project and not worth a line saying nothing.
+    if changed and not (args.events or args.json or args.ui):
+        from .history import predict_failures, prediction_report, recorded_runs
+
+        # The *selected* gates, not every gate in the project: predicting a
+        # failure for a gate this invocation will not run is advice nobody can
+        # act on, and a warning the operator cannot act on is one they learn to
+        # skip — which costs the true ones.
+        predictions = predict_failures(run_dir, tuple(gates), changed)
+        if predictions:
+            print(prediction_report(predictions, recorded=recorded_runs(run_dir)))
+
     try:
         if view is not None:
             view.start()
@@ -1080,6 +1102,7 @@ def main(argv: list[str] | None = None) -> int:
             observed=observed,
             sink=view.sink if view else None,
         adaptive=args.adaptive_timeouts,
+            changed=changed,
         )
     finally:
         # Closed before the summary prints, and it erases its own frame: the

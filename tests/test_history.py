@@ -12,10 +12,14 @@ from pathlib import Path
 
 from llocal_ci.config import Gate
 from llocal_ci.history import (
+    MIN_PREDICTION_SUPPORT,
     GateHistory,
     clusters,
     load,
+    predict_failures,
+    prediction_report,
     propose_dependencies,
+    recorded_runs,
     score,
     seen_before,
     signature,
@@ -738,3 +742,247 @@ def test_the_runner_uses_the_derived_bound(tmp_path):
     gate = Gate(name="g", run="true", tier="fast")
     bound, _ = timeout_for(run_dir, gate, DEFAULT_TIMEOUT)
     assert bound < DEFAULT_TIMEOUT, "the default is not what a derived bound is for"
+
+
+# ── F46: predicting a failure from the diff ─────────────────────────────────
+
+
+def _run_with(run_dir: Path, run_id: str, changed: list[str], gates: list[dict], when: str):
+    d = run_dir / run_id
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "manifest.json").write_text(
+        json.dumps(
+            {
+                "run_id": run_id,
+                "started": when,
+                "finished": when,
+                "changed": changed,
+                "gates": gates,
+            }
+        )
+    )
+
+
+def _touching(name: str, *touches: str) -> Gate:
+    return Gate(name=name, run="true", tier="fast", touches=touches)
+
+
+def test_a_gate_that_fails_whenever_its_inputs_move_is_predicted(tmp_path):
+    run_dir = tmp_path / "runs"
+    for i in range(6):
+        _run_with(
+            run_dir,
+            f"r{i}",
+            ["services/auth/login.py"],
+            [{"name": "auth", "status": "FAIL", "detail": "x"}],
+            f"2026-01-0{i + 1}T00:00:00Z",
+        )
+    found = predict_failures(
+        run_dir, (_touching("auth", "services/auth/**"),), ["services/auth/login.py"]
+    )
+    assert [p.gate for p in found] == ["auth"]
+    assert found[0].failed == 6 and found[0].moved == 6
+    assert found[0].rate == 1.0
+
+
+def test_a_gate_whose_inputs_never_moved_is_not_predicted(tmp_path):
+    run_dir = tmp_path / "runs"
+    for i in range(6):
+        _run_with(
+            run_dir,
+            f"r{i}",
+            ["docs/readme.md"],
+            [{"name": "auth", "status": "FAIL", "detail": "x"}],
+            f"2026-01-0{i + 1}T00:00:00Z",
+        )
+    assert predict_failures(
+        run_dir, (_touching("auth", "services/auth/**"),), ["docs/readme.md"]
+    ) == []
+
+
+def test_the_current_diff_is_what_selects_the_candidates(tmp_path):
+    """The rule is about *these* files. A gate whose inputs moved a hundred
+    times in the history is not a candidate when the diff does not touch them."""
+    run_dir = tmp_path / "runs"
+    for i in range(6):
+        _run_with(
+            run_dir,
+            f"r{i}",
+            ["services/auth/login.py"],
+            [{"name": "auth", "status": "FAIL", "detail": "x"}],
+            f"2026-01-0{i + 1}T00:00:00Z",
+        )
+    assert predict_failures(run_dir, (_touching("auth", "services/auth/**"),), []) == []
+    assert predict_failures(
+        run_dir, (_touching("auth", "services/auth/**"),), ["unrelated.py"]
+    ) == []
+
+
+def test_too_little_evidence_is_not_a_prediction(tmp_path):
+    """Below MIN_PREDICTION_SUPPORT failed runs the rule is one bad afternoon."""
+    run_dir = tmp_path / "runs"
+    for i in range(MIN_PREDICTION_SUPPORT - 1):
+        _run_with(
+            run_dir,
+            f"r{i}",
+            ["services/auth/login.py"],
+            [{"name": "auth", "status": "FAIL", "detail": "x"}],
+            f"2026-01-0{i + 1}T00:00:00Z",
+        )
+    assert predict_failures(
+        run_dir, (_touching("auth", "services/auth/**"),), ["services/auth/login.py"]
+    ) == []
+
+
+def test_a_gate_that_usually_passes_when_its_inputs_move_is_not_predicted(tmp_path):
+    """A warning that fires every time the file is touched is a warning nobody
+    reads. The rate floor is what makes it worth printing.
+
+    6 failures in 20 moving runs: the support floor is cleared, so this isolates
+    the rate floor. A test that failed on support alone would pass with the rate
+    check deleted — which is how a gate ends up with no gate.
+    """
+    run_dir = tmp_path / "runs"
+    for i in range(6):
+        _run_with(
+            run_dir,
+            f"f{i}",
+            ["services/auth/login.py"],
+            [{"name": "auth", "status": "FAIL", "detail": "x"}],
+            f"2026-01-{i + 1:02d}T00:00:00Z",
+        )
+    for i in range(14):
+        _run_with(
+            run_dir,
+            f"p{i}",
+            ["services/auth/login.py"],
+            [{"name": "auth", "status": "PASS", "seconds": 1.0}],
+            f"2026-02-{i + 1:02d}T00:00:00Z",
+        )
+    assert predict_failures(
+        run_dir, (_touching("auth", "services/auth/**"),), ["services/auth/login.py"]
+    ) == []
+
+
+def test_a_gate_declaring_no_touches_has_no_rule(tmp_path):
+    """`touches` absent is "inputs unknown", not "inputs empty". Treating the
+    two alike would let every undeclared gate match every diff."""
+    run_dir = tmp_path / "runs"
+    for i in range(6):
+        _run_with(
+            run_dir,
+            f"r{i}",
+            ["anything.py"],
+            [{"name": "auth", "status": "FAIL", "detail": "x"}],
+            f"2026-01-0{i + 1}T00:00:00Z",
+        )
+    assert predict_failures(run_dir, (_touching("auth"),), ["anything.py"]) == []
+
+
+def test_a_cached_run_is_not_evidence_that_the_inputs_were_safe(tmp_path):
+    """A gate that did not run cannot testify. CACHED is not a pass, and
+    counting it as one would dilute the rate until no rule survives."""
+    run_dir = tmp_path / "runs"
+    for i in range(6):
+        _run_with(
+            run_dir,
+            f"r{i}",
+            ["services/auth/login.py"],
+            [{"name": "auth", "status": "FAIL", "detail": "x"}],
+            f"2026-01-0{i + 1}T00:00:00Z",
+        )
+    for i in range(20):
+        _run_with(
+            run_dir,
+            f"c{i}",
+            ["services/auth/login.py"],
+            [{"name": "auth", "status": "CACHED", "detail": "unchanged"}],
+            f"2026-03-0{i % 9 + 1}T00:00:00Z",
+        )
+    found = predict_failures(
+        run_dir, (_touching("auth", "services/auth/**"),), ["services/auth/login.py"]
+    )
+    assert found and found[0].rate == 1.0, "20 cached runs must not dilute the rate"
+
+
+def test_a_manifest_with_no_recorded_diff_is_skipped(tmp_path):
+    """Every manifest written before F46 lacks `changed`. Read as an empty
+    list it would make every older run a run where nothing moved — which is a
+    claim about the past that the record does not support."""
+    run_dir = tmp_path / "runs"
+    for i in range(6):
+        _manifest(
+            run_dir,
+            f"old{i}",
+            [{"name": "auth", "status": "FAIL", "detail": "x"}],
+            f"2026-01-0{i + 1}T00:00:00Z",
+        )
+    assert predict_failures(
+        run_dir, (_touching("auth", "services/auth/**"),), ["services/auth/login.py"]
+    ) == []
+
+
+def test_a_deleted_file_still_matches_its_glob(tmp_path):
+    """Matching against the tree rather than against the diff would miss a file
+    the change removed, and a deletion is exactly the change that breaks things."""
+    run_dir = tmp_path / "runs"
+    for i in range(6):
+        _run_with(
+            run_dir,
+            f"r{i}",
+            ["services/auth/gone.py"],
+            [{"name": "auth", "status": "FAIL", "detail": "x"}],
+            f"2026-01-0{i + 1}T00:00:00Z",
+        )
+    found = predict_failures(
+        run_dir, (_touching("auth", "services/auth/*.py"),), ["services/auth/gone.py"]
+    )
+    assert found and found[0].gate == "auth"
+
+
+def test_the_report_names_the_globs_and_the_sample(tmp_path):
+    run_dir = tmp_path / "runs"
+    for i in range(6):
+        _run_with(
+            run_dir,
+            f"r{i}",
+            ["services/auth/login.py"],
+            [{"name": "auth", "status": "FAIL", "detail": "x"}],
+            f"2026-01-0{i + 1}T00:00:00Z",
+        )
+    found = predict_failures(
+        run_dir, (_touching("auth", "services/auth/**"),), ["services/auth/login.py"]
+    )
+    rendered = prediction_report(found, recorded=recorded_runs(run_dir))
+    assert "services/auth/**" in rendered
+    assert "6" in rendered
+    assert "not causation" in rendered
+
+
+def test_the_report_is_empty_when_there_is_nothing_to_say():
+    assert prediction_report([], recorded=0) == ""
+
+
+def test_the_strongest_rate_sorts_first(tmp_path):
+    """Two gates clear both floors — support and rate — and the one that fails
+    on *every* moving run is the one to read first. 8 of 10 against 10 of 10:
+    both are predictions, and only one of them is a certainty."""
+    run_dir = tmp_path / "runs"
+    for i in range(10):
+        _run_with(
+            run_dir,
+            f"r{i}",
+            ["a/x.py", "b/y.py"],
+            [
+                {"name": "always", "status": "FAIL", "detail": "x"},
+                {"name": "often", "status": "FAIL" if i < 8 else "PASS"},
+            ],
+            f"2026-01-{i + 1:02d}T00:00:00Z",
+        )
+    found = predict_failures(
+        run_dir,
+        (_touching("often", "b/**"), _touching("always", "a/**")),
+        ["a/x.py", "b/y.py"],
+    )
+    assert [p.gate for p in found] == ["always", "often"]
+    assert found[0].rate == 1.0 and found[1].rate == 0.8
