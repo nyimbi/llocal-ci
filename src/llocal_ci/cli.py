@@ -222,6 +222,19 @@ def _parser() -> argparse.ArgumentParser:
         help="show per-gate history (pass rate, flake, duration trend) and exit",
     )
     parser.add_argument(
+        "--adaptive-timeouts",
+        action="store_true",
+        help=(
+            "derive each gate's timeout from its own p99 plus headroom, where the "
+            "gate declares none"
+        ),
+    )
+    parser.add_argument(
+        "--timeouts",
+        action="store_true",
+        help="show the timeout each gate would run under, and where the number came from, and exit",
+    )
+    parser.add_argument(
         "--clusters",
         action="store_true",
         help=(
@@ -584,6 +597,7 @@ def main(argv: list[str] | None = None) -> int:
         or args.verify is not None
         or args.attest is not None
         or args.attribute is not None
+        or args.timeouts
     ):
         from . import trust
 
@@ -693,6 +707,27 @@ def main(argv: list[str] | None = None) -> int:
             "reads exactly this way. Add the edge only where it is also true by "
             "construction."
         )
+        return 0
+
+    if args.timeouts:
+        from .history import MIN_TIMEOUT_SAMPLES, suggested_timeouts, timeout_for
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        stats = suggested_timeouts(run_dir)
+        print(f"{'gate':24} {'timeout':>9}  source")
+        for gate in gates:
+            bound, origin = timeout_for(run_dir, gate, DEFAULT_TIMEOUT)
+            print(f"{gate.name:24} {bound:>8.1f}s  {origin}")
+        # A gate with too little history is the reason the feature does nothing
+        # on a fresh tree, and saying so is the difference between "no
+        # suggestion" and "the tool is broken".
+        thin = [g.name for g in gates if g.name not in stats and g.timeout is None]
+        if thin:
+            print(
+                f"\n{len(thin)} gate(s) have fewer than {MIN_TIMEOUT_SAMPLES} observed "
+                "runs, so there is no p99 to derive from and the default stands: "
+                + ", ".join(sorted(thin)[:5])
+            )
         return 0
 
     if args.health:
@@ -1006,6 +1041,7 @@ def main(argv: list[str] | None = None) -> int:
             repeat=max(1, args.repeat),
             observed=observed,
             sink=view.sink if view else None,
+        adaptive=args.adaptive_timeouts,
         )
     finally:
         # Closed before the summary prints, and it erases its own frame: the

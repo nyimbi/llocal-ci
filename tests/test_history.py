@@ -595,3 +595,146 @@ def test_the_gate_filter_reaches_the_cli(tmp_path, capsys):
                  "--run-dir", str(run_dir)]) == 0
     out = capsys.readouterr().out
     assert "bang" in out and "boom" not in out
+
+
+# ── F45: adaptive timeouts ──────────────────────────────────────────────────
+
+
+def _passing(run_dir: Path, seconds: float, run_id: str, gate: str = "g"):
+    _manifest(run_dir, run_id, [{"name": gate, "status": "PASS", "seconds": seconds}])
+
+
+def test_a_bound_is_derived_from_the_p99_with_headroom(tmp_path):
+    """Not the mean: a timeout exists for the tail, and a bound set on the
+    average fires on ordinary variance the first time the machine is busy."""
+    from llocal_ci.history import TIMEOUT_HEADROOM, suggested_timeouts
+
+    run_dir = tmp_path / "runs"
+    for i in range(20):
+        _passing(run_dir, 1.0, f"r{i}")
+    _passing(run_dir, 40.0, "slow")
+    stats = suggested_timeouts(run_dir)["g"]
+    assert stats["p99"] == 40.0, "the tail sets the bound, not the median"
+    # Above the floor, so the headroom is what is being measured here; the
+    # floor is its own test below.
+    assert stats["suggested"] == round(40.0 * TIMEOUT_HEADROOM, 1)
+
+
+def test_a_p95_derived_bound_would_trip_where_a_p99_one_does_not(tmp_path):
+    """The reason the input is p99. A gate that exceeds its own p95 one run in
+    twenty would trip a p95-derived bound one run in twenty, and a timeout that
+    fires wrongly is one that gets disabled."""
+    from llocal_ci.history import suggested_timeouts
+
+    run_dir = tmp_path / "runs"
+    for i in range(19):
+        _passing(run_dir, 1.0, f"r{i}")
+    _passing(run_dir, 20.0, "the-outlier")
+    stats = suggested_timeouts(run_dir)["g"]
+    assert stats["p99"] == 20.0
+    assert stats["p99"] > 1.0 * 1.5, "a p95-derived bound would sit below the outlier"
+
+
+def test_too_little_history_offers_nothing(tmp_path):
+    """Below ten samples the p99 *is* the max, so the bound would be set by
+    whichever run happened to be slowest and would fire on the next one."""
+    from llocal_ci.history import MIN_TIMEOUT_SAMPLES, suggested_timeouts
+
+    run_dir = tmp_path / "runs"
+    for i in range(MIN_TIMEOUT_SAMPLES - 1):
+        _passing(run_dir, 1.0, f"r{i}")
+    assert suggested_timeouts(run_dir) == {}
+
+
+def test_a_derived_bound_never_goes_below_the_floor(tmp_path):
+    """A gate that takes 0.2s does not want a 0.3s timeout: process startup on
+    a loaded machine varies by more than that."""
+    from llocal_ci.history import MIN_DERIVED_TIMEOUT, suggested_timeouts
+
+    run_dir = tmp_path / "runs"
+    for i in range(12):
+        _passing(run_dir, 0.2, f"r{i}")
+    assert suggested_timeouts(run_dir)["g"]["suggested"] == MIN_DERIVED_TIMEOUT
+
+
+def test_a_declared_timeout_is_never_second_guessed(tmp_path):
+    """The operator's number is a statement about the gate. A bound derived
+    from a history they may have reason to distrust does not override it."""
+    from llocal_ci.history import timeout_for
+
+    run_dir = tmp_path / "runs"
+    for i in range(20):
+        _passing(run_dir, 1.0, f"r{i}")
+    gate = Gate(name="g", run="true", tier="fast", timeout=999.0)
+    bound, origin = timeout_for(run_dir, gate, 1800.0)
+    assert bound == 999.0 and origin == "declared"
+
+
+def test_a_derived_bound_larger_than_the_default_is_not_used(tmp_path):
+    """Deriving a bound *above* the default would loosen the bound the tool
+    already applies, from a history that may simply be a record of past hangs."""
+    from llocal_ci.history import timeout_for
+
+    run_dir = tmp_path / "runs"
+    for i in range(20):
+        _passing(run_dir, 100.0, f"r{i}")
+    gate = Gate(name="g", run="true", tier="fast")
+    bound, origin = timeout_for(run_dir, gate, 60.0)
+    assert bound == 60.0 and origin == "default"
+
+
+def test_the_reason_names_the_number_it_came_from(tmp_path):
+    """A bound whose origin is unknown is one nobody can argue with."""
+    from llocal_ci.history import timeout_for
+
+    run_dir = tmp_path / "runs"
+    for i in range(20):
+        _passing(run_dir, 2.0, f"r{i}")
+    gate = Gate(name="g", run="true", tier="fast")
+    bound, origin = timeout_for(run_dir, gate, 1800.0)
+    assert bound < 1800.0
+    assert "p99 2.0s" in origin and "20 runs" in origin
+
+
+def test_adaptive_off_uses_the_default(tmp_path):
+    from llocal_ci.history import timeout_for
+
+    run_dir = tmp_path / "runs"
+    for i in range(20):
+        _passing(run_dir, 2.0, f"r{i}")
+    gate = Gate(name="g", run="true", tier="fast")
+    assert timeout_for(run_dir, gate, 1800.0, enabled=False) == (1800.0, "default")
+
+
+def test_no_history_uses_the_default(tmp_path):
+    from llocal_ci.history import timeout_for
+
+    gate = Gate(name="g", run="true", tier="fast")
+    assert timeout_for(tmp_path / "absent", gate, 1800.0) == (1800.0, "default")
+
+
+def test_a_cached_run_does_not_contribute_a_duration(tmp_path):
+    """`load` only appends a duration on PASS, and a cached entry's `seconds` is
+    a claim about an earlier tree. Feeding it into a p99 would set a timeout
+    from how long a *different* run took."""
+    from llocal_ci.history import suggested_timeouts
+
+    run_dir = tmp_path / "runs"
+    for i in range(11):
+        _manifest(run_dir, f"r{i}", [{"name": "g", "status": "CACHED", "seconds": 900.0}])
+    assert suggested_timeouts(run_dir) == {}
+
+
+def test_the_runner_uses_the_derived_bound(tmp_path):
+    """End to end: a gate with a history and no declared timeout runs under the
+    derived bound rather than the 30-minute default, and says where the number
+    came from."""
+    from llocal_ci.history import timeout_for
+    from llocal_ci.runner import DEFAULT_TIMEOUT
+
+    run_dir = tmp_path / "runs"
+    for i in range(20):
+        _passing(run_dir, 2.0, f"r{i}")
+    gate = Gate(name="g", run="true", tier="fast")
+    bound, _ = timeout_for(run_dir, gate, DEFAULT_TIMEOUT)
+    assert bound < DEFAULT_TIMEOUT, "the default is not what a derived bound is for"

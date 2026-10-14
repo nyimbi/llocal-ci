@@ -314,3 +314,50 @@ def test_a_failed_gate_with_no_output_has_an_empty_tail(tmp_path):
     )
     fail = [e for e in seen if e["event"] == "fail"][0]
     assert fail["tail"] == ""
+
+
+# ── F45: the derived bound reaches the run ──────────────────────────────────
+
+
+def test_adaptive_timeouts_thread_through_to_the_bound(tmp_path, monkeypatch):
+    """The wiring, not the arithmetic. `timeout_for` is correct in isolation;
+    this asserts the runner consults it — a feature that computes a number and
+    never uses it is the appearance of a feature."""
+    from llocal_ci import history as history_mod
+
+    seen: list[tuple[str, float, str]] = []
+    real = history_mod.timeout_for
+
+    def spy(run_dir, gate, default, *, enabled=True):
+        result = real(run_dir, gate, default, enabled=enabled)
+        seen.append((gate.name, result[0], result[1]))
+        return result
+
+    monkeypatch.setattr(history_mod, "timeout_for", spy)
+    gate = Gate(name="g", run="true", tier="fast")
+    run = run_gates(
+        _project(tmp_path, (gate,)),
+        decide((gate,), probe=lambda _: True),
+        run_dir=tmp_path / "runs",
+        adaptive=True,
+    )
+    assert run.exit_code() == 0
+    assert seen, "the runner never consulted the history"
+
+
+def test_without_the_flag_the_history_is_not_consulted(tmp_path, monkeypatch):
+    """Opt-in. A bound silently derived from history on every run would change
+    what the tool does between two runs of an unchanged tree."""
+    from llocal_ci import history as history_mod
+
+    called: list[str] = []
+    monkeypatch.setattr(
+        history_mod, "timeout_for", lambda *a, **kw: called.append("x") or (1.0, "default")
+    )
+    gate = Gate(name="g", run="true", tier="fast")
+    run_gates(
+        _project(tmp_path, (gate,)),
+        decide((gate,), probe=lambda _: True),
+        run_dir=tmp_path / "runs",
+    )
+    assert called == []

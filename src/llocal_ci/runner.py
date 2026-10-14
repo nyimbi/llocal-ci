@@ -475,6 +475,7 @@ def run_gates(
     repeat: int = 1,
     observed: dict[str, tuple[str, ...]] | None = None,
     sink=None,
+    adaptive: bool = False,
 ) -> Run:
     """Execute the decisions in order, guarding DSNs before any command.
 
@@ -557,6 +558,7 @@ def run_gates(
                 say=say, events=events, canary=canary, sink=sink,
                 cache_dir=cache_dir, root=root, use_cache=use_cache,
                 run_clock=run_clock, observed=observed,
+                history_dir=run_dir, adaptive=adaptive,
             )
             outcome.results.append(result)
             stop = fail_fast and result.status == "FAIL"
@@ -568,6 +570,7 @@ def run_gates(
                     taken=taken_logs, say=say, events=events, canary=canary, sink=sink,
                     cache_dir=cache_dir, root=root, use_cache=use_cache,
                     run_clock=run_clock, observed=observed,
+                    history_dir=run_dir, adaptive=adaptive,
                 ): d
                 for d in wave
             }
@@ -720,6 +723,8 @@ def _execute(
     use_cache: bool = True,
     run_clock: float = 0.0,
     observed: dict[str, tuple[str, ...]] | None = None,
+    history_dir: Path | None = None,
+    adaptive: bool = False,
 ) -> Result:
     """Run a gate once, or `repeat` times when stability is being measured.
 
@@ -734,6 +739,7 @@ def _execute(
             say=say, events=events, canary=canary,
             cache_dir=cache_dir, root=root, use_cache=use_cache,
             run_clock=run_clock, observed=observed, sink=sink,
+            history_dir=history_dir, adaptive=adaptive,
         )
 
     gate = decision.gate
@@ -747,6 +753,7 @@ def _execute(
             say=say, events=events, canary=canary,
             cache_dir=cache_dir, root=root, use_cache=False,
             run_clock=run_clock, label=f".r{i + 1}", observed=observed, sink=sink,
+            history_dir=history_dir, adaptive=adaptive,
         )
         for i in range(repeat)
     ]
@@ -791,6 +798,8 @@ def execute_gate(
     run_clock: float = 0.0,
     label: str = "",
     observed: dict[str, tuple[str, ...]] | None = None,
+    history_dir: Path | None = None,
+    adaptive: bool = False,
 ) -> Result:
     """Guard, run, and classify one gate. Pure in its inputs, so the sequential
     and parallel drivers share one implementation.
@@ -918,6 +927,12 @@ def execute_gate(
     if confinement.reason:
         say(f"        {confinement.reason}")
     timeout = gate.timeout if gate.timeout is not None else DEFAULT_TIMEOUT
+    if adaptive and gate.timeout is None and history_dir is not None:
+        from .history import timeout_for
+
+        timeout, origin = timeout_for(history_dir, gate, DEFAULT_TIMEOUT)
+        if origin != "default":
+            say(f"        timeout {timeout:g}s — {origin}")
     say(f"  RUN   {gate.name} — {gate.proves or gate.run}")
     _emit(events, {"event": "start", "gate": gate.name, "command": command, "timeout": timeout}, sink=sink)
     started = time.monotonic()

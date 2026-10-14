@@ -135,6 +135,33 @@ run after it. It prints the counts the proposal rests on, because correlation
 over a handful of runs is not causation and a shared third cause reads exactly
 the same way.
 
+`--timeouts` shows the bound each gate would run under and where the number came
+from. A fixed default is wrong in both directions at once: a gate that takes two
+seconds hangs for half an hour before anyone hears about it, and a suite that
+legitimately takes forty minutes is killed every run — the state in which a
+timeout gets raised to infinity, or the gate deleted, and the bound is lost
+entirely. The derived bound is the gate's own **p99 plus headroom**, not its
+mean: a timeout exists for the tail, and a bound set on the average fires the
+first time the machine is busy.
+
+```bash
+llocal-ci --timeouts
+# gate                       timeout  source
+# integration                  55.5s  derived: p99 37.0s over 14 runs × 1.5 headroom
+# lint                         45.0s  declared
+# migration-chain              10.0s  derived: p99 3.0s over 14 runs × 1.5 headroom
+```
+
+Three sources, and the order is the design. A declared `timeout` wins outright —
+it is a statement about the gate that no history overrides. Then a derived bound,
+and only where the history supports one: below ten observed runs the p99 *is* the
+max, so the bound would be set by whichever run happened to be slowest and would
+fire on the next one. Then the default. A derived bound above the default is
+never used, because that would loosen the bound the tool already applies from a
+history that may simply be a record of past hangs. `--adaptive-timeouts` turns it
+on for a run; it is off by default, so two runs of an unchanged tree do the same
+thing.
+
 `--history` shows the raw counts the score is computed from. Cached results are
 excluded from every rate: a gate cached 400 times and run twice has two samples,
 and a "has not failed in 402 runs" suspicion built on cache hits is built on

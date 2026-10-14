@@ -480,6 +480,89 @@ def clusters(run_dir: Path, *, gate: str = "") -> list[Cluster]:
     return out
 
 
+#: How many observed durations before a derived timeout is offered at all.
+#: Below this the p99 *is* the max, so the bound would be set by whichever
+#: single run happened to be slowest and would fire on the next one — the
+#: spurious-fire failure that gets a timeout disabled rather than tuned.
+MIN_TIMEOUT_SAMPLES = 10
+
+#: Headroom over the p99, as a multiple. 1.5 gives a gate that normally runs at
+#: the p99 a third of its budget in reserve, so a busier machine does not trip
+#: it, while a genuine hang still trips well before the 30-minute default.
+TIMEOUT_HEADROOM = 1.5
+
+#: The derived bound is never offered below this. A gate that takes 0.2s does
+#: not want a 0.3s timeout: process startup on a loaded machine varies by more
+#: than that, and a timeout that fires on scheduler noise is one nobody keeps.
+MIN_DERIVED_TIMEOUT = 10.0
+
+
+def suggested_timeouts(run_dir: Path) -> dict[str, dict[str, float]]:
+    """A bound per gate derived from its own durations (F45).
+
+    A fixed 30-minute default is wrong in both directions at once: a gate that
+    takes two seconds hangs for half an hour before anyone hears about it, and a
+    suite that legitimately takes forty minutes is killed every run — which is
+    the state in which a timeout gets raised to infinity, or the gate gets
+    deleted, and the bound is lost entirely.
+
+    Derived from the **p99 plus headroom**, not the mean: a timeout exists for
+    the tail, and a bound set on the average fires on ordinary variance the
+    first time the machine is busy. `p95_seconds` is the wrong input for the
+    same reason — a gate that exceeds its own p95 one run in twenty would trip a
+    p95-derived bound one run in twenty.
+
+    Offered, not imposed. `suggested_timeouts` reports what the history
+    supports; the runner only uses it where the gate declared nothing, so a
+    hand-written `timeout` is never second-guessed by a number computed from a
+    history the operator may have a reason to distrust.
+    """
+    out: dict[str, dict[str, float]] = {}
+    for name, gate in load(run_dir).items():
+        durations = gate.durations
+        if len(durations) < MIN_TIMEOUT_SAMPLES:
+            continue
+        ordered = sorted(durations)
+        p99 = ordered[min(len(ordered) - 1, int(len(ordered) * 0.99))]
+        suggested = max(MIN_DERIVED_TIMEOUT, round(p99 * TIMEOUT_HEADROOM, 1))
+        out[name] = {
+            "suggested": suggested,
+            "p99": p99,
+            "samples": float(len(durations)),
+            "max": ordered[-1],
+        }
+    return out
+
+
+def timeout_for(
+    run_dir: Path, gate: Gate, default: float, *, enabled: bool = True
+) -> tuple[float, str]:
+    """The bound to run `gate` under, and where the number came from.
+
+    Three sources, and the order is the design: a declared `timeout` wins
+    outright — it is a statement about the gate that no history overrides — then
+    a derived bound when the history supports one, then the default.
+
+    The returned reason is not decoration. A bound whose origin is unknown is
+    one nobody can argue with, and "your gate was killed after 12s because its
+    own p99 is 8s" is a sentence an operator can act on.
+    """
+    if gate.timeout is not None:
+        return gate.timeout, "declared"
+    if not enabled:
+        return default, "default"
+    stats = suggested_timeouts(run_dir).get(gate.name)
+    if stats is None or stats["suggested"] >= default:
+        # A derived bound larger than the default would *loosen* the bound the
+        # tool already applies, which is the wrong direction for a number
+        # computed from a history that may simply be a record of past hangs.
+        return default, "default"
+    return stats["suggested"], (
+        f"derived: p99 {stats['p99']:.1f}s over {int(stats['samples'])} runs "
+        f"× {TIMEOUT_HEADROOM:g} headroom"
+    )
+
+
 def slow_gates(run_dir: Path, factor: float = 2.0) -> dict[str, dict[str, float]]:
     """Gates whose latest duration is well above their own p95.
 
