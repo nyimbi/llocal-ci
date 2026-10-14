@@ -79,6 +79,10 @@ otherwise run a `denies` as though the gate were not confined.
 Tiers, in execution order: `fast`, `default`, `e2e`, `a11y`, `live`,
 `security`, `docker`. `default` includes everything in `fast`.
 
+`--tier` takes an expression: comma-separated names compose, so
+`--tier fast,security` runs both. `default` expands to `fast,default` wherever
+it appears in the expression.
+
 ## Gates the tool ships
 
 Declare one with `uses` instead of `run`:

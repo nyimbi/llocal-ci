@@ -131,8 +131,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--tier",
         default="default",
-        choices=TIERS,
-        help="which tier to run (default includes fast)",
+        metavar="TIERS",
+        help=(
+            "which tiers to run, comma-separated for more than one. "
+            f"Known: {', '.join(TIERS)}; `default` includes fast"
+        ),
     )
     parser.add_argument(
         "--only",

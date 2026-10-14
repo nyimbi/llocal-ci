@@ -130,11 +130,31 @@ class Project:
     #: file-wide or repo-wide exemption silently covers the next DSN added.
     scan_dsns: bool = True
 
-    def tier(self, name: str) -> tuple[Gate, ...]:
-        """The gates in `name`. `default` includes `fast`; `fast` is `fast`."""
-        if name == "default":
-            return tuple(g for g in self.gates if g.tier in ("fast", "default"))
-        return tuple(g for g in self.gates if g.tier == name)
+    def tier(self, expression: str) -> tuple[Gate, ...]:
+        """The gates in a tier *expression*.
+
+        `default` is the only tier that expands — it means `fast,default`, so a
+        project whose fast gates are the only ones it has still runs them under
+        the default tier. Every other name selects exactly its own gates, and
+        names may be comma-separated to compose: `--tier fast,security` is the
+        expression the closed enumeration had no way to write, which meant a
+        project wanting the fast gates plus the security ones had to run them
+        as two invocations and remember both.
+        """
+        wanted: set[str] = set()
+        for name in (part.strip() for part in expression.split(",")):
+            if not name:
+                continue
+            if name not in TIERS:
+                raise ConfigError(
+                    f"unknown tier {name!r} in {expression!r}. Known: {', '.join(TIERS)}."
+                )
+            wanted.add(name)
+            if name == "default":
+                wanted.add("fast")
+        if not wanted:
+            raise ConfigError(f"empty tier expression {expression!r}")
+        return tuple(g for g in self.gates if g.tier in wanted)
 
     def by_name(self, name: str) -> Gate:
         for gate in self.gates:

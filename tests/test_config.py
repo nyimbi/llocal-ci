@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from llocal_ci.config import ConfigError, load
+from llocal_ci.config import ConfigError, Gate, Project, load
 
 GOOD = """
 project = "demo"
@@ -110,3 +110,64 @@ def test_refuses_a_config_with_no_gates(tmp_path):
 def test_missing_file_is_a_config_error(tmp_path):
     with pytest.raises(ConfigError):
         load(tmp_path / "absent.toml")
+
+
+# ── D13: tier expressions ───────────────────────────────────────────────────
+
+
+def _proj(*tiers: str) -> Project:
+    return Project(
+        project="d",
+        gates=tuple(
+            Gate(name=f"g{i}", run="true", tier=t) for i, t in enumerate(tiers)
+        ),
+    )
+
+
+def test_default_includes_fast():
+    assert [g.tier for g in _proj("fast", "default", "e2e").tier("default")] == [
+        "fast", "default",
+    ]
+
+
+def test_a_single_tier_selects_only_itself():
+    assert [g.tier for g in _proj("fast", "default", "e2e").tier("fast")] == ["fast"]
+
+
+def test_tiers_compose_with_a_comma():
+    """`--tier fast,security` is the expression the closed enumeration had no way
+    to write, so a project wanting both ran two invocations and remembered
+    both."""
+    assert [g.tier for g in _proj("fast", "default", "security", "e2e").tier(
+        "fast,security"
+    )] == ["fast", "security"]
+
+
+def test_whitespace_around_a_comma_is_tolerated():
+    assert len(_proj("fast", "security").tier(" fast , security ")) == 2
+
+
+def test_a_composed_default_still_expands():
+    assert [g.tier for g in _proj("fast", "default", "security").tier(
+        "default,security"
+    )] == ["fast", "default", "security"]
+
+
+def test_an_unknown_tier_is_a_config_error_naming_the_known_ones():
+    """The `choices=` list used to refuse these at argparse; without it the
+    refusal has to happen here and has to name what is valid."""
+    with pytest.raises(ConfigError) as exc:
+        _proj("fast").tier("fastt")
+    assert "fastt" in str(exc.value) and "security" in str(exc.value)
+
+
+def test_an_empty_expression_is_refused():
+    """`--tier ,` selects nothing, and a run that selects nothing must say so
+    rather than silently exit 0 having verified nothing."""
+    with pytest.raises(ConfigError):
+        _proj("fast").tier(",")
+
+
+def test_a_tier_with_no_gates_is_an_empty_selection_not_an_error():
+    """A project with no a11y gates is not misconfigured."""
+    assert _proj("fast").tier("a11y") == ()
