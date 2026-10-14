@@ -36,7 +36,15 @@ ALWAYS_PROTECTED = frozenset({"postgres", "template0", "template1"})
 PROTECTED_ENV = "CI_PROTECTED_DATABASES"
 
 
-@dataclass(frozen=True)
+#: Not a frozen dataclass. `@dataclass(frozen=True)` on an exception class
+#: makes `exc.__traceback__ = ...` raise `FrozenInstanceError`, and that
+#: assignment is what pytest, `contextlib`'s re-raise, and `with_traceback()`
+#: all do. The failure is not in the tool — it is in every *harness* that
+#: touches the exception, and it masks the real error: a `ConfigError` raised
+#: inside `pytest.raises` surfaces as `FrozenInstanceError` instead of the
+#: message. Reproduced before changing this, with the same assignment the
+#: context manager performs.
+@dataclass
 class GuardError(Exception):
     """A DSN that must not be used, with the reason a reader can act on."""
 

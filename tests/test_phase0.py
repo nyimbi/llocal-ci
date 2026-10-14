@@ -368,7 +368,8 @@ def test_events_are_one_json_object_per_line(tmp_path, capsys):
 
 def test_refuses_an_unknown_dependency(tmp_path):
     body = (
-        'project = "x"\n[[gates]]\nname = "a"\nrun = "true"\ndepends_on = ["ghost"]\n'
+        'project = "x"\nschema_version = 3\n'
+        '[[gates]]\nname = "a"\nrun = "true"\ndepends_on = ["ghost"]\n'
     )
     with pytest.raises(ConfigError) as exc:
         load(_write(tmp_path, body))
@@ -378,7 +379,8 @@ def test_refuses_an_unknown_dependency(tmp_path):
 def test_refuses_a_dependency_cycle(tmp_path):
     """A cycle met by a scheduler mid-run is a hang, not an error."""
     body = (
-        'project = "x"\n[[gates]]\nname = "a"\nrun = "true"\ndepends_on = ["b"]\n'
+        'project = "x"\nschema_version = 3\n'
+        '[[gates]]\nname = "a"\nrun = "true"\ndepends_on = ["b"]\n'
         '[[gates]]\nname = "b"\nrun = "true"\ndepends_on = ["a"]\n'
     )
     with pytest.raises(ConfigError) as exc:
@@ -387,7 +389,7 @@ def test_refuses_a_dependency_cycle(tmp_path):
 
 
 def test_refuses_a_non_positive_timeout(tmp_path):
-    body = 'project = "x"\n[[gates]]\nname = "a"\nrun = "true"\ntimeout = 0\n'
+    body = 'project = "x"\nschema_version = 3\n[[gates]]\nname = "a"\nrun = "true"\ntimeout = 0\n'
     with pytest.raises(ConfigError) as exc:
         load(_write(tmp_path, body))
     assert "positive" in str(exc.value)
@@ -395,7 +397,8 @@ def test_refuses_a_non_positive_timeout(tmp_path):
 
 def test_reads_timeout_depends_on_touches_and_falsify(tmp_path):
     body = (
-        'project = "x"\n[[gates]]\nname = "a"\nrun = "true"\ntimeout = 12.5\n'
+        'project = "x"\nschema_version = 3\n'
+        '[[gates]]\nname = "a"\nrun = "true"\ntimeout = 12.5\n'
         'depends_on = ["b"]\ntouches = ["src/**"]\n'
         'falsify = { file = "f.py", find = "x", replace = "y" }\n'
         '[[gates]]\nname = "b"\nrun = "true"\n'

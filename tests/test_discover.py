@@ -186,7 +186,7 @@ def test_a_project_can_turn_the_scan_off(tmp_path, capsys):
         tmp_path,
         {
             "ci.toml": (
-                'project = "wakili"\nscan_dsns = false\n'
+                'project = "wakili"\nschema_version = 3\nscan_dsns = false\n'
                 '[[gates]]\nname = "ok"\nrun = "true"\ntier = "fast"\n'
             ),
             "tests/test_x.py": f'DB = "{PROD}"\n',

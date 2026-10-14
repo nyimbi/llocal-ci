@@ -10,6 +10,13 @@ dependencies = ["tomli>=2.0; python_version < '3.11'"]
 [project.scripts]
 llocal-ci = "llocal_ci.cli:main"
 
+# The gates this build ships, discovered rather than listed. A third-party
+# package can ship one by declaring the same group, and there is no second copy
+# of the registry to drift from this one.
+[project.entry-points."llocal_ci.gates"]
+ratchet = "llocal_ci.gates.ratchet"
+secrets = "llocal_ci.gates.secrets"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

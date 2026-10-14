@@ -11,16 +11,20 @@ from pathlib import Path
 
 from . import config as config_mod
 from .config import TIERS, ConfigError, Project
+from . import schema
 from .registry import EndpointError, configured_endpoint, decide
 from .runner import run_gates, summarize, write_manifest
 
 #: Gates the tool ships, declared in ci.toml as `uses = "<name>"`. Resolved to
 #: a `python -m` invocation of the shipped module, so a project never copies
 #: the implementation and the two copies cannot drift.
-LIBRARY = {
-    "ratchet": "llocal_ci.gates.ratchet",
-    "secrets": "llocal_ci.gates.secrets",
-}
+#:
+#: Discovered from the `llocal_ci.gates` entry-point group rather than listed
+#: here. A hardcoded dict is a second copy of the registry that goes stale the
+#: first time a gate is added to one and not the other — `gate.py` existed twice
+#: in one tree and the deployed copy was not the one the checker read — and it
+#: also means only this repository can ship a gate.
+LIBRARY = dict(schema.SHIPPED_GATES)
 
 
 def _resolve_uses(project: Project, config_path: Path) -> Project:
@@ -72,6 +76,11 @@ def _parser() -> argparse.ArgumentParser:
         help="replace every command with `false`; proves the runner reports failure",
     )
     parser.add_argument("--list", action="store_true", help="list gates and exit")
+    parser.add_argument(
+        "--schema",
+        action="store_true",
+        help="print the config schema this build implements, and the gates it ships",
+    )
     parser.add_argument("--run-dir", default=None, help="where gate logs are written")
     parser.add_argument(
         "--jobs",
@@ -121,6 +130,17 @@ def main(argv: list[str] | None = None) -> int:
         reconfigure(line_buffering=True)
 
     args = _parser().parse_args(argv)
+
+    if args.schema:
+        # Printed before the config is read: the question "what does this build
+        # support" must be answerable on a tree whose config this build refuses.
+        print(f"llocal-ci {schema.tool_version()} — config schema {schema.SCHEMA}")
+        print("keys by the version that introduced them:")
+        for key, needed in sorted(schema.FEATURES.items(), key=lambda kv: (kv[1], kv[0])):
+            print(f"  {needed}  {key}")
+        print(f"shipped gates: {', '.join(sorted(LIBRARY)) or '(none)'}")
+        return 0
+
     path = Path(args.config).resolve()
 
     try:

@@ -82,7 +82,8 @@ def test_a_denial_the_runner_cannot_enforce_is_refused(tmp_path):
     boundary that is not there."""
     path = tmp_path / "ci.toml"
     path.write_text(
-        'project = "d"\n[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n'
+        'project = "d"\nschema_version = 3\n'
+        '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n'
         'denies = ["docker"]\n',
         encoding="utf-8",
     )

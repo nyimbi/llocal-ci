@@ -55,6 +55,10 @@ DENIES = ("network",)
 
 CONFIG_NAME = "ci.toml"
 
+#: Top-level keys a `ci.toml` may carry. Checked for the same reason gate keys
+#: are: a misspelled `scan_dsns` is a scan that reads as enabled and is not.
+TOP_KEYS = frozenset({"project", "env", "gates", "scan_dsns", "schema_version"})
+
 
 @dataclass(frozen=True)
 class Gate:
@@ -129,7 +133,15 @@ class Project:
         raise ConfigError(f"no gate named {name!r} in {self.source}")
 
 
-@dataclass(frozen=True)
+#: Not a frozen dataclass. `@dataclass(frozen=True)` on an exception class
+#: makes `exc.__traceback__ = ...` raise `FrozenInstanceError`, and that
+#: assignment is what pytest, `contextlib`'s re-raise, and `with_traceback()`
+#: all do. The failure is not in the tool — it is in every *harness* that
+#: touches the exception, and it masks the real error: a `ConfigError` raised
+#: inside `pytest.raises` surfaces as `FrozenInstanceError` instead of the
+#: message. Reproduced before changing this, with the same assignment the
+#: context manager performs.
+@dataclass
 class ConfigError(Exception):
     """A `ci.toml` the runner cannot use, with the reason stated."""
 
@@ -137,6 +149,50 @@ class ConfigError(Exception):
 
     def __str__(self) -> str:  # noqa: D105 — the message is the report
         return self.reason
+
+
+def _validate_schema(raw: dict, path: Path) -> None:
+    """Refuse a config that uses a key this build does not implement.
+
+    The tool is installed editable and shared by every project, so the moment a
+    config outruns the installed build the run succeeds and silently ignores the
+    declaration — a `denies` that confines nothing, a `falsify` that proves
+    nothing. Reported by *key* rather than by number: a version mismatch says
+    only that the two disagree, and the operator needs to know which declaration
+    was dropped.
+
+    A key with no entry in `FEATURES` is not caught here — the unknown-key check
+    catches it — so a new key is only covered if `schema.FEATURES` is updated
+    with it. That is the rule stated at the top of `schema.py`, and it is why
+    both live in one commit.
+    """
+    from .schema import FEATURES, SCHEMA
+
+    declared = raw.get("schema_version", 1)
+    if not isinstance(declared, int) or isinstance(declared, bool) or declared < 1:
+        raise ConfigError(
+            f"{path}: `schema_version` must be a positive integer, not {declared!r}."
+        )
+    if declared > SCHEMA:
+        raise ConfigError(
+            f"{path}: declares schema_version {declared}, but this build implements "
+            f"{SCHEMA}. Update llocal-ci, or lower the declaration to {SCHEMA}."
+        )
+
+    def check(keys, where: str) -> None:
+        for key in sorted(keys):
+            needed = FEATURES.get(key)
+            if needed is not None and needed > declared:
+                raise ConfigError(
+                    f"{path}: {where} uses `{key}`, which needs schema_version "
+                    f"{needed} (declared {declared}). A declaration this build "
+                    "cannot honour would be dropped without saying so."
+                )
+
+    check(raw.keys(), "the config")
+    for index, entry in enumerate(raw.get("gates") or []):
+        if isinstance(entry, dict):
+            check(entry.keys(), f"gates[{index}]")
 
 
 def load(path: Path) -> Project:
@@ -147,6 +203,15 @@ def load(path: Path) -> Project:
         raw = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"{path} is not valid TOML: {exc}") from exc
+
+    _validate_schema(raw, path)
+
+    unknown_top = sorted(set(raw) - TOP_KEYS)
+    if unknown_top:
+        raise ConfigError(
+            f"{path}: unknown key(s) {', '.join(unknown_top)}. Known: "
+            f"{', '.join(sorted(TOP_KEYS))}."
+        )
 
     project = raw.get("project")
     if not project or not isinstance(project, str):

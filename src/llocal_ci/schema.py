@@ -1,0 +1,80 @@
+"""What this build of the tool can honour, and what a config requires of it.
+
+The tool is installed editable and shared by every project in the workspace
+(README). That is the design's whole convenience and its one structural defect:
+the moment a `ci.toml` uses a key the *installed* build does not implement, the
+run succeeds and silently ignores the declaration. A `denies` on an older tool
+is a gate that looks confined and is not; a `falsify` is a gate that looks
+proven and was never watched failing.
+
+So a config may state the schema it needs, and this module answers whether this
+build provides it — at load, before any gate runs, naming the key and the
+version. The check is on *keys*, not on a single number, because a number only
+says the two disagree and a key says which declaration was dropped.
+
+**The rule for adding a key: bump `SCHEMA`, and add it to `FEATURES` in the same
+commit.** A key added without either is a key this check cannot see, which puts
+us back where we started with extra ceremony.
+"""
+
+from __future__ import annotations
+
+from importlib.metadata import PackageNotFoundError, entry_points, version
+
+#: The config schema this build implements. Bumped whenever a key is added to a
+#: `[[gates]]` entry or to the top level. A config declaring a higher number
+#: than this is refused rather than run.
+SCHEMA = 3
+
+#: Config keys, and the schema version that introduced them. A config using a
+#: key introduced after the version it declares is refused by name.
+FEATURES: dict[str, int] = {
+    # schema 1 — the original surface
+    "project": 1,
+    "gates": 1,
+    # The declaration itself is schema 1: a config written before it existed
+    # omits it and is read as 1.
+    "schema_version": 1,
+    "env": 1,
+    "name": 1,
+    "run": 1,
+    "uses": 1,
+    "tier": 1,
+    "proves": 1,
+    "needs": 1,
+    # schema 2 — evidence and scheduling
+    "timeout": 2,
+    "depends_on": 2,
+    "touches": 2,
+    "resource": 2,
+    "scan_dsns": 2,
+    # schema 3 — proof and confinement
+    "falsify": 3,
+    "denies": 3,
+}
+
+
+def tool_version() -> str:
+    """The installed distribution's version, or `unknown` outside an install."""
+    try:
+        return version("llocal-ci")
+    except PackageNotFoundError:
+        return "unknown"
+
+
+def _shipped_gates() -> dict[str, str]:
+    """Gate names this build ships, from the entry-point group.
+
+    Discovered rather than listed: a hardcoded dict means a third-party package
+    cannot ship a gate, and the two copies that would exist the moment one is
+    added by hand are the drift this whole module is about.
+    """
+    out: dict[str, str] = {}
+    for point in entry_points(group="llocal_ci.gates"):
+        if point.value:
+            out[point.name] = point.value
+    return out
+
+
+#: The gates this build can resolve `uses = "<name>"` against.
+SHIPPED_GATES = _shipped_gates()
