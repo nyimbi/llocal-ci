@@ -16,6 +16,7 @@ The rules this encodes, each one a defect that shipped somewhere:
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import os
@@ -38,7 +39,7 @@ from .schedule import schedule
 #: overwrites the other.
 _log_lock = Lock()
 
-from .config import Project
+from .config import Gate, Project
 from .guard import GuardError, guard_dsn
 from .registry import Decision
 
@@ -119,6 +120,10 @@ class Result:
     timed_out: bool = False
     #: How many times it ran. >1 means the first attempt failed.
     attempts: int = 1
+    #: Whether a failure was excused by an unexpired quarantine. Kept beside
+    #: `status` rather than replacing it, so the report can say both "this
+    #: failed" and "it was excused", which is what makes the deferral visible.
+    quarantined_until: str = ""
     #: The run_id whose result this one reuses, when `status == "CACHED"`.
     cached_from: str = ""
     #: Seconds from the run's start to this gate's start. With `seconds` this
@@ -172,6 +177,11 @@ class Run:
     def flaky(self) -> list[Result]:
         return [r for r in self.results if r.status == "FLAKY"]
 
+    @property
+    def quarantined(self) -> list[Result]:
+        """Failures excused by an unexpired quarantine."""
+        return [r for r in self.results if r.quarantined_until]
+
     def exit_code(self, *, allow_flaky: bool = False) -> int:
         """1 on any failure, and 1 when the run verified nothing.
 
@@ -184,7 +194,10 @@ class Run:
         way a CI suite lies is a flaky gate averaged into green, and an opt-in
         is the only way to make that visible without making it unworkable.
         """
-        if self.failed:
+        # A quarantined failure is not a failure for the exit code — that is the
+        # whole point of the deferral — but it is listed in the summary and in
+        # the JSON, so it cannot become invisible.
+        if [r for r in self.failed if not r.quarantined_until]:
             return 1
         if self.flaky and not allow_flaky:
             return 1
@@ -216,6 +229,7 @@ class Run:
                 "skipped": len(self.skipped),
                 "cached": len(self.cached),
                 "flaky": len(self.flaky),
+                "quarantined": len(self.quarantined),
             },
             "gates": [
                 {
@@ -228,6 +242,7 @@ class Run:
                     "attempts": r.attempts,
                     "start_offset": round(r.start_offset, 3),
                     "cached_from": r.cached_from,
+                    "quarantined_until": r.quarantined_until,
                     "log": str(r.log) if r.log else None,
                 }
                 for r in self.results
@@ -512,6 +527,24 @@ def _printer(quiet: bool, events: bool):
     return say
 
 
+def _quarantine(gate: Gate) -> str:
+    """The quarantine's expiry when it is still in force, else `""`.
+
+    The date is inclusive: a quarantine "until 2026-10-14" is in force on the
+    14th and lapses on the 15th, which is the reading an operator writing a date
+    in a config expects. Read from the wall clock rather than from a counter, so
+    the deferral expires whether or not anyone runs the suite in between — a
+    run-counted expiry is one a busy week can postpone indefinitely.
+    """
+    if not gate.quarantine_until:
+        return ""
+    try:
+        expiry = datetime.date.fromisoformat(gate.quarantine_until)
+    except ValueError:
+        return ""  # `config.load` already refuses these; here it must not excuse
+    return gate.quarantine_until if datetime.date.today() <= expiry else ""
+
+
 def execute_gate(
     project: Project,
     decision: Decision,
@@ -627,13 +660,18 @@ def execute_gate(
             start_offset=offset,
         )
     if timed_out:
-        say(f"  FAIL  {gate.name} (timeout after {timeout:.0f}s)")
+        excused = _quarantine(gate)
+        say(
+            f"  QUARANTINED {gate.name} (timeout after {timeout:.0f}s, excused until "
+            f"{excused})" if excused else f"  FAIL  {gate.name} (timeout after {timeout:.0f}s)"
+        )
         say(f"        log: {log}")
-        _emit(events, {"event": "fail", "gate": gate.name, "seconds": elapsed, "timed_out": True})
+        _emit(events, {"event": "fail", "gate": gate.name, "seconds": elapsed, "timed_out": True,
+                       "quarantined_until": excused})
         return Result(
             gate.name, "FAIL", elapsed, log=log, attempts=attempts,
             detail=f"timeout after {timeout:.0f}s", timed_out=True,
-            start_offset=offset,
+            start_offset=offset, quarantined_until=excused,
         )
     if returncode == 0:
         say(f"  PASS  {gate.name} ({elapsed:.1f}s)")
@@ -647,15 +685,23 @@ def execute_gate(
             gate.name, "PASS", elapsed, log=log, attempts=attempts, start_offset=offset
         )
 
-    say(f"  FAIL  {gate.name} (exit {returncode}, {elapsed:.1f}s)")
+    excused = _quarantine(gate)
+    # The status stays FAIL — the gate did fail, and a report that says otherwise
+    # is the skip-reported-as-pass failure with a date on it. What the quarantine
+    # changes is the exit code and the attention it demands.
+    if excused:
+        say(f"  QUARANTINED {gate.name} (exit {returncode}, excused until {excused})")
+    else:
+        say(f"  FAIL  {gate.name} (exit {returncode}, {elapsed:.1f}s)")
     say(f"        log: {log}")
     tail = redact_log(_tail(log))
     if tail:
         say("        " + "\n        ".join(tail.splitlines()))
-    _emit(events, {"event": "fail", "gate": gate.name, "seconds": round(elapsed, 3), "exit": returncode})
+    _emit(events, {"event": "fail", "gate": gate.name, "seconds": round(elapsed, 3),
+                   "exit": returncode, "quarantined_until": excused})
     return Result(
         gate.name, "FAIL", elapsed, log=log, attempts=attempts,
-        detail=f"exit {returncode}", start_offset=offset,
+        detail=f"exit {returncode}", start_offset=offset, quarantined_until=excused,
     )
 
 
@@ -838,7 +884,13 @@ def summarize(run: Run, history_dir: Path | None = None, gates: tuple = ()) -> N
     """
     print()
     print("=" * 60)
-    line = f"  {len(run.passed)} passed, {len(run.failed)} failed, {len(run.skipped)} skipped"
+    unexcused = [r for r in run.failed if not r.quarantined_until]
+    line = (
+        f"  {len(run.passed)} passed, {len(unexcused)} failed, "
+        f"{len(run.skipped)} skipped"
+    )
+    if run.quarantined:
+        line += f", {len(run.quarantined)} quarantined"
     if run.cached:
         line += f", {len(run.cached)} cached"
     if run.flaky:
@@ -854,9 +906,15 @@ def summarize(run: Run, history_dir: Path | None = None, gates: tuple = ()) -> N
         print("  FLAKY (failed first, passed on retry — not a clean pass):")
         for result in run.flaky:
             print(f"    - {result.name}: {result.detail}")
-    if run.failed:
+    if run.quarantined:
+        print("  QUARANTINED (failed, excused until the date shown — fix or it fails again):")
+        for result in run.quarantined:
+            print(f"    - {result.name} ({result.detail}) until {result.quarantined_until}")
+    if unexcused:
         print("  FAILED:")
         for result in run.failed:
+            if result.quarantined_until:
+                continue
             label = _classify(history_dir, run, result)
             print(f"    - {result.name} ({result.detail}){label}")
     if run.skipped:

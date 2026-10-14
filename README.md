@@ -62,7 +62,14 @@ proves = "the chain builds from 001 on an empty database"
 
 Fields: `name` (unique, used by `--only`), `run` **or** `uses`, `tier`, `proves`
 (one line, printed in the summary), `needs` (any of `db`, `redis`, `docker`,
-`network`).
+`network`), `denies` (`network`; enforced by a sandbox profile where the
+platform has one), `timeout`, `depends_on`, `touches`, `resource`, `retries`,
+`quarantine_until`, `falsify`.
+
+A config states the schema it needs (`schema_version`), and a key introduced
+after that version is refused by name rather than silently dropped — the tool is
+installed editable and shared, so an old build reading a new config would
+otherwise run a `denies` as though the gate were not confined.
 
 Tiers, in execution order: `fast`, `default`, `e2e`, `a11y`, `live`,
 `security`, `docker`. `default` includes everything in `fast`.
@@ -116,6 +123,11 @@ nothing, and a check that measures nothing must fail rather than report success.
   status and a red suite reads green.
 - Exit 0 having run nothing. A run asked to verify something that verified
   nothing fails.
+- Fold a **cache hit** or a **retry** into green. A gate served from the cache is
+  `CACHED` and a gate that passed only on a retry is `FLAKY`; neither is a pass.
+- Quarantine a gate silently. `quarantine_until` defers a failing gate to a date,
+  and the gate still runs and still reports `QUARANTINED` — a deferral that
+  lapses, not a deletion.
 
 ## Canary
 

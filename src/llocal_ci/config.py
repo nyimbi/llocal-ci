@@ -44,7 +44,7 @@ NEEDS = ("db", "redis", "docker", "network", "spicedb")
 GATE_KEYS = frozenset(
     {
         "name", "run", "uses", "tier", "proves", "needs", "denies", "env",
-        "timeout", "depends_on", "touches", "falsify", "resource", "retries",
+        "timeout", "depends_on", "touches", "falsify", "resource", "retries", "quarantine_until",
     }
 )
 
@@ -90,6 +90,12 @@ class Gate:
     #: the gates a diff can affect. Empty means "always run", which is the safe
     #: default: an undeclared input is one the tool must not assume unchanged.
     touches: tuple[str, ...] = ()
+    #: ISO date after which a quarantined gate fails again. Before it, the gate
+    #: runs, reports `QUARANTINED`, and does not fail the run. Bounded on
+    #: purpose: the temptation with a flaky gate is to delete it, which loses
+    #: the check permanently, and a deferral with an expiry forces resolution
+    #: where a silent skip never would.
+    quarantine_until: str = ""
     #: Extra attempts after a failure. A gate that passes only on a retry is
     #: reported `FLAKY`, not `PASS`: the retry is what makes a flaky suite
     #: survivable, and the status is what stops it being invisible.
@@ -293,6 +299,20 @@ def load(path: Path) -> Project:
                 f"{', '.join(DENIES)}. A denial the runner cannot enforce would "
                 "read as a boundary that is not there."
             )
+        quarantine = entry.get("quarantine_until", "")
+        if not isinstance(quarantine, str):
+            raise ConfigError(f"{where} ({name}): `quarantine_until` must be an ISO date string.")
+        if quarantine:
+            import datetime
+
+            try:
+                datetime.date.fromisoformat(quarantine)
+            except ValueError:
+                raise ConfigError(
+                    f"{where} ({name}): `quarantine_until` is not an ISO date "
+                    f"(YYYY-MM-DD): {quarantine!r}. An unparseable expiry would "
+                    "quarantine the gate forever, which is a deletion with extra steps."
+                ) from None
         retries = entry.get("retries", 0)
         if not isinstance(retries, int) or isinstance(retries, bool) or retries < 0:
             raise ConfigError(
@@ -334,6 +354,7 @@ def load(path: Path) -> Project:
                 needs=tuple(needs),
                 denies=tuple(denies),
                 retries=retries,
+                quarantine_until=quarantine,
                 uses=uses.strip() if uses else "",
                 env=dict(gate_env),
                 timeout=float(timeout) if timeout is not None else None,
