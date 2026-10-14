@@ -401,7 +401,6 @@ def run_gates(
     *,
     run_dir: Path,
     canary: bool = False,
-    only: str | None = None,
     events: bool = False,
     quiet: bool = False,
     jobs: int = 1,
@@ -440,7 +439,7 @@ def run_gates(
     taken_logs: set[str] = set()
 
     say = _printer(quiet, events)
-    gates = [d for d in decisions if not only or d.gate.name == only]
+    gates = list(decisions)
     runnable = [d for d in gates if d.run]
     for decision in gates:
         if not decision.run:

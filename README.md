@@ -28,6 +28,11 @@ llocal-ci --only ruff-check
 llocal-ci --list
 ```
 
+`--only <name>` replaces the tier selection entirely, so it runs a gate of any
+tier — `--tier fast --only an-a11y-gate` runs the a11y gate. That is the useful
+reading for the inner loop, and it is a replacement rather than a filter: the
+two flags do not compose, and the gate named is the only gate considered.
+
 Or through a Makefile target, so the project has one entry point:
 
 ```make
