@@ -168,6 +168,11 @@ nothing, and a check that measures nothing must fail rather than report success.
 - Quarantine a gate silently. `quarantine_until` defers a failing gate to a date,
   and the gate still runs and still reports `QUARANTINED` — a deferral that
   lapses, not a deletion.
+- Print a `proves` line that contradicts its command. `proves` is the contract
+  with the reader, so a claim naming types on a command that runs a formatter is
+  reported by `--list --verbose` and counted in `--health`. The checker reads
+  only what is mechanical — a restated command, a category claimed on one side
+  and absent from the other — and stays quiet on a command it does not recognise.
 
 ## Exit codes
 

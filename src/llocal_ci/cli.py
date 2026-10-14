@@ -118,6 +118,16 @@ def _list_verbose(project: Project, gates: tuple) -> int:
             print(f"  denies   {', '.join(gate.denies)} ({state})")
             if confinement.reason:
                 print(f"           {confinement.reason}")
+
+        # `proves` is the line the summary prints and the one an operator reads
+        # to decide whether a gate is worth its runtime. It is free text, and a
+        # claim that does not match the command is a green light labelled with a
+        # different light's purpose. Checked against the *resolved* command, so
+        # a `uses` gate is read through what it will actually run.
+        from . import contract
+
+        for finding in contract.findings(gate):
+            print(f"  PROVES   {finding}")
     print()
     return 0
 

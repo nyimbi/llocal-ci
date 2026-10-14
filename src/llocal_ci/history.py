@@ -159,6 +159,9 @@ def score(gate: Gate, history: GateHistory | None, *, proven: bool) -> Assessmen
       noise rather than signal.
     * **stale-proof** — a proof exists but the declaration changed since, which
       is `unproven`'s finding stated as a score.
+    * **contract** — `proves` claims a category the command does not name, or
+      restates it (`contract.py`). A wording defect, weighted below the rest so
+      it cannot bury a gate that genuinely cannot fail.
 
     A gate that is `always-fails` is *not* penalised for failing: a failing gate
     is a working gate with a broken tree, and scoring it down would rank it below
@@ -207,6 +210,19 @@ def score(gate: Gate, history: GateHistory | None, *, proven: bool) -> Assessmen
     if not proven and not covered_proof:
         reasons.append("unproven: never watched failing, or the declaration changed since")
         points -= 15
+
+    # The contract check is a different question from the history — it is about
+    # the gate's *declaration* — but `--health` is where an operator is already
+    # reading a verdict per gate, and a `proves` that names a category the
+    # command does not is a gate whose stated purpose is not its behaviour.
+    # A light penalty on purpose: the finding is a wording defect, not evidence
+    # the gate is hollow, and ranking it with a placeholder would bury the gates
+    # that genuinely cannot fail.
+    from . import contract
+
+    for finding in contract.findings(gate):
+        reasons.append(finding)
+        points -= 10
 
     score_value = max(0, points)
     if hollow:
