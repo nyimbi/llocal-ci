@@ -95,6 +95,11 @@ def _parser() -> argparse.ArgumentParser:
         help="show per-gate history (pass rate, flake, duration trend) and exit",
     )
     parser.add_argument(
+        "--health",
+        action="store_true",
+        help="score each gate on its history and exit (which gates are worth their runtime)",
+    )
+    parser.add_argument(
         "--fail-fast",
         action="store_true",
         help="stop starting gates after the first failure (the wave in flight completes)",
@@ -228,6 +233,31 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{gate.tier:9} {gate.name:22} {gate.proves or gate.run}{depends}")
         return 0
 
+    if args.health:
+        from .history import load, score
+        from .ledger import unproven
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        history = load(run_dir)
+        unproven_names = set(unproven(gates, run_dir))
+        assessments = [
+            score(gate, history.get(gate.name), proven=gate.name not in unproven_names)
+            for gate in gates
+        ]
+        assessments.sort(key=lambda a: (a.score, a.gate))
+        print(f"{'gate':24} {'score':>5}  verdict      why")
+        for a in assessments:
+            why = "; ".join(a.reasons) if a.reasons else "no findings"
+            print(f"{a.gate:24} {a.score:>5}  {a.verdict:12} {why}")
+        hollow = [a for a in assessments if a.verdict in ("suspect", "hollow")]
+        if hollow:
+            print(
+                f"\n{len(hollow)} gate(s) score below 70. A gate that cannot fail is a "
+                "green light with no bulb in it; `llocal-ci --falsify` is how a "
+                "suspicion becomes evidence."
+            )
+        return 0
+
     if args.history:
         from .history import load, slow_gates
 
@@ -236,10 +266,14 @@ def main(argv: list[str] | None = None) -> int:
         if not history:
             print(f"no history under {run_dir} yet")
             return 0
-        print(f"{'gate':24} {'runs':>5} {'pass%':>6} {'median':>8} {'p95':>8}  health")
+        print(
+            f"{'gate':24} {'runs':>5} {'obs':>4} {'pass%':>6} {'flake%':>7} "
+            f"{'median':>8} {'p95':>8}  health"
+        )
         for name, gate in sorted(history.items()):
             print(
-                f"{name:24} {gate.runs:>5} {gate.pass_rate * 100:>5.0f}% "
+                f"{name:24} {gate.runs:>5} {gate.observed:>4} {gate.pass_rate * 100:>5.0f}% "
+                f"{gate.flake_rate * 100:>6.0f}% "
                 f"{gate.median_seconds:>7.2f}s {gate.p95_seconds:>7.2f}s  {gate.health()}"
             )
         slow = slow_gates(run_dir)

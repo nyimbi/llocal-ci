@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 from llocal_ci.config import Gate
-from llocal_ci.history import load, seen_before, signature, slow_gates
+from llocal_ci.history import GateHistory, load, score, seen_before, signature, slow_gates
 from llocal_ci.ledger import Proof, declaration_hash, latest, record, unproven
 
 
@@ -195,3 +195,102 @@ def test_a_manifest_with_no_clock_sorts_as_oldest(tmp_path):
         json.dumps({"run_id": "undated", "gates": [{"name": "g", "status": "PASS", "seconds": 9.0}]})
     )
     assert load(run_dir)["g"].durations == [9.0, 1.0]
+
+
+# ── D26: the score ──────────────────────────────────────────────────────────
+
+
+def _gate(run: str = "uv run pytest -q", **kw) -> Gate:
+    return Gate(name="g", run=run, tier="fast", **kw)
+
+
+def _hist(**kw) -> GateHistory:
+    return GateHistory(name="g", **kw)
+
+
+def test_a_gate_that_passed_every_time_with_no_proof_is_suspect():
+    """The finding D26 exists for. Passing 40 times is equally consistent with a
+    gate that checks nothing, and only a watched failure separates them."""
+    a = score(_gate(), _hist(passes=40, runs=40), proven=False)
+    assert a.score < 70
+    assert any("no falsification proof" in r for r in a.reasons)
+    assert len(a.reasons) == 1, "one finding, listed once"
+
+
+def test_a_proof_clears_the_never_failed_finding():
+    a = score(_gate(), _hist(passes=40, runs=40), proven=True)
+    assert a.score == 100 and a.verdict == "trusted"
+
+
+def test_a_failing_gate_is_not_penalised_for_failing():
+    """A gate that fails is a working gate with a broken tree. Ranking it below
+    a gate that checks nothing inverts the whole point of the score."""
+    broken = score(_gate(), _hist(passes=1, failures=19, runs=20), proven=True)
+    hollow = score(_gate(run="true"), _hist(passes=20, runs=20), proven=True)
+    assert broken.score > hollow.score
+    assert hollow.verdict == "hollow"
+
+
+def test_a_placeholder_command_scores_low():
+    a = score(_gate(run="true"), _hist(passes=5, runs=5), proven=True)
+    assert a.verdict == "hollow"
+    assert any("placeholder" in r for r in a.reasons)
+
+
+def test_a_flaky_gate_is_flagged_as_noise():
+    a = score(_gate(), _hist(passes=8, flakes=2, runs=10), proven=True)
+    assert any("flake" in r for r in a.reasons)
+
+
+def test_a_single_flake_in_three_runs_is_not_a_finding():
+    """One flake out of three is a small sample, and a score that fires on it
+    teaches the operator to ignore the score."""
+    a = score(_gate(), _hist(passes=2, flakes=1, runs=3), proven=True)
+    assert not any("flake" in r for r in a.reasons)
+
+
+def test_a_gate_never_observed_has_no_evidence_either_way():
+    a = score(_gate(), _hist(runs=30, cached=30), proven=False)
+    assert a.score <= 60
+    assert any("never observed" in r for r in a.reasons)
+
+
+def test_a_gate_with_no_history_at_all_is_never_observed():
+    a = score(_gate(), None, proven=False)
+    assert any("never observed" in r for r in a.reasons)
+
+
+def test_cached_results_do_not_enter_the_denominator(tmp_path):
+    """A gate cached 400 times and run twice has two samples. A "has not failed
+    in 402 runs" suspicion built on cached results is built on nothing — and the
+    converse, treating cache hits as exercise, is how a gate looks healthy in
+    proportion to how little it ran."""
+    run_dir = tmp_path / "runs"
+    for i in range(10):
+        _manifest(run_dir, f"c{i}", [{"name": "g", "status": "CACHED", "seconds": 1.0}])
+    _manifest(run_dir, "p1", [{"name": "g", "status": "PASS", "seconds": 1.0}])
+    gate = load(run_dir)["g"]
+    assert gate.cached == 10 and gate.observed == 1 and gate.runs == 11
+    assert "no falsification proof" not in " ".join(
+        r for r in score(_gate(), gate, proven=False).reasons
+    ), "the never-failed finding must not fire on a single observation"
+
+
+def test_a_flaky_manifest_counts_as_a_flake_not_a_skip(tmp_path):
+    run_dir = tmp_path / "runs"
+    _manifest(run_dir, "r1", [{"name": "g", "status": "FLAKY", "seconds": 1.0}])
+    gate = load(run_dir)["g"]
+    assert gate.flakes == 1 and gate.skips == 0 and gate.observed == 1
+
+
+def test_a_quarantined_failure_counts_as_both(tmp_path):
+    """`did it fail` and `was it excused` are different questions, and the
+    manifest entry answers both. Collapsing them loses whichever the reader
+    needed."""
+    run_dir = tmp_path / "runs"
+    _manifest(
+        run_dir, "r1",
+        [{"name": "g", "status": "FAIL", "detail": "exit 1", "quarantined_until": "2026-12-01"}],
+    )
+    gate = load(run_dir)["g"]
+    assert gate.failures == 1 and gate.quarantined == 1

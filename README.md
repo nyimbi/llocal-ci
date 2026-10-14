@@ -100,6 +100,26 @@ proves = "the secrets scanner flags a planted secret and passes a fixture"
   flagged, a legitimate fixture must not, and the tree is then scanned for real.
   A scanner that fails everything is as broken as one that fails nothing.
 
+## Is a gate worth its runtime?
+
+`--health` scores each gate on its own history and names the reason for the
+number. The finding it exists for: a gate that has passed every one of forty
+runs and has never been watched failing is equally consistent with a gate that
+checks nothing.
+
+```bash
+llocal-ci --health
+# gate                      score  verdict      why
+# migration-chain              45  suspect      passed all 40 runs it executed and has
+#                                                no falsification proof — passing is
+#                                                equally consistent with checking nothing
+```
+
+`--history` shows the raw counts the score is computed from. Cached results are
+excluded from every rate: a gate cached 400 times and run twice has two samples,
+and a "has not failed in 402 runs" suspicion built on cache hits is built on
+nothing.
+
 ## The guard
 
 Every DSN the runner exports is checked before any command runs. A gate pointed

@@ -27,6 +27,8 @@ import statistics
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .config import Gate
+
 #: Lines that differ between two runs of the same failure and carry no signal.
 _NOISE = (
     # `\b` after the seconds fails when the next character is `Z` or a digit —
@@ -51,9 +53,19 @@ class GateHistory:
     passes: int = 0
     failures: int = 0
     skips: int = 0
+    #: Retried passes. A flake is not a failure — the gate passed — so it is
+    #: counted apart from both, or a gate that flakes 5% of the time reads as
+    #: 100% healthy and there is nothing to quarantine (D27) on the evidence.
+    flakes: int = 0
+    #: Results served from the cache. Also not a run of the gate: a suite that
+    #: was cached 400 times and run twice has two samples, and a "has not failed
+    #: in 400 runs" suspicion built on 402 runs is built on nothing.
+    cached: int = 0
+    quarantined: int = 0
     durations: list[float] = field(default_factory=list)
     last_pass: str = ""
     last_fail: str = ""
+    last_flake: str = ""
     signatures: list[str] = field(default_factory=list)
 
     @property
@@ -78,19 +90,134 @@ class GateHistory:
     def median_seconds(self) -> float:
         return statistics.median(self.durations) if self.durations else 0.0
 
+    @property
+    def observed(self) -> int:
+        """Runs in which the gate actually executed: not cached, not skipped.
+
+        The denominator for every rate below. A cached result says the inputs
+        were unchanged, which is a fact about the tree rather than about the
+        gate, and folding it into the denominator makes a gate look
+        well-exercised in proportion to how little it ran.
+        """
+        return self.passes + self.failures + self.flakes
+
+    @property
+    def flake_rate(self) -> float:
+        return self.flakes / self.observed if self.observed else 0.0
+
     def health(self) -> str:
-        if not self.runs:
-            return "never-run"
+        """One word for the CLI table. The scored form is `score()`."""
+        if not self.observed:
+            return "never-run" if not self.runs else "never-run (all cached)"
         # Order matters: a gate with one failure in one run has a pass rate of
         # 0.0 and would otherwise be filed as "flaky", which is a different
         # finding — flaky means it passes sometimes.
         if not self.passes:
             return "always-fails"
-        if self.pass_rate < 0.9:
+        if self.pass_rate < 0.9 or self.flake_rate > 0.1:
             return "flaky"
-        if self.failures:
+        if self.failures or self.flakes:
             return "intermittent"
         return "healthy"
+
+
+#: A gate whose command is a bare `true`, `echo`, or `:` verifies nothing, so
+#: passing is not evidence about anything. Listed rather than guessed at: this
+#: is the shape a placeholder gate has, and a gate with a real command is never
+#: matched by accident.
+_PLACEHOLDER = re.compile(r"^\s*(?:true|:|echo\b[^;|&]*)\s*$")
+
+
+@dataclass(frozen=True)
+class Assessment:
+    """What a gate's history says about whether it is worth its runtime."""
+
+    gate: str
+    score: int  # 0-100
+    verdict: str
+    reasons: tuple[str, ...]
+
+
+def _is_placeholder(run: str) -> bool:
+    return bool(_PLACEHOLDER.match(run or ""))
+
+
+def score(gate: Gate, history: GateHistory | None, *, proven: bool) -> Assessment:
+    """Score one gate out of 100, with the reasons for the number.
+
+    The reasons are the deliverable, not the score: a bare number invites tuning
+    the number. Five findings, each of which is a reason to look at the gate:
+
+    * **never-observed** — every result was cached or skipped. The gate has no
+      evidence either way, and a run that reports it as fine is reporting a
+      cached claim as a verification.
+    * **never-failed** — it passed every time it ran, and no `falsify` proof
+      exists. Passing 400 times is equally consistent with a gate that checks
+      nothing; only a watched failure distinguishes them.
+    * **placeholder** — the command is `true` or an `echo`. It cannot fail.
+    * **flaky** — a flake rate or failure rate that makes the gate's verdict
+      noise rather than signal.
+    * **stale-proof** — a proof exists but the declaration changed since, which
+      is `unproven`'s finding stated as a score.
+
+    A gate that is `always-fails` is *not* penalised for failing: a failing gate
+    is a working gate with a broken tree, and scoring it down would rank it below
+    a gate that checks nothing.
+    """
+    reasons: list[str] = []
+    points = 100
+    # Whether the "never failed" finding already covers the missing proof. Both
+    # facts are one finding when they coincide, and listing them twice reads as
+    # two problems where there is one.
+    covered_proof = False
+    # The verdict names the worst finding rather than being read off the score.
+    # A placeholder command cannot fail — that is a fact, not an inference — and
+    # a score that merely ranks it low would let it sit beside a gate with one
+    # flake and read as the same kind of problem.
+    hollow = False
+
+    if history is None or not history.observed:
+        reasons.append(
+            "never observed: every result was cached or skipped, so there is no "
+            "evidence the gate works"
+        )
+        points -= 40
+    else:
+        if _is_placeholder(gate.run):
+            reasons.append(f"placeholder command ({gate.run.strip()!r}) — it cannot fail")
+            points -= 40
+            hollow = True
+        if history.observed >= 20 and not history.failures and not history.flakes and not proven:
+            reasons.append(
+                f"passed all {history.observed} runs it executed and has no falsification "
+                "proof — passing is equally consistent with checking nothing"
+            )
+            points -= 40
+            covered_proof = True
+        # The pass rate's denominator excludes flakes, so the two rates are
+        # disjoint and `max` is the honest combination: a gate that fails half
+        # the time and one that flakes half the time are equally uninformative.
+        rate = max(history.flake_rate, 1.0 - history.pass_rate)
+        if history.observed >= 5 and rate > 0.1:
+            reasons.append(
+                f"{rate * 100:.0f}% of {history.observed} runs were a flake or a failure "
+                "— the verdict is noise"
+            )
+            points -= 25
+    if not proven and not covered_proof:
+        reasons.append("unproven: never watched failing, or the declaration changed since")
+        points -= 15
+
+    score_value = max(0, points)
+    if hollow:
+        verdict = "hollow"
+    elif score_value >= 85 and not reasons:
+        verdict = "trusted"
+    elif score_value >= 70:
+        verdict = "acceptable"
+    else:
+        verdict = "suspect"
+    return Assessment(gate.name, score_value, verdict, tuple(reasons))
 
 
 def signature(detail: str) -> str:
@@ -157,8 +284,19 @@ def load(run_dir: Path) -> dict[str, GateHistory]:
                 gate.last_fail = when
                 sig = signature(f"{entry.get('detail','')} {entry.get('log','')}")
                 gate.signatures.append(sig)
+            elif status == "FLAKY":
+                gate.flakes += 1
+                gate.last_flake = when
+            elif status == "CACHED":
+                gate.cached += 1
             else:
                 gate.skips += 1
+            # A quarantined failure is a FAIL whose entry *also* carries the
+            # expiry. Counted in both places on purpose: "did it fail" and "was
+            # it excused" are different questions, and collapsing them loses
+            # whichever one the reader needed.
+            if entry.get("quarantined_until"):
+                gate.quarantined += 1
     return history
 
 
