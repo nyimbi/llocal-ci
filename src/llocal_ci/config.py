@@ -39,6 +39,20 @@ TIERS = ("fast", "default", "e2e", "a11y", "live", "security", "docker")
 #: silently disables a capability check is the bug this validation exists for.
 NEEDS = ("db", "redis", "docker", "network", "spicedb")
 
+#: Every key a `[[gates]]` entry may carry. Checked against the entry's own
+#: keys, so a typo fails at load rather than silently dropping the declaration.
+GATE_KEYS = frozenset(
+    {
+        "name", "run", "uses", "tier", "proves", "needs", "denies", "env",
+        "timeout", "depends_on", "touches", "falsify", "resource",
+    }
+)
+
+#: Capabilities the runner can *enforce* a gate does not have. Deliberately
+#: shorter than `NEEDS`: `needs` is a detection, so it can name anything a probe
+#: can answer, while a denial has to be something a sandbox profile can express.
+DENIES = ("network",)
+
 CONFIG_NAME = "ci.toml"
 
 
@@ -72,6 +86,12 @@ class Gate:
     #: the gates a diff can affect. Empty means "always run", which is the safe
     #: default: an undeclared input is one the tool must not assume unchanged.
     touches: tuple[str, ...] = ()
+    #: Capabilities this gate must *not* reach, enforced by the runner where the
+    #: platform allows it (`sandbox.py`). The opposite polarity from `needs` on
+    #: purpose: `needs` says what the gate requires to run, `denies` says what it
+    #: must not have while running. A lint gate that denies `network` cannot
+    #: exfiltrate the source it just read.
+    denies: tuple[str, ...] = ()
     #: A mutation that must make this gate fail, applied in a scratch worktree.
     #: A gate that has never been watched failing is not evidence it can fail.
     falsify: dict[str, str] = field(default_factory=dict)
@@ -148,6 +168,18 @@ def load(path: Path) -> Project:
         where = f"{path}: gates[{index}]"
         if not isinstance(entry, dict):
             raise ConfigError(f"{where} is not a table.")
+        # A misspelled key is the same failure as a misspelled `needs`: the
+        # declaration reads as applied and is silently dropped, so `denies`
+        # typed as `denies_network` gives a gate that looks confined and is not.
+        # Refused rather than warned — the whole defect class is a control that
+        # reports itself applied.
+        unknown_keys = sorted(set(entry) - GATE_KEYS)
+        if unknown_keys:
+            raise ConfigError(
+                f"{where} ({entry.get('name', '?')}): unknown key(s) "
+                f"{', '.join(unknown_keys)}. Known: {', '.join(sorted(GATE_KEYS))}. "
+                "A key the runner does not read is a declaration it does not honour."
+            )
         name = entry.get("name")
         run = entry.get("run")
         uses = entry.get("uses")
@@ -181,6 +213,16 @@ def load(path: Path) -> Project:
             raise ConfigError(
                 f"{where} ({name}): unknown needs {unknown}. Known: {', '.join(NEEDS)}. "
                 "An unrecognised need would silently disable a capability check."
+            )
+        denies = entry.get("denies", [])
+        if not isinstance(denies, list) or not all(isinstance(n, str) for n in denies):
+            raise ConfigError(f"{where} ({name}): `denies` must be a list of strings.")
+        unknown_denies = [n for n in denies if n not in DENIES]
+        if unknown_denies:
+            raise ConfigError(
+                f"{where} ({name}): unknown denies {unknown_denies}. Known: "
+                f"{', '.join(DENIES)}. A denial the runner cannot enforce would "
+                "read as a boundary that is not there."
             )
         proves = entry.get("proves", "")
         if not isinstance(proves, str):
@@ -216,6 +258,7 @@ def load(path: Path) -> Project:
                 tier=tier,
                 proves=proves,
                 needs=tuple(needs),
+                denies=tuple(denies),
                 uses=uses.strip() if uses else "",
                 env=dict(gate_env),
                 timeout=float(timeout) if timeout is not None else None,

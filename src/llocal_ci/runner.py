@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
 
+from . import sandbox
 from .schedule import schedule
 
 #: Guards the log-name allocator, which two concurrent gates can otherwise
@@ -468,7 +469,15 @@ def execute_gate(
         taken.add(name)
     log = logs_dir / name
     command = "false" if canary else gate.run
+    # A declared `needs` is enforced, not only probed. A sandbox that silently
+    # does not apply converts "this gate was confined" into an assumption nobody
+    # checked, so an unconfined gate says so on its own line.
+    confinement = sandbox.plan(gate, project.source.parent if project.source else None)
+    if not canary:
+        command = confinement.command
     command = _prefix_loader_vars(command, gate_env)
+    if confinement.reason:
+        say(f"        {confinement.reason}")
     timeout = gate.timeout if gate.timeout is not None else DEFAULT_TIMEOUT
     say(f"  RUN   {gate.name} — {gate.proves or gate.run}")
     _emit(events, {"event": "start", "gate": gate.name, "command": command, "timeout": timeout})

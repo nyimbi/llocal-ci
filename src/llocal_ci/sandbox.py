@@ -1,0 +1,126 @@
+"""Enforce what a gate declares it must not reach.
+
+`needs` is a *skip condition*: a gate declaring `network` is skipped when the
+probe fails. That is a statement about this machine, not a boundary on the gate.
+The recorded failure is a control that exists and is not applied — a sensitivity
+gate correct at 19 call sites while 8 others posted to the same external model
+over raw `httpx` — and `needs` was that shape: it decided whether a gate ran,
+never what it could reach.
+
+So enforcement is a separate declaration, `denies`, and it is the opposite
+polarity from `needs` on purpose. Confining a gate that *requires* the network
+would guarantee it fails; what is worth stating is that a lint gate must not
+have one, because then it cannot exfiltrate the source it just read.
+
+**Not a default.** Denying the network to every gate that does not ask for it
+would break the ones that legitimately fetch — `uv sync` on a cold cache,
+`npm ci`, `docker pull` — and the pressure that creates is an opt-out added to
+every such gate until the control means nothing. An explicit declaration on the
+gates where it is true is worth more than a default everyone routes around.
+
+Enforcement is per-platform and honest about its absence:
+
+* macOS — `sandbox-exec`, the kernel's own profile mechanism. Denying
+  `network*` in a profile is enforced by the kernel, not by a wrapper that can
+  be unset.
+* Linux — `bwrap` (bubblewrap) when present.
+* Neither present, or a `needs` no profile can express (`docker` is a
+  capability, not a reachable resource) — the gate runs *unconfined*, and the
+  run says so.
+
+That last point is the whole design. A sandbox that silently does not apply is
+worse than no sandbox: it converts "this gate was confined" into an assumption
+nobody checked. So `plan()` returns the profile or the reason there is none, and
+the reason is printed next to the gate.
+"""
+
+from __future__ import annotations
+
+import shutil
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from .config import DENIES, Gate
+
+#: Declarations this module can enforce. Imported from `config` rather than
+#: restated: two lists that agree today are not one source of truth, and the
+#: copy that goes stale is the one nothing reads — `gate.py` existed twice in
+#: one tree and the deployed copy was not the one the checker read. `config`
+#: owns the vocabulary because it is what refuses an unknown declaration at
+#: load, so this module reads it rather than defining a second one.
+ENFORCEABLE = frozenset(DENIES)
+
+#: The whole macOS profile, deny-by-default. `allow default` then `deny
+#: network*` is the narrower change: a gate must still read its own tree, run
+#: its own interpreter, and write its temp files, and a profile that denied
+#: file writes would fail every suite for a reason unrelated to the network.
+_MACOS_PROFILE = "(version 1)\n(allow default)\n(deny network*)\n"
+
+
+def _platform() -> str:
+    """`sys.platform`, widened to `str`.
+
+    Pyright narrows `sys.platform` to the literal for the platform it is
+    checking on, which makes the other platform's branch statically dead and
+    the final fallback unreachable — a Linux path that type-checks as
+    nonexistent. The widening keeps every branch live to the checker.
+    """
+    return str(sys.platform)
+
+
+@dataclass(frozen=True)
+class Plan:
+    """How a gate will be confined, or why it will not be."""
+
+    command: str
+    confined: bool
+    reason: str = ""
+
+
+def _bwrap(command: str, cwd: Path | None) -> str | None:
+    """The bwrap invocation, or None when bwrap is absent.
+
+    `--unshare-net` is the boundary. `--dev-bind / /` keeps the filesystem
+    visible: this is a network sandbox, and pretending otherwise would break
+    every gate that needs to read its own tree.
+    """
+    if shutil.which("bwrap") is None:
+        return None
+    where = f"--chdir {cwd} " if cwd else ""
+    return f"bwrap --dev-bind / / --unshare-net {where}-- sh -c {_quote(command)}"
+
+
+def _quote(text: str) -> str:
+    return "'" + text.replace("'", "'\\''") + "'"
+
+
+def plan(gate: Gate, cwd: Path | None) -> Plan:
+    """The command to run for `gate`, confined as far as this platform allows.
+
+    The order of the checks is the order of the claims: nothing declared means
+    nothing to confine; a `denies` outside `ENFORCEABLE` is unconfined and says
+    which one; then the platform, then the tool.
+    """
+    wanted = [need for need in gate.denies if need in ENFORCEABLE]
+    if not wanted:
+        return Plan(gate.run, False, "")
+    if len(wanted) != len(gate.denies):
+        unenforced = sorted(set(gate.denies) - ENFORCEABLE)
+        return Plan(
+            gate.run,
+            False,
+            f"UNENFORCED: {', '.join(unenforced)} is not a reachable resource this "
+            "runner can restrict",
+        )
+    if _platform() == "darwin":
+        if shutil.which("sandbox-exec") is None:
+            return Plan(gate.run, False, "unconfined: sandbox-exec not found")
+        profile = _quote(_MACOS_PROFILE)
+        return Plan(f"sandbox-exec -p {profile} /bin/sh -c {_quote(gate.run)}", True)
+    if _platform().startswith("linux"):
+        wrapped = _bwrap(gate.run, cwd)
+        if wrapped is None:
+            return Plan(gate.run, False, "unconfined: bwrap not found (apt install bubblewrap)")
+        return Plan(wrapped, True)
+    return Plan(gate.run, False, f"unconfined: no sandbox mechanism for {_platform()}")
