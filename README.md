@@ -583,6 +583,61 @@ and one the record never ran is `ADDED` — the comparison is partial and says s
 Replay executes the recorded commands, so it passes through the trust check like
 any other run.
 
+## Watching a run that has not ended
+
+The plain output is transition-driven: a line per gate as it starts and
+finishes. That is exactly wrong for the failure it should catch — a gate that
+hangs emits `start` and then nothing, so "RUN integration" for eleven minutes
+looks identical to "RUN integration" for eleven seconds.
+
+```bash
+llocal-ci --ui
+```
+```
+llocal-ci — demo — tier default
+  PASS        0.4s  lint
+  NEARLY     16.3s  integration               sleep 30
+  PENDING     0.0s  types
+  1/3 done · 1 pass
+```
+
+The view is driven by a **clock**, not only by events: every running gate shows
+its elapsed time counting up. A gate that has used most of its own `timeout` is
+marked `NEARLY` — *before* the bound, not at it:
+
+```
+  NEARLY     16.3s  integration               sleep 30
+  ...
+  FAIL       20.0s  integration
+```
+
+A failed gate carries the last line of its log, so the row says what went wrong
+rather than only that something did — and it is the *last* line, which for a
+test run is the assertion rather than the banner:
+
+```
+  FAIL        0.0s  lint                      FAILED tests/test_x.py::test_y - AssertionError: 1 !=…
+  RUNNING     0.0s  types                     sleep 1.0; echo ok
+  1/2 done · 1 fail
+```
+
+The tail is redacted in the runner before it is emitted, so a view that never
+sees a credential cannot put one on the screen.
+
+The mark has to arrive with room left, because the runner kills the process
+group the instant the bound elapses. A mark that only appeared at 100% would
+share its frame with the kill and warn of nothing; the runner's own post-run
+summary makes the same claim about the same gate, at the same fraction, so the
+live view and the summary cannot disagree.
+
+Three rules. It **refuses a stream that is not a terminal**: its control codes
+are not output, and a run redirected to a file would get a log of cursor
+movements instead of a record, which is worse than the plain output and silent
+about it. It draws on **stderr**, so `--json` and `--events` on stdout stay
+parseable. And the last frame is **erased** before the summary prints, because
+the summary is authoritative and per-gate — leaving the transient frame above it
+prints every result twice, with a stale elapsed time on the first copy.
+
 ## The guard
 
 Every DSN the runner exports is checked before any command runs. A gate pointed

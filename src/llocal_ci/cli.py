@@ -388,6 +388,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="run each gate under a tracer to see what it actually reads, and compare with `touches`",
     )
+    parser.add_argument(
+        "--ui",
+        action="store_true",
+        help="draw a live per-gate view on the terminal (needs a tty; the run's record still goes to stdout)",
+    )
     return parser
 
 
@@ -840,6 +845,24 @@ def main(argv: list[str] | None = None) -> int:
             run_dir=Path(args.run_dir) if args.run_dir else None,
         )
 
+    # The live view, when asked for. Built before the banner so a refusal (no
+    # tty) exits 2 without having printed a header for a run that will not
+    # happen — and closed in a `finally`, because a view that raised out of the
+    # run without restoring the cursor leaves a terminal the operator cannot
+    # read, which is worse than the hang it was there to show.
+    view = None
+    if args.ui:
+        from .ui import Live, UiError
+
+        try:
+            view = Live(
+                gates=[(g.name, g.run) for g in gates],
+                title=f"llocal-ci — {project.project} — tier {args.tier}",
+            )
+        except UiError as exc:
+            print(f"ui error: {exc}", file=sys.stderr)
+            return 2
+
     if not args.events and not args.json:
         print(f"llocal-ci — {project.project} — tier {args.tier} ({len(gates)} gates)")
         print(f"config: {path}")
@@ -887,19 +910,31 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
 
-    outcome = run_gates(
-        project,
-        decisions,
-        run_dir=run_dir,
-        canary=args.canary,
-        events=args.events,
-        quiet=args.events or args.json,
-        jobs=max(1, args.jobs),
-        fail_fast=args.fail_fast,
-        use_cache=not args.no_cache,
-        repeat=max(1, args.repeat),
-        observed=observed,
-    )
+    try:
+        if view is not None:
+            view.start()
+        outcome = run_gates(
+            project,
+            decisions,
+            run_dir=run_dir,
+            canary=args.canary,
+            events=args.events,
+            quiet=args.events or args.json or args.ui,
+            jobs=max(1, args.jobs),
+            fail_fast=args.fail_fast,
+            use_cache=not args.no_cache,
+            repeat=max(1, args.repeat),
+            observed=observed,
+            sink=view.sink if view else None,
+        )
+    finally:
+        # Closed before the summary prints, and it erases its own frame: the
+        # summary is authoritative and per-gate, and leaving the transient frame
+        # above it prints every result twice with a stale elapsed time on the
+        # first copy.
+        if view is not None:
+            view.close()
+
     manifest = write_manifest(outcome, project, path)
 
     if args.sign:

@@ -103,6 +103,14 @@ TAIL_LINES = 40
 #: class one level up: the operator's only signal is a quiet terminal.
 DEFAULT_TIMEOUT = 1800.0
 
+#: The fraction of its own timeout at which a gate is called out — live, while
+#: it still has room to finish, and again in the post-run summary. Not 1.0: the
+#: runner kills the process group the instant `timeout` elapses, so a gate at
+#: 100% is already dead and a warning then is a post-mortem. One number, so the
+#: live view and the summary cannot disagree about what "close to the bound"
+#: means.
+SLOW_FRACTION = 0.75
+
 
 @dataclass
 class Result:
@@ -466,6 +474,7 @@ def run_gates(
     use_cache: bool = True,
     repeat: int = 1,
     observed: dict[str, tuple[str, ...]] | None = None,
+    sink=None,
 ) -> Run:
     """Execute the decisions in order, guarding DSNs before any command.
 
@@ -514,7 +523,7 @@ def run_gates(
             outcome.results.append(
                 Result(decision.gate.name, "SKIP", 0.0, reason=decision.reason)
             )
-            _emit(events, {"event": "skip", "gate": decision.gate.name, "reason": decision.reason})
+            _emit(events, {"event": "skip", "gate": decision.gate.name, "reason": decision.reason}, sink=sink)
 
     # Sequential is the default: it is deterministic, its output is readable,
     # and the resource leases below make concurrency safe rather than making it
@@ -545,7 +554,7 @@ def run_gates(
         if len(wave) == 1:
             result = _execute(
                 project, wave[0], repeat=repeat, logs_dir=logs_dir, taken=taken_logs,
-                say=say, events=events, canary=canary,
+                say=say, events=events, canary=canary, sink=sink,
                 cache_dir=cache_dir, root=root, use_cache=use_cache,
                 run_clock=run_clock, observed=observed,
             )
@@ -556,7 +565,7 @@ def run_gates(
             futures = {
                 pool.submit(
                     _execute, project, d, repeat=repeat, logs_dir=logs_dir,
-                    taken=taken_logs, say=say, events=events, canary=canary,
+                    taken=taken_logs, say=say, events=events, canary=canary, sink=sink,
                     cache_dir=cache_dir, root=root, use_cache=use_cache,
                     run_clock=run_clock, observed=observed,
                 ): d
@@ -705,6 +714,7 @@ def _execute(
     say,
     events: bool,
     canary: bool,
+    sink=None,
     cache_dir: Path | None = None,
     root: Path | None = None,
     use_cache: bool = True,
@@ -723,7 +733,7 @@ def _execute(
             project, decision, logs_dir=logs_dir, taken=taken,
             say=say, events=events, canary=canary,
             cache_dir=cache_dir, root=root, use_cache=use_cache,
-            run_clock=run_clock, observed=observed,
+            run_clock=run_clock, observed=observed, sink=sink,
         )
 
     gate = decision.gate
@@ -736,7 +746,7 @@ def _execute(
             project, decision, logs_dir=logs_dir, taken=taken,
             say=say, events=events, canary=canary,
             cache_dir=cache_dir, root=root, use_cache=False,
-            run_clock=run_clock, label=f".r{i + 1}", observed=observed,
+            run_clock=run_clock, label=f".r{i + 1}", observed=observed, sink=sink,
         )
         for i in range(repeat)
     ]
@@ -751,14 +761,14 @@ def _execute(
     if stability == 1.0:
         say(f"  PASS  {gate.name} — stable: {detail}")
         _emit(events, {"event": "pass", "gate": gate.name, "seconds": round(seconds, 3),
-                       "repeat": repeat, "stability": 1.0})
+                       "repeat": repeat, "stability": 1.0}, sink=sink)
         return Result(
             gate.name, "PASS", seconds, log=runs[0].log, attempts=repeat,
             detail=detail, inputs=runs[0].inputs,
         )
     say(f"  UNSTABLE {gate.name} — {detail}")
     _emit(events, {"event": "unstable", "gate": gate.name, "seconds": round(seconds, 3),
-                   "repeat": repeat, "stability": stability})
+                   "repeat": repeat, "stability": stability}, sink=sink)
     return Result(
         gate.name, "UNSTABLE", seconds, log=failing.log if failing else None,
         attempts=repeat, detail=detail, inputs=runs[0].inputs,
@@ -774,6 +784,7 @@ def execute_gate(
     say,
     events: bool,
     canary: bool,
+    sink=None,
     cache_dir: Path | None = None,
     root: Path | None = None,
     use_cache: bool = True,
@@ -826,7 +837,7 @@ def execute_gate(
                 gate_env[var] = guard_dsn(var, gate_env.get(var), project=project.project)
     except GuardError as exc:
         say(f"  FAIL  {gate.name}: {exc}")
-        _emit(events, {"event": "fail", "gate": gate.name, "detail": str(exc)})
+        _emit(events, {"event": "fail", "gate": gate.name, "detail": str(exc)}, sink=sink)
         return Result(gate.name, "FAIL", 0.0, detail=str(exc), inputs=inputs)
 
     # Cross-repository premises, before the cache for the same reason the guard
@@ -908,7 +919,7 @@ def execute_gate(
         say(f"        {confinement.reason}")
     timeout = gate.timeout if gate.timeout is not None else DEFAULT_TIMEOUT
     say(f"  RUN   {gate.name} — {gate.proves or gate.run}")
-    _emit(events, {"event": "start", "gate": gate.name, "command": command, "timeout": timeout})
+    _emit(events, {"event": "start", "gate": gate.name, "command": command, "timeout": timeout}, sink=sink)
     started = time.monotonic()
     offset = started - run_clock if run_clock else 0.0
     attempts = 0
@@ -935,7 +946,7 @@ def execute_gate(
     elapsed = time.monotonic() - started
     if attempts > 1 and returncode == 0:
         say(f"  FLAKY {gate.name} (passed on attempt {attempts}, {elapsed:.1f}s)")
-        _emit(events, {"event": "flaky", "gate": gate.name, "attempts": attempts})
+        _emit(events, {"event": "flaky", "gate": gate.name, "attempts": attempts}, sink=sink)
         if cache_dir is not None and root is not None:
             cache.store(
                 cache_dir, root, gate,
@@ -956,7 +967,7 @@ def execute_gate(
         )
         say(f"        log: {log}")
         _emit(events, {"event": "fail", "gate": gate.name, "seconds": elapsed, "timed_out": True,
-                       "quarantined_until": excused})
+                       "quarantined_until": excused, "tail": redact_log(_tail(log))}, sink=sink)
         return Result(
             gate.name, "FAIL", elapsed, log=log, attempts=attempts,
             detail=f"timeout after {timeout:.0f}s", timed_out=True,
@@ -965,7 +976,7 @@ def execute_gate(
         )
     if returncode == 0:
         say(f"  PASS  {gate.name} ({elapsed:.1f}s)")
-        _emit(events, {"event": "pass", "gate": gate.name, "seconds": round(elapsed, 3)})
+        _emit(events, {"event": "pass", "gate": gate.name, "seconds": round(elapsed, 3)}, sink=sink)
         if cache_dir is not None and root is not None:
             cache.store(
                 cache_dir, root, gate,
@@ -1006,7 +1017,7 @@ def execute_gate(
         say("        " + "\n        ".join(tail.splitlines()))
     _emit(events, {"event": "fail", "gate": gate.name, "seconds": round(elapsed, 3),
                    "exit": returncode, "quarantined_until": excused,
-                   "contract_breach": breach})
+                   "contract_breach": breach, "tail": tail}, sink=sink)
     return Result(
         gate.name, "FAIL", elapsed, log=log, attempts=attempts,
         detail=(
@@ -1160,15 +1171,22 @@ def tree_hash(root: Path | None) -> str:
     return digest.hexdigest()[:8]
 
 
-def _emit(enabled: bool, event: dict) -> None:
+def _emit(enabled: bool, event: dict, sink=None) -> None:
     """One JSON object per line, for a watcher.
 
     The stdout is already line-buffered (`cli.py`), which was added so a
     redirected run reports progress; this makes the output worth consuming by
     something other than a human.
+
+    `sink` receives the same dict, for a live view that renders it rather than
+    printing it. It is called even when `enabled` is false, because the two are
+    different consumers: `--events` writes a machine-readable stream to stdout,
+    while the view draws on stderr, and a run may want either, both, or neither.
     """
     if enabled:
         print(json.dumps(event, sort_keys=True), flush=True)
+    if sink is not None:
+        sink(event)
 
 
 def write_manifest(run: Run, project: Project, config: Path) -> Path | None:
@@ -1335,7 +1353,7 @@ def _warn_slow(history_dir: Path, run: Run, gates: tuple = ()) -> None:
         if gate is None or gate.timeout is None or not result.seconds or result.timed_out:
             continue
         used = result.seconds / gate.timeout
-        if used > 0.75:
+        if used > SLOW_FRACTION:
             # One decimal on the bound: `:.0f` renders a 0.6s timeout as "1s",
             # which misstates the very number the operator is being asked to
             # change.

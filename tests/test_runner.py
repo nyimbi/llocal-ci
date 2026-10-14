@@ -263,3 +263,54 @@ def test_three_is_not_two(tmp_path):
     config.write_text('project = "d"\n[[gates]]\nname = "g"\nrun = "true"\nnotakey = 1\n')
     assert main(["--config", str(config)]) == 2
     assert Run.EXIT_NOTHING_VERIFIED == 3
+
+
+def test_the_sink_receives_events_even_without_events_flag(tmp_path):
+    """`--events` and a live view are different consumers of the same dict: the
+    first writes a machine-readable stream to stdout, the second draws on
+    stderr. A run may want either, both, or neither, so the sink must fire when
+    `events` is false — otherwise `--ui` alone would draw nothing."""
+    gate = Gate(name="a", run="true", tier="fast")
+    seen: list[dict] = []
+    run_gates(
+        _project(tmp_path, (gate,)),
+        decide((gate,), probe=lambda _: True),
+        run_dir=tmp_path / "runs",
+        events=False,
+        sink=seen.append,
+    )
+    assert [e["event"] for e in seen] == ["start", "pass"]
+
+
+def test_the_fail_event_carries_the_log_tail(tmp_path):
+    """The live view shows one line per gate, and for a failure that line should
+    be what the gate said, not just its exit code. The tail is built once, in
+    the runner, and redacted before it is emitted — a view that re-read the log
+    itself would have to re-implement the redaction, and the one that forgot
+    would put a credential on the screen."""
+    gate = Gate(name="boom", run="echo 'AssertionError: 1 != 2'; exit 1", tier="fast")
+    seen: list[dict] = []
+    run_gates(
+        _project(tmp_path, (gate,)),
+        decide((gate,), probe=lambda _: True),
+        run_dir=tmp_path / "runs",
+        sink=seen.append,
+    )
+    fail = [e for e in seen if e["event"] == "fail"]
+    assert fail, seen
+    assert "AssertionError: 1 != 2" in fail[0]["tail"]
+
+
+def test_a_failed_gate_with_no_output_has_an_empty_tail(tmp_path):
+    """Not absent: the key is always present, so a consumer does not have to
+    guess between "no output" and "an older runner"."""
+    gate = Gate(name="quiet", run="exit 1", tier="fast")
+    seen: list[dict] = []
+    run_gates(
+        _project(tmp_path, (gate,)),
+        decide((gate,), probe=lambda _: True),
+        run_dir=tmp_path / "runs",
+        sink=seen.append,
+    )
+    fail = [e for e in seen if e["event"] == "fail"][0]
+    assert fail["tail"] == ""
