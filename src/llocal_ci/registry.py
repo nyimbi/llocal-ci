@@ -18,6 +18,7 @@ from __future__ import annotations
 import os
 import shutil
 import socket
+from urllib.parse import urlsplit
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -85,6 +86,36 @@ class Decision:
     reason: str = ""  # why it is skipped, when it is
 
 
+#: Where the `db` capability is probed when the project names no DSN. One
+#: constant, so the probe and the skip reason cannot disagree.
+DEFAULT_DB_TARGET = ("localhost", 5432)
+
+
+def db_target() -> tuple[str, int]:
+    """The host and port the `db` probe should check.
+
+    Taken from `DATABASE_URL` when one is configured, so the probe checks the
+    database the gate will actually open. An unparseable or absent DSN falls
+    back to the local default rather than raising: the probe is total by
+    contract, and a malformed DSN is the guard's finding to report with its own
+    message, not something a capability probe should pre-empt with a crash.
+    """
+    dsn = os.environ.get("DATABASE_URL", "").strip()
+    if not dsn:
+        return DEFAULT_DB_TARGET
+    try:
+        parts = urlsplit(dsn)
+    except ValueError:
+        return DEFAULT_DB_TARGET
+    if not parts.hostname:
+        return DEFAULT_DB_TARGET
+    try:
+        port = parts.port or 5432
+    except ValueError:  # a non-numeric port; `urlsplit` defers the error
+        return DEFAULT_DB_TARGET
+    return parts.hostname, port
+
+
 def _tcp(host: str, port: int, timeout: float = 0.5) -> bool:
     try:
         with socket.create_connection((host, port), timeout=timeout):
@@ -108,9 +139,14 @@ def default_probe(need: str) -> bool:
     if need == "redis":
         return _tcp("localhost", 6379)
     if need == "db":
-        # The DSN is validated separately by the guard; here we only ask
-        # whether *a* database answers, so the skip reason is honest.
-        return _tcp("localhost", 5432)
+        # The DSN is validated separately by the guard; here we only ask whether
+        # a database answers. But it must be the database the gate will *use*:
+        # a fixed `localhost:5432` reports `SKIP: no database on localhost:5432`
+        # for a gate pointed at a remote host, and the skip reason is the
+        # operator's only clue — naming a host the gate never uses sends them to
+        # the wrong machine.
+        host, port = db_target()
+        return _tcp(host, port)
     if need == "spicedb":
         # The endpoint is a host:port in `SPICEDB_ENDPOINT` (`spicedb:50051`
         # in-cluster, `localhost:50071` for a local in-memory server). Probe
@@ -129,10 +165,14 @@ def default_probe(need: str) -> bool:
 
 def _reason(need: str) -> str:
     endpoint = os.environ.get("SPICEDB_ENDPOINT", DEFAULT_SPICEDB_ENDPOINT)
+    host, port = db_target()
     return {
         "docker": "docker not installed",
         "redis": "no redis on localhost:6379",
-        "db": "no database on localhost:5432",
+        # Named from the same function the probe uses. Two spellings of the
+        # target, one file apart, is how the reason comes to name a host the
+        # probe did not check.
+        "db": f"no database on {host}:{port}",
         "spicedb": f"no SpiceDB on {endpoint}",
         "network": "no network",
     }.get(need, f"{need} unavailable")
