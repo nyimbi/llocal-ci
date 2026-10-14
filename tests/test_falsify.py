@@ -1,0 +1,247 @@
+"""A1's contract: a declared mutation is a measurement or it is refused.
+
+`falsify.py` proves a gate can fail by making it fail on purpose. That is only
+worth anything if the proof reaches the reader that asks for it, and the two
+halves of that round trip were written separately: `--falsify` recorded into
+`.ci-runs/falsify/`, and every reader — `unproven`, `--health`, the run summary
+— looked in `.ci-runs`. Each half was correct on its own, so nothing failed;
+`--falsify` printed `PROVEN`, the ledger grew, and the next run printed
+`UNPROVEN` again. With `require_falsification` set that made the condition
+unsatisfiable *by the tool's own remedy*, which is the shape of defect this
+whole suite is about: a mechanism that reports success while changing nothing
+the reader can see.
+
+The tests below pin the round trip rather than either end of it.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from llocal_ci.config import ConfigError, Gate, Project, load
+from llocal_ci.falsify import falsify_all
+from llocal_ci.ledger import latest, unproven
+
+
+def _repo(tmp_path: Path, files: dict[str, str] | None = None) -> Path:
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    for name, body in (files or {"a.py": "x = 1\n"}).items():
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body, encoding="utf-8")
+    return tmp_path
+
+
+#: A gate that fails exactly when the mutation below is applied, and passes
+#: otherwise. `grep -q` succeeds when it finds the string, so the `!` inverts
+#: it: on the mutated tree the gate exits 1, which is what `falsify` asserts.
+DETECTS = "! grep -q 'x = 2' a.py"
+MUTATION = {"file": "a.py", "find": "x = 1", "replace": "x = 2"}
+
+
+def _project(tmp_path: Path, gate: Gate) -> Project:
+    source = tmp_path / "ci.toml"
+    source.write_text("", encoding="utf-8")
+    return Project(project="demo", gates=(gate,), source=source)
+
+
+# ── the round trip ──────────────────────────────────────────────────────────
+
+
+def test_a_recorded_proof_is_where_the_reader_looks_for_it(tmp_path):
+    """The defect this file exists for.
+
+    `--falsify` must write the ledger to the directory `unproven` reads. Tested
+    as a round trip on purpose: asserting the path in each half separately is
+    what let the two disagree, because both assertions passed.
+
+    Canary: restore `source_root / ".ci-runs" / "falsify"` as `falsify_all`'s
+    default and this fails — the proof lands in a subdirectory and `unproven`
+    still names the gate.
+    """
+    root = _repo(tmp_path)
+    gate = Gate(name="g", run=DETECTS, tier="fast", falsify=MUTATION)
+    project = _project(tmp_path, gate)
+    run_dir = tmp_path / ".ci-runs"
+
+    assert falsify_all(project, (gate,), root, run_dir=run_dir) == 0
+    assert unproven((gate,), run_dir) == []
+
+
+def test_the_default_run_dir_is_the_projects_own(tmp_path):
+    """Not a subdirectory, and not the cwd.
+
+    `--falsify` is invoked with no `--run-dir`, and the ordinary run that
+    follows it resolves the same default. A `falsify` proof under a directory
+    the run does not read is a proof the run cannot see.
+    """
+    root = _repo(tmp_path)
+    gate = Gate(name="g", run=DETECTS, tier="fast", falsify=MUTATION)
+    project = _project(tmp_path, gate)
+
+    assert falsify_all(project, (gate,), root) == 0
+    assert (tmp_path / ".ci-runs" / "falsify.jsonl").is_file()
+    assert unproven((gate,), tmp_path / ".ci-runs") == []
+
+
+def test_a_gate_that_stays_green_is_recorded_as_unproven(tmp_path):
+    """The proof is written either way. A ledger that only records successes
+    cannot distinguish "proven" from "never checked"."""
+    root = _repo(tmp_path)
+    gate = Gate(name="g", run="true", tier="fast", falsify=MUTATION)
+    project = _project(tmp_path, gate)
+    run_dir = tmp_path / ".ci-runs"
+
+    assert falsify_all(project, (gate,), root, run_dir=run_dir) == 1
+    assert latest(run_dir)["g"].proven is False
+    assert unproven((gate,), run_dir) == ["g"]
+
+
+def test_a_mutation_that_does_not_apply_is_not_a_pass(tmp_path):
+    """A patch that does not apply is a canary that did not run, and it looks
+    exactly like a pass — so it is refused before the gate is executed."""
+    root = _repo(tmp_path)
+    gate = Gate(
+        name="g", run=DETECTS, tier="fast",
+        falsify={"file": "a.py", "find": "x = 999", "replace": "x = 2"},
+    )
+    project = _project(tmp_path, gate)
+    run_dir = tmp_path / ".ci-runs"
+
+    assert falsify_all(project, (gate,), root, run_dir=run_dir) == 1
+    assert "would be a no-op" in latest(run_dir)["g"].detail
+
+
+# ── the scratch log is not left world-readable ──────────────────────────────
+
+
+def test_the_falsify_run_dir_is_given_the_same_hygiene_as_a_run(tmp_path):
+    """It holds the same thing a run directory does: whatever a gate printed.
+
+    `--falsify` created its directory with `mkdir` alone, so the scratch log
+    was neither ignored nor owner-only while every other directory the tool
+    writes gets both.
+    """
+    root = _repo(tmp_path)
+    gate = Gate(name="g", run=DETECTS, tier="fast", falsify=MUTATION)
+    project = _project(tmp_path, gate)
+    run_dir = tmp_path / ".ci-runs"
+
+    falsify_all(project, (gate,), root, run_dir=run_dir)
+    assert (run_dir / ".gitignore").read_text(encoding="utf-8") == "*\n"
+    assert run_dir.stat().st_mode & 0o077 == 0
+
+
+# ── A1's enforcement ────────────────────────────────────────────────────────
+
+
+CONFIG = """project = "d"
+schema_version = 12
+require_falsification = {flag}
+[[gates]]
+name = "g"
+run = "true"
+tier = "fast"
+"""
+
+
+def test_an_unproven_gate_fails_the_run_when_required(tmp_path, capsys):
+    """Exit 2, not 1.
+
+    A gate that has never been watched failing is not a gate that failed — the
+    tree is fine — so `1` would send the operator to read a log that does not
+    exist. `2` is the code a wrapper already treats as not-a-tree-failure.
+    """
+    from llocal_ci.cli import main
+
+    config = tmp_path / "ci.toml"
+    config.write_text(CONFIG.format(flag="true"), encoding="utf-8")
+
+    assert main(["--config", str(config)]) == 2
+    err = capsys.readouterr().err
+    assert "require_falsification" in err and "g" in err
+    assert "--falsify" in err
+
+
+def test_a_config_that_omits_the_key_does_not_require_proofs(tmp_path, capsys):
+    """Off by default, and the default is the honest one: a project that has
+    just adopted this tool has no proofs at all, and a check that fails every
+    gate on day one is one that gets turned off on day one.
+
+    The key is *absent* here rather than set to `false`. A test that spells the
+    value out exercises the parser and never touches the default, which is the
+    only thing this claim is about — and its canary would pass against a
+    flipped default, which is how the first version of this test was written.
+
+    Canary: flip `Project.require_falsification` to `True` and this fails.
+    """
+    from llocal_ci.cli import main
+
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        'project = "d"\nschema_version = 12\n'
+        '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n',
+        encoding="utf-8",
+    )
+
+    assert main(["--config", str(config)]) == 0
+    assert "UNPROVEN" in capsys.readouterr().out
+
+
+def test_the_same_project_fails_when_the_requirement_is_set(tmp_path):
+    """The explicit `false` is honoured too — the pair of the test above, so a
+    parser that ignored the key entirely would not pass both."""
+    from llocal_ci.cli import main
+
+    config = tmp_path / "ci.toml"
+    config.write_text(CONFIG.format(flag="false"), encoding="utf-8")
+    assert main(["--config", str(config)]) == 0
+
+
+def test_the_requirement_is_satisfied_by_running_the_falsification(tmp_path, capsys):
+    """The end-to-end claim: the tool's own remedy clears the condition.
+
+    This is the test that was missing. Each half passed its own check, so
+    nothing caught that `--falsify` wrote where no reader looked.
+    """
+    from llocal_ci.cli import main
+
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        'project = "d"\nschema_version = 12\nrequire_falsification = true\n'
+        '[[gates]]\nname = "g"\nrun = "! grep -q \'x = 2\' a.py"\ntier = "fast"\n'
+        'falsify = { file = "a.py", find = "x = 1", replace = "x = 2" }\n',
+        encoding="utf-8",
+    )
+    _repo(tmp_path)
+
+    assert main(["--config", str(config), "--trust", "--falsify"]) == 0
+    capsys.readouterr()
+    assert main(["--config", str(config)]) == 0
+
+
+def test_a_non_bool_requirement_is_refused_at_load(tmp_path):
+    """`require_falsification = "yes"` is truthy in Python and would read as
+    enabled while the operator wrote a string. Refused rather than coerced."""
+    config = tmp_path / "ci.toml"
+    config.write_text(CONFIG.format(flag='"yes"'), encoding="utf-8")
+    with pytest.raises(ConfigError) as exc:
+        load(config)
+    assert "require_falsification" in str(exc.value)
+
+
+def test_the_key_is_refused_under_an_older_schema(tmp_path):
+    """The declaration would be dropped silently by a build that predates it —
+    a project would believe it required proofs and nothing would enforce it."""
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        CONFIG.format(flag="true").replace("schema_version = 12", "schema_version = 11"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError) as exc:
+        load(config)
+    message = str(exc.value)
+    assert "require_falsification" in message and "schema_version 12" in message

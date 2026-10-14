@@ -76,6 +76,13 @@ after that version is refused by name rather than silently dropped — the tool 
 installed editable and shared, so an old build reading a new config would
 otherwise run a `denies` as though the gate were not confined.
 
+`require_falsification = true` (schema 12) turns the `UNPROVEN` report into a
+refusal: a run in which any gate has no current proof exits `2`, naming the
+gates, rather than printing a line the operator has learned to skip. Off by
+default, because a project that has just adopted the tool has no proofs at all
+and a check that fails every gate on day one is one that gets turned off on day
+one. `--falsify` is the remedy, and it records where the next run reads.
+
 Tiers, in execution order: `fast`, `default`, `e2e`, `a11y`, `live`,
 `security`, `docker`. `default` includes everything in `fast`.
 
@@ -831,6 +838,11 @@ reports `SKIP:no postgres`; no gate failed, but none measured anything either,
 and the operator's next move is to start a database rather than to edit code.
 Collapsing those into one code makes a wrapper treat an unconfigured machine as
 a broken branch.
+
+`2` carries one case that is not a typo: with `require_falsification` set, an
+unproven gate exits `2`. The tree is fine and no log exists to read, so `1` would
+send the operator looking for a failure that is not there; the declaration is the
+finding, and `--falsify` is the fix.
 
 ## Canary
 

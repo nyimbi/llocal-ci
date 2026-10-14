@@ -31,7 +31,7 @@ that was watched failing against the pre-fix code.
 | D9 `--only` precedence undocumented | `cli.py:179` | — | Help now reads "whatever its tier (overrides --tier)". |
 | D10 unsatisfied `needs` exits 1 | `runner.py` | `test_exits.py` | Resolved as exit **3** (`EXIT_NOTHING_VERIFIED`), reserving 1 for a gate that failed. |
 | D11 `--canary` does not canary the guard | `runner.py:643` | `test_canary.py` | `--canary-guard` plants a protected DSN and asserts refusal. |
-| D12 `default_probe("db")` ignores the DSN | `registry.py:94` | — | `db_target()` derives host and port from `DATABASE_URL`, falling back to `DEFAULT_DB_TARGET`. **No test drives the DSN-configured branch** — it is a reading. |
+| D12 `default_probe("db")` ignores the DSN | `registry.py:94` | `test_registry.py::test_the_db_probe_uses_the_configured_dsn` | `db_target()` derives host and port from `DATABASE_URL`, falling back to `DEFAULT_DB_TARGET`. |
 | D13 tier is a closed enumeration | `config.py:210` | `test_config.py` | `--tier fast,security` composes; `default` still expands. |
 | D14 `dataclasses.replace` rebuilds `Project` | `cli.py:54` | — | Left as-is deliberately: the audit itself calls it a maintenance note, not a defect. |
 | D15 no ordering, no parallelism | `schedule.py`, `runner.py` | `test_schedule.py`, `test_runner.py` | `depends_on` + bounded pool + leases. |
@@ -44,14 +44,14 @@ that was watched failing against the pre-fix code.
 | D22 no way to see what a gate will run | `cli.py --list --verbose` | `test_phase0.py::test_verbose_list_shows_the_resolved_command` | |
 | D23 gate inherits the whole environment | `runner.py` `build_env` | `test_phase0.py::test_the_allowlist_keeps_what_a_gate_needs` | Allowlist plus declared `env`. |
 | D24 `proves` is unchecked free text | `coverage.py` | `test_coverage.py` | Checked indirectly, by input divergence between two gates making the same claim — not by validating the string. That is the stronger check and it is not the one the audit asked for. |
-| D25 duplicated endpoint default | `registry.py:32` | — | One constant, `DEFAULT_SPICEDB_ENDPOINT`. |
+| D25 duplicated endpoint default | `registry.py:32` | closed by construction | Both sites read `DEFAULT_SPICEDB_ENDPOINT`; the duplication is gone, so there is no behaviour left to test. A test here would assert that Python resolves a module-level name. |
 | D26 guard refusal answered by a cached green | `runner.py:833` | `test_cache.py` | Guard runs before the cache is consulted. |
 
 ## Features
 
 | ID | Where | Evidence |
 |---|---|---|
-| A1 per-gate falsifiability contract | `falsify.py` | `test_phase0.py` (`falsify` key), `test_canary.py` |
+| A1 per-gate falsifiability contract | `falsify.py`, `ledger.py` | `test_falsify.py`, `test_history.py` (`falsify` key) | `require_falsification` (schema 12) makes an unproven gate exit 2. |
 | A2 mutation-tested gates | `mutate.py` | `test_mutate.py` |
 | A3 canary ledger | `ledger.py` | `test_canary.py` |
 | A4 blind-spot detection by input divergence | `coverage.py` | `test_coverage.py` |
@@ -104,8 +104,8 @@ that was watched failing against the pre-fix code.
 
 ## What this table does not establish
 
-Two claims in the audit are weaker here than they read, and saying so is the point of the
-column above.
+The audit makes two claims that this tree honours differently from the way the spec
+words them, and saying so is the point of the column above.
 
 **D24's `proves` is not validated against behaviour.** The spec asks for the string to be
 checked. `coverage.py` checks something better in one direction and nothing in the other:
@@ -113,10 +113,23 @@ it detects two gates making the same claim whose inputs never move together, whi
 a claim that is *too broad*, and it cannot catch a claim that is simply false about a gate
 working alone.
 
-**A1's contract is only half-enforced.** A `falsify` mutation is declared and recorded in
-the ledger, and `--falsify` runs it. Nothing refuses a run whose declared mutation has
-never been observed to fail the gate, so a project can declare a mutation, never run it,
-and keep a gate whose falsifiability is an assertion rather than a measurement.
+**A1's contract is enforced, and finding that out cost a defect.** The gap was
+that a declared `falsify` was recorded but never *required* to have run, so a
+project could declare a mutation, never run it, and keep a gate whose
+falsifiability was an assertion rather than a measurement. `require_falsification`
+(schema 12) closes it: an unproven gate exits **2**, not 1, because the tree is
+fine and `1` would send the operator to read a log that does not exist.
+
+Writing the enforcement exposed a second defect underneath it. `--falsify` wrote
+the ledger to `.ci-runs/falsify/falsify.jsonl` while every reader — `unproven`,
+`--health`, the run summary, and the new enforcement — read
+`.ci-runs/falsify.jsonl`. Each half was correct alone, so nothing failed:
+`--falsify` printed `PROVEN`, the ledger grew, and the next run printed
+`UNPROVEN` again. The remedy for an unsatisfiable condition could not satisfy it,
+and the Phase 3 criterion below claimed otherwise for as long as both halves were
+only ever tested separately. `tests/test_falsify.py` now pins the round trip, and
+`--falsify`'s directory gets the same `.gitignore` and 0700 a run directory gets
+— it holds the same gate output, and `mkdir` alone had given it neither.
 
 ## Phase exit criteria
 
@@ -125,7 +138,7 @@ and keep a gate whose falsifiability is an assertion rather than a measurement.
 | 0 | each fail-open path has a test that fails without the fix | **met** — `test_phase0.py`, 37 tests |
 | 1 | a run writes a manifest; a second run does not destroy the first's log | **met** |
 | 2 | two independent gates run concurrently under `--jobs`, with the critical path reported | **met** |
-| 3 | a gate with no canary is reported UNPROVEN, and `--falsify` clears it | **met** |
+| 3 | a gate with no canary is reported UNPROVEN, and `--falsify` clears it | **met** — `test_falsify.py::test_the_requirement_is_satisfied_by_running_the_falsification`; the "clears it" half was false until the ledger path was fixed |
 | 4 | a failure in a synthetic commit is `NEW` and its file is named; a repeat is `KNOWN` | **met** |
 | 5 | a gate cannot read an undeclared credential, and a discovered DSN is refused | **met** |
 | 6 | `schema_version` is negotiated, and a gate can require another repo's gate at a commit | **met** |

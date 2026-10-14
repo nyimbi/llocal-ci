@@ -508,14 +508,7 @@ def run_gates(
         # human lines to parse the stream is a consumer that will get it wrong.
         if not quiet and not events:
             print(line)
-    run_dir.mkdir(parents=True, exist_ok=True)
-    # Gate logs hold whatever the gate printed, which for a failing suite can
-    # include credential material. The run dir is the tool's own, so it states
-    # its own ignore rule rather than relying on every project's `.gitignore`.
-    ignore = run_dir / ".gitignore"
-    if not ignore.exists():
-        ignore.write_text("*\n", encoding="utf-8")
-    _harden(run_dir)
+    prepare_run_dir(run_dir)
 
     root = project.source.parent if project.source else None
     outcome = Run()
@@ -1109,6 +1102,27 @@ def _new_run_id(root: Path | None) -> str:
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     return f"{stamp}-{tree_hash(root)}"
+
+
+def prepare_run_dir(run_dir: Path) -> None:
+    """Create a run directory and make it safe to hold gate output.
+
+    Shared with `falsify.py`, which writes the same two things into the same
+    directory — a scratch log and the falsification ledger. Two writers to one
+    directory that each set up their own ignore rule and their own permissions
+    is how the second one ends up without them: `--falsify` created
+    `.ci-runs/falsify/` with `mkdir` alone, so its scratch log was neither
+    ignored nor owner-only, and it holds exactly the gate output the rule is
+    about.
+    """
+    run_dir.mkdir(parents=True, exist_ok=True)
+    # Gate logs hold whatever the gate printed, which for a failing suite can
+    # include credential material. The run dir is the tool's own, so it states
+    # its own ignore rule rather than relying on every project's `.gitignore`.
+    ignore = run_dir / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")
+    _harden(run_dir)
 
 
 def _harden(run_dir: Path) -> None:

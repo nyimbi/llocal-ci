@@ -1153,6 +1153,25 @@ def main(argv: list[str] | None = None) -> int:
     if not outcome.results:
         print("no gates ran. Refusing to report success.", file=sys.stderr)
         return 1
+    if project.require_falsification:
+        from .ledger import unproven
+
+        stale = unproven(tuple(gates), run_dir)
+        if stale:
+            # After the summary, and as its own exit code. A gate that has never
+            # been watched failing is not a gate that failed — the tree is
+            # fine — so `1` would send the operator to read a log that does not
+            # exist. `2` is the closest thing this alphabet has to "the
+            # configuration is the finding", and it is the code a wrapper
+            # already treats as not-a-tree-failure.
+            print(
+                f"\n{len(stale)} gate(s) have no falsification proof and "
+                "`require_falsification` is set: " + ", ".join(stale[:5])
+                + ("..." if len(stale) > 5 else ""),
+                file=sys.stderr,
+            )
+            print("Run `llocal-ci --falsify` to record one.", file=sys.stderr)
+            return 2
     return outcome.exit_code(allow_flaky=args.allow_flaky)
 
 

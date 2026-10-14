@@ -76,7 +76,8 @@ CONFIG_NAME = "ci.toml"
 #: Top-level keys a `ci.toml` may carry. Checked for the same reason gate keys
 #: are: a misspelled `scan_dsns` is a scan that reads as enabled and is not.
 TOP_KEYS = frozenset(
-    {"project", "env", "gates", "scan_dsns", "schema_version", "notify", "cost"}
+    {"project", "env", "gates", "scan_dsns", "schema_version", "notify", "cost",
+     "require_falsification"}
 )
 
 #: The resource classes a `[cost] weights` table may price. A class with no
@@ -206,6 +207,17 @@ class Project:
     #: Seconds-per-second weight per resource class. Empty means every lease is
     #: weighted 1.0, which the cost report says out loud.
     cost_weights: dict[str, float] = field(default_factory=dict)
+    #: Whether a gate whose falsifiability has not been demonstrated fails the
+    #: run. Off by default, and the default is the honest one: a project that
+    #: has just adopted this tool has no proofs at all, and a check that fails
+    #: every gate on day one is a check that gets turned off on day one.
+    #:
+    #: On, it closes A1's gap. A `falsify` declaration that is never run is an
+    #: assertion, not a measurement, and a gate that has never once been watched
+    #: failing is the exact condition the global lessons record five separate
+    #: incidents of. Reported as UNPROVEN by an ordinary run either way; this is
+    #: what makes it *fail*.
+    require_falsification: bool = False
 
     def tier(self, expression: str) -> tuple[Gate, ...]:
         """The gates in a tier *expression*.
@@ -489,6 +501,10 @@ def load(path: Path) -> Project:
     if not isinstance(scan, bool):
         raise ConfigError(f"{path}: `scan_dsns` must be true or false.")
 
+    require_falsification = raw.get("require_falsification", False)
+    if not isinstance(require_falsification, bool):
+        raise ConfigError(f"{path}: `require_falsification` must be true or false.")
+
     notify = _notify(raw.get("notify", []), path, {g.name for g in gates})
     cost_weights = _cost_weights(raw.get("cost", {}), path)
 
@@ -501,6 +517,7 @@ def load(path: Path) -> Project:
         scan_dsns=scan,
         notify=notify,
         cost_weights=cost_weights,
+        require_falsification=require_falsification,
     )
 
 

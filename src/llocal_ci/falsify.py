@@ -40,7 +40,7 @@ from pathlib import Path
 
 from .config import Gate, Project
 from .ledger import Proof, declaration_hash, record
-from .runner import DEFAULT_TIMEOUT, _kill_group, build_env
+from .runner import DEFAULT_TIMEOUT, _kill_group, build_env, prepare_run_dir
 
 
 @dataclass(frozen=True)
@@ -138,9 +138,17 @@ def falsify_all(
     Expensive by nature — one tree copy and one gate run per gate — so it is a
     deliberate invocation, never part of an ordinary run. The per-run cost of
     the same idea is O(1): compare the gate's mtime against a recorded ledger.
+
+    `run_dir` defaults to the *project's* run directory, because that is where
+    every reader looks for the ledger. It used to default to
+    `.ci-runs/falsify/`, a subdirectory nothing reads: `--falsify` would report
+    `PROVEN`, record a proof, and the very next run would still print
+    `UNPROVEN` and — with `require_falsification` set — exit 2. The remedy for
+    an unsatisfiable condition was itself unable to satisfy it, and the two
+    halves each looked correct on their own.
     """
-    run_dir = run_dir or source_root / ".ci-runs" / "falsify"
-    run_dir.mkdir(parents=True, exist_ok=True)
+    run_dir = run_dir or source_root / ".ci-runs"
+    prepare_run_dir(run_dir)
     print(f"falsifying {len(gates)} gate(s)")
     verdicts = [falsify_gate(project, gate, source_root, run_dir) for gate in gates]
     from datetime import datetime, timezone
