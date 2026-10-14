@@ -295,15 +295,28 @@ def _parser() -> argparse.ArgumentParser:
         help="run only gates whose declared `touches` globs a `BASE..HEAD` diff affects",
     )
     parser.add_argument(
-        "--replay",
-        default=None,
+        "--run-id",
+        default="latest",
         metavar="RUN_ID",
+        help="which recorded run --replay and --report read (default: latest)",
+    )
+    parser.add_argument(
+        "--replay",
+        action="store_true",
         help="re-run a recorded run's gates on the same tree and report what did not reproduce",
     )
     parser.add_argument(
         "--replay-force",
         action="store_true",
         help="compare against a recorded run even though the tree has changed since",
+    )
+    parser.add_argument(
+        "--report",
+        default=None,
+        nargs="?",
+        const="-",
+        metavar="PATH",
+        help="render a recorded run as a self-contained HTML document",
     )
     parser.add_argument(
         "--metrics",
@@ -402,6 +415,7 @@ def main(argv: list[str] | None = None) -> int:
         or args.mutate
         or args.health
         or args.metrics is not None
+        or args.report is not None
     ):
         from . import trust
 
@@ -544,6 +558,13 @@ def main(argv: list[str] | None = None) -> int:
                       f"({stats['factor']:.1f}x)")
         return 0
 
+    if args.report is not None:
+        from .report import write as write_report
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        destination = None if args.report == "-" else Path(args.report)
+        return write_report(run_dir, args.run_id, destination)
+
     if args.metrics is not None:
         from .metrics import write as write_metrics
 
@@ -551,7 +572,7 @@ def main(argv: list[str] | None = None) -> int:
         destination = None if args.metrics == "-" else Path(args.metrics)
         return write_metrics(run_dir, destination)
 
-    if args.replay is not None:
+    if args.replay:
         from .replay import replay
 
         # Not a read-only mode: replay executes the recorded gates, so it passes
@@ -562,7 +583,7 @@ def main(argv: list[str] | None = None) -> int:
             project,
             gates,
             Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs",
-            args.replay,
+            args.run_id,
             path,
             force=args.replay_force,
         )

@@ -1,0 +1,346 @@
+"""The HTML report: a terminal summary is for the person who watched the run.
+
+Attaching evidence to a pull request needs an artifact. Four rules, each a way
+a report like this goes wrong, and each pinned here: self-contained (a CI
+artifact is read years after it was written, which is when a CDN link is dead),
+escaped (a log is arbitrary bytes and a test that prints `<script>` prints a
+script), redacted (a report is the artifact most likely to be pasted into a bug
+report, so a credential here goes somewhere durable), and honest about being a
+tail rather than the whole log.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from llocal_ci.cli import main
+from llocal_ci.report import ReportError, render, write
+
+
+def _run_dir(tmp_path: Path) -> Path:
+    run_dir = tmp_path / ".ci-runs"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / ".gitignore").write_text("*\n", encoding="utf-8")
+    return run_dir
+
+
+def _manifest(run_dir: Path, run_id: str, gates: list[dict], **extra) -> Path:
+    directory = run_dir / run_id
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "manifest.json"
+    path.write_text(
+        json.dumps({
+            "run_id": run_id,
+            "project": "d",
+            "started": "2026-01-01T00:00:00Z",
+            "finished": "2026-01-01T00:00:02Z",
+            "exit_code": 1,
+            "tree": "abc12345",
+            "config": "ci.toml",
+            "config_sha256": "deadbeef",
+            "counts": {"passed": 1, "failed": 1, "skipped": 0},
+            "gates": gates,
+            **extra,
+        }),
+        encoding="utf-8",
+    )
+    return path
+
+
+def _gate(name: str, status: str, **extra) -> dict:
+    return {"name": name, "status": status, "seconds": 1.25, **extra}
+
+
+def _log(run_dir: Path, run_id: str, name: str, body: str) -> Path:
+    path = run_dir / run_id / f"{name}.log"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding="utf-8")
+    return path
+
+
+# ── self-contained ──────────────────────────────────────────────────────────
+
+
+def test_the_document_fetches_nothing(tmp_path):
+    """A report that links a stylesheet is a report that renders as unstyled
+    text the day the URL rots — and a CI artifact is read years later, which is
+    exactly when a CDN link is dead."""
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [_gate("a", "PASS")])
+    document = render(run_dir, "r1")
+    assert "<style>" in document
+    for scheme in ("http://", "https://", "//cdn", "<script", "<link"):
+        assert scheme not in document, f"{scheme} would make the report fetch"
+
+
+def test_the_document_is_complete_html(tmp_path):
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [_gate("a", "PASS")])
+    document = render(run_dir, "r1")
+    assert document.startswith("<!doctype html>")
+    assert document.rstrip().endswith("</html>")
+    assert '<meta charset="utf-8">' in document
+    assert 'name="viewport"' in document, "read on a phone, where a report gets triaged"
+
+
+def test_it_reads_the_manifest_not_a_live_run(tmp_path):
+    """So it is reproducible for any run in the history, including one whose
+    process ended hours ago — which is when somebody wants to look at it."""
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "old", [_gate("alpha-gate", "FAIL")],
+              started="2020-01-01T00:00:00Z")
+    _manifest(run_dir, "new", [_gate("beta-gate", "PASS")],
+              started="2026-01-01T00:00:00Z")
+    old = render(run_dir, "old")
+    assert "alpha-gate" in old and "beta-gate" not in old
+
+
+# ── escaped ─────────────────────────────────────────────────────────────────
+
+
+def test_a_script_in_a_log_does_not_execute(tmp_path):
+    """A log is arbitrary bytes from a failing suite. A test that prints
+    `<script>alert(1)</script>` is a test that prints a script, and an
+    unescaped report runs it in the browser of whoever was sent the link."""
+    run_dir = _run_dir(tmp_path)
+    _log(run_dir, "r1", "a", "before <script>alert(1)</script> after")
+    _manifest(run_dir, "r1", [_gate("a", "FAIL", log=str(run_dir / "r1" / "a.log"))])
+    document = render(run_dir, "r1")
+    assert "<script" not in document
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in document
+
+
+def test_a_script_in_a_gate_name_does_not_execute(tmp_path):
+    """The gate name is arbitrary text from a config file, and it reaches the
+    document as a heading and a summary label as well as a table cell."""
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [_gate('<img src=x onerror=alert(1)>', "PASS")])
+    document = render(run_dir, "r1")
+    assert "<img" not in document
+    assert "&lt;img" in document
+
+
+def test_a_script_in_the_environment_does_not_execute(tmp_path):
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [_gate("a", "PASS")],
+              env={"DATABASE_URL": "postgresql://u@h/db", "TRICK": "<script>x</script>"})
+    document = render(run_dir, "r1")
+    assert "<script" not in document
+    assert "&lt;script&gt;x&lt;/script&gt;" in document
+
+
+def test_a_quote_in_a_label_is_escaped(tmp_path):
+    """`html.escape(quote=True)`: an attribute value built from a gate name is
+    how a quote escapes its attribute and becomes markup."""
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [_gate('a" onload="x', "PASS")])
+    document = render(run_dir, "r1")
+    assert 'onload="x"' not in document
+    assert "&quot;" in document
+
+
+# ── redacted ────────────────────────────────────────────────────────────────
+
+
+def test_a_credential_in_a_log_is_masked(tmp_path):
+    """A failing suite prints its own config, and a report is the artifact most
+    likely to be pasted into a bug report — so a credential that would have gone
+    to scrollback would here go somewhere durable."""
+    run_dir = _run_dir(tmp_path)
+    _log(run_dir, "r1", "a", "DATABASE_URL=postgresql://u:hunter2@h/db\nboom")
+    _manifest(run_dir, "r1", [_gate("a", "FAIL", log=str(run_dir / "r1" / "a.log"))])
+    document = render(run_dir, "r1")
+    assert "hunter2" not in document
+    assert "u:***@h/db" in document
+
+
+def test_a_declared_env_credential_is_masked(tmp_path):
+    """The manifest already redacts these at write time; this asserts the report
+    does not undo it by reading some other field."""
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [_gate("a", "PASS")], env={"DATABASE_URL": "***"})
+    assert "***" in render(run_dir, "r1")
+
+
+# ── honest about being a tail ───────────────────────────────────────────────
+
+
+def test_a_truncated_log_says_so(tmp_path):
+    """A report that silently truncates teaches its reader to trust a document
+    that is missing the line they needed."""
+    run_dir = _run_dir(tmp_path)
+    body = "".join(f"line {n}\n" for n in range(200))
+    _log(run_dir, "r1", "a", body)
+    _manifest(run_dir, "r1", [_gate("a", "FAIL", log=str(run_dir / "r1" / "a.log"))])
+    document = render(run_dir, "r1")
+    assert "showing the last 60 of 200 lines" in document
+    assert "full log:" in document
+    assert "line 199" in document, "the end is what matters"
+    assert "line 0\n" not in document
+
+
+def test_a_short_log_is_not_labelled_truncated(tmp_path):
+    run_dir = _run_dir(tmp_path)
+    _log(run_dir, "r1", "a", "one\ntwo\n")
+    _manifest(run_dir, "r1", [_gate("a", "FAIL", log=str(run_dir / "r1" / "a.log"))])
+    document = render(run_dir, "r1")
+    assert "showing the last" not in document
+    assert "2 line(s)" in document
+
+
+def test_the_document_says_it_is_a_view(tmp_path):
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [_gate("a", "PASS")])
+    document = render(run_dir, "r1")
+    assert "not the evidence" in document
+
+
+# ── what it carries ─────────────────────────────────────────────────────────
+
+
+def test_every_status_is_rendered(tmp_path):
+    """CACHED, FLAKY, UNSTABLE and QUARANTINED must appear as themselves. A
+    report that folded them into pass or fail would be the summary that stops
+    meaning anything, in a document that outlives the terminal."""
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [
+        _gate("a", "PASS"), _gate("b", "FAIL"), _gate("c", "SKIP"),
+        _gate("d", "CACHED"), _gate("e", "FLAKY"), _gate("f", "UNSTABLE"),
+        _gate("g", "FAIL", quarantined_until="2026-12-31"),
+    ])
+    document = render(run_dir, "r1")
+    for status in ("PASS", "FAIL", "SKIP", "CACHED", "FLAKY", "UNSTABLE"):
+        assert f">{status}<" in document, status
+    assert 'class="fail">FAIL<' in document
+    assert 'class="warn">CACHED<' in document, "neither a pass nor a failure"
+
+
+def test_a_dirty_tree_is_called_out(tmp_path):
+    """`tree_hash` is the identity, not the commit, and the reader of a report
+    is the one who most needs to know which they are looking at."""
+    import subprocess
+
+    root = tmp_path / "repo"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "config", "user.email", "t@e.com"], cwd=root, check=True)
+    subprocess.run(["git", "config", "user.name", "t"], cwd=root, check=True)
+    (root / "tracked.txt").write_text("x\n", encoding="utf-8")
+    subprocess.run(["git", "add", "--", "tracked.txt"], cwd=root, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=root, check=True)
+    run_dir = _run_dir(root)
+    _manifest(run_dir, "r1", [_gate("a", "PASS")])
+    assert "dirty tree" not in render(run_dir, "r1")
+    (root / "tracked.txt").write_text("edited\n", encoding="utf-8")
+    document = render(run_dir, "r1")
+    assert "dirty tree" in document and "tracked.txt" in document
+
+
+def test_a_clean_tree_is_not_called_out(tmp_path):
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [_gate("a", "PASS")])
+    assert "dirty tree" not in render(run_dir, "r1")
+
+
+# ── the boundaries ──────────────────────────────────────────────────────────
+
+
+def test_a_missing_run_is_a_config_error(tmp_path, capsys):
+    run_dir = _run_dir(tmp_path)
+    assert write(run_dir, "nope", None) == 2
+    assert "cannot report" in capsys.readouterr().out
+
+
+def test_no_history_at_all_is_reported(tmp_path, capsys):
+    assert write(tmp_path / ".ci-runs", "latest", None) == 2
+    assert "no recorded run under" in capsys.readouterr().out
+
+
+def test_a_corrupt_manifest_does_not_crash_latest(tmp_path):
+    run_dir = _run_dir(tmp_path)
+    bad = run_dir / "r1"
+    bad.mkdir()
+    (bad / "manifest.json").write_text("{not json", encoding="utf-8")
+    _manifest(run_dir, "r2", [_gate("alpha-gate", "PASS")],
+              started="2026-01-01T00:00:00Z")
+    assert "alpha-gate" in render(run_dir, "latest")
+
+
+def test_render_raises_on_a_corrupt_manifest(tmp_path):
+    run_dir = _run_dir(tmp_path)
+    bad = run_dir / "r1"
+    bad.mkdir()
+    (bad / "manifest.json").write_text("{not json", encoding="utf-8")
+    try:
+        render(run_dir, "r1")
+    except ReportError as exc:
+        assert "cannot read" in str(exc)
+    else:
+        raise AssertionError("a corrupt manifest must not render as an empty report")
+
+
+# ── the CLI ─────────────────────────────────────────────────────────────────
+
+
+def _repo(tmp_path: Path) -> Path:
+    import subprocess
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        'project = "d"\nschema_version = 6\n'
+        '[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n'
+        '[[gates]]\nname = "b"\nrun = "echo boom; exit 1"\ntier = "fast"\n',
+        encoding="utf-8",
+    )
+    return config
+
+
+def test_the_cli_writes_a_report_file(tmp_path, capsys):
+    config = _repo(tmp_path)
+    run_dir = tmp_path / ".ci-runs"
+    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir)]) == 1
+    capsys.readouterr()
+    out = tmp_path / "report.html"
+    assert main([
+        "--config", str(config), "--run-dir", str(run_dir), "--report", str(out),
+    ]) == 0
+    assert "wrote" in capsys.readouterr().out
+    document = out.read_text(encoding="utf-8")
+    assert document.startswith("<!doctype html>")
+    assert "boom" in document, "the failing gate's output is the point of the artifact"
+
+
+def test_the_cli_prints_to_stdout(tmp_path, capsys):
+    config = _repo(tmp_path)
+    run_dir = tmp_path / ".ci-runs"
+    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir)]) == 1
+    capsys.readouterr()
+    assert main(["--config", str(config), "--run-dir", str(run_dir), "--report"]) == 0
+    assert capsys.readouterr().out.startswith("<!doctype html>")
+
+
+def test_the_cli_takes_a_run_id(tmp_path, capsys):
+    """The report is for any run in the history, not only the last one — which
+    is the whole reason it reads the manifest."""
+    config = _repo(tmp_path)
+    run_dir = tmp_path / ".ci-runs"
+    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir)]) == 1
+    capsys.readouterr()
+    run_id = sorted(p.name for p in run_dir.iterdir() if p.is_dir())[0]
+    out = tmp_path / "named.html"
+    assert main([
+        "--config", str(config), "--run-dir", str(run_dir),
+        "--run-id", run_id, "--report", str(out),
+    ]) == 0
+    assert run_id in out.read_text(encoding="utf-8")
+
+
+def test_report_does_not_run_any_gate(tmp_path, capsys):
+    config = _repo(tmp_path)
+    run_dir = tmp_path / ".ci-runs"
+    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir)]) == 1
+    capsys.readouterr()
+    assert main(["--config", str(config), "--run-dir", str(run_dir), "--report"]) == 0
+    assert "RUN   " not in capsys.readouterr().out

@@ -1,0 +1,288 @@
+"""Render a recorded run as a self-contained HTML document.
+
+A terminal summary is evidence for the person who watched the run. Attaching it
+to a pull request needs an artifact, and the difference is not cosmetic: a
+reviewer reading "3 failed" has to take the reporter's word, while a document
+with the failing gate's output in it does not.
+
+Four rules, each a way a report like this goes wrong:
+
+**Self-contained.** One file, no stylesheet link, no font, no CDN, no script. A
+report that fetches anything is a report that renders as unstyled text the day
+the URL rots — and a CI artifact is read years after it was written, which is
+exactly when a CDN link is dead.
+
+**Escaped.** A log is arbitrary bytes from a failing suite, and a test that
+prints `<script>` is a test that prints a script. Unescaped, that document
+executes whatever the log says in the browser of whoever opens it — including
+the reviewer who was sent the link. Every interpolation goes through `html.escape`.
+
+**Redacted.** The same `redact_log` the terminal path uses. A failing suite
+prints its own config, and a report is the artifact most likely to be pasted
+into a bug report, so the credential that would have gone to scrollback would
+here go somewhere durable.
+
+**Honest about being a view.** Logs are tails, not the whole log, and the report
+says so with the path and the line count. A report that silently truncates
+teaches its reader to trust a document that is missing the line they needed.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import subprocess
+from pathlib import Path
+
+from .runner import redact_log
+
+#: How much of each log to embed. The failing line is almost always near the
+#: end, and a report that inlines a 200 MB log is a report nobody can open.
+TAIL_LINES = 60
+
+#: Statuses that read as a problem and get the attention colour.
+_BAD = frozenset({"FAIL", "UNSTABLE"})
+#: Statuses that are not a pass and not a failure. Rendered in a third colour,
+#: because folding them into either one is the failure this tool exists to catch.
+_NEUTRAL = frozenset({"SKIP", "CACHED", "FLAKY", "QUARANTINED"})
+
+_CSS = """
+:root { color-scheme: light dark; --bg:#fff; --fg:#1a1a1a; --muted:#666;
+        --line:#e0e0e0; --pass:#0a7b34; --fail:#b3261e; --warn:#8a6100;
+        --panel:#f7f7f7; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#16181c; --fg:#e8e8e8; --muted:#9aa0a6; --line:#33373d;
+          --pass:#5bd07f; --fail:#ff6b5e; --warn:#e0b341; --panel:#1e2126; }
+}
+* { box-sizing: border-box; }
+body { margin:0 auto; padding:2rem 1rem; max-width:60rem; background:var(--bg);
+       color:var(--fg); font:15px/1.55 ui-monospace, SFMono-Regular, Menlo,
+       Consolas, monospace; }
+h1 { font-size:1.3rem; margin:0 0 .25rem; }
+h2 { font-size:1rem; margin:2rem 0 .5rem; border-bottom:1px solid var(--line);
+     padding-bottom:.3rem; }
+.sub { color:var(--muted); margin:0 0 1.5rem; font-size:.85rem; }
+table { border-collapse:collapse; width:100%; margin:0 0 1rem; }
+th, td { text-align:left; padding:.35rem .5rem; border-bottom:1px solid var(--line);
+         vertical-align:top; }
+th { color:var(--muted); font-weight:600; font-size:.8rem;
+     text-transform:uppercase; letter-spacing:.04em; }
+td.num { text-align:right; white-space:nowrap; }
+.pass { color:var(--pass); font-weight:600; }
+.fail { color:var(--fail); font-weight:600; }
+.muted { color:var(--muted); }
+.warn { color:var(--warn); font-weight:600; }
+pre { background:var(--panel); border:1px solid var(--line); border-radius:4px;
+      padding:.6rem .75rem; overflow-x:auto; white-space:pre-wrap;
+      word-break:break-word; margin:.25rem 0 0; font-size:.82rem; }
+details { margin:.35rem 0; }
+summary { cursor:pointer; }
+.note { background:var(--panel); border-left:3px solid var(--warn);
+        padding:.6rem .75rem; margin:1rem 0; font-size:.85rem; }
+dl { display:grid; grid-template-columns:max-content 1fr; gap:.2rem 1rem;
+     margin:0; font-size:.85rem; }
+dt { color:var(--muted); }
+dd { margin:0; overflow-wrap:anywhere; }
+"""
+
+
+def _e(value: object) -> str:
+    """Escape for HTML text. Every interpolation goes through this.
+
+    A log tail is arbitrary bytes from a failing suite. A test that prints
+    `<script>alert(1)</script>` is a test that prints a script, and an
+    unescaped report runs it in the browser of whoever was sent the link.
+    """
+    return html.escape(str(value), quote=True)
+
+
+def _status_class(status: str) -> str:
+    if status in _BAD:
+        return "fail"
+    if status in _NEUTRAL:
+        return "warn"
+    return "pass"
+
+
+def _tail(path: Path, lines: int = TAIL_LINES) -> tuple[str, int, bool]:
+    """The last `lines` of a log, its total line count, and whether it was cut.
+
+    The count and the flag exist so the report can say what it is not showing.
+    A report that silently truncates teaches its reader to trust a document that
+    is missing the line they needed.
+    """
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            window: list[str] = []
+            total = 0
+            for line in handle:
+                total += 1
+                window.append(line)
+                if len(window) > lines:
+                    del window[0]
+    except OSError:
+        return "", 0, False
+    return "".join(window), total, total > len(window)
+
+
+def _changed_files(root: Path | None) -> list[str]:
+    """The working tree's changed paths, or empty. Names, not a diff.
+
+    A diff of a dirty tree can be megabytes and is not what the report is for;
+    the identity of the tree is `tree_hash` and the list is what says whether
+    the run verified a commit or somebody's afternoon.
+    """
+    if root is None:
+        return []
+    try:
+        proc = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=root, capture_output=True, text=True, check=False,
+        )
+    except OSError:
+        return []
+    if proc.returncode != 0:
+        return []
+    return [line[3:].strip() for line in proc.stdout.splitlines() if line.strip()]
+
+
+def _gate_rows(data: dict, run_dir: Path) -> list[str]:
+    rows: list[str] = []
+    for entry in data.get("gates", []):
+        status = str(entry.get("status", ""))
+        seconds = entry.get("seconds") or 0.0
+        detail = entry.get("detail") or entry.get("reason") or ""
+        rows.append(
+            "<tr>"
+            f'<td>{_e(entry.get("name", ""))}</td>'
+            f'<td class="{_status_class(status)}">{_e(status)}</td>'
+            f'<td class="num">{_e(f"{float(seconds):.2f}s")}</td>'
+            f"<td>{_e(detail)}</td>"
+            "</tr>"
+        )
+        log = entry.get("log")
+        if not log:
+            continue
+        path = Path(str(log))
+        if not path.is_absolute():
+            path = run_dir / path
+        tail, total, cut = _tail(path)
+        if not tail:
+            continue
+        shown = redact_log(tail)
+        note = (
+            f'<div class="muted">showing the last {TAIL_LINES} of {total} lines — '
+            f"full log: {_e(log)}</div>"
+            if cut
+            else f'<div class="muted">{total} line(s) — {_e(log)}</div>'
+        )
+        rows.append(
+            f'<tr><td colspan="4"><details><summary>{_e(entry.get("name", ""))} output'
+            f"</summary>{note}<pre>{_e(shown)}</pre></details></td></tr>"
+        )
+    return rows
+
+
+def render(run_dir: Path, run_id: str) -> str:
+    """The whole document for one recorded run, or for the latest.
+
+    Read from the manifest rather than from a live `Run`, so the report is
+    reproducible for any run in the history — including one whose process ended
+    hours ago, which is when somebody actually wants to look at it.
+    """
+    if run_id in ("", "latest"):
+        run_id = latest(run_dir)
+    manifest = run_dir / run_id / "manifest.json"
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ReportError(f"cannot read {manifest}: {exc}") from exc
+
+    counts = data.get("counts", {})
+    gates = data.get("gates", [])
+    root = run_dir.parent if run_dir.name == ".ci-runs" else None
+    changed = _changed_files(root)
+
+    parts = [
+        "<!doctype html>",
+        '<html lang="en"><head><meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        f"<title>{_e(data.get('project') or 'run')} — llocal-ci {_e(run_id)}</title>",
+        f"<style>{_CSS}</style>",
+        "</head><body>",
+        f"<h1>{_e(data.get('project') or 'run')} — {_e(run_id)}</h1>",
+        f'<p class="sub">exit {_e(data.get("exit_code", ""))} · '
+        f'{_e(counts.get("passed", 0))} passed · {_e(counts.get("failed", 0))} failed · '
+        f'{_e(counts.get("skipped", 0))} skipped · {_e(len(gates))} gate(s)</p>',
+        "<h2>What produced this</h2>",
+        "<dl>",
+        f"<dt>tree</dt><dd>{_e(data.get('tree', ''))}</dd>",
+        f"<dt>config</dt><dd>{_e(data.get('config', ''))} "
+        f"({_e(data.get('config_sha256', ''))})</dd>",
+        f"<dt>started</dt><dd>{_e(data.get('started', ''))}</dd>",
+        f"<dt>finished</dt><dd>{_e(data.get('finished', ''))}</dd>",
+        "</dl>",
+    ]
+    if data.get("env"):
+        parts.append("<h2>Declared environment (credentials masked)</h2><dl>")
+        for key, value in sorted(data["env"].items()):
+            parts.append(f"<dt>{_e(key)}</dt><dd>{_e(value)}</dd>")
+        parts.append("</dl>")
+    if changed:
+        parts.append(
+            f'<div class="note">This run verified a <strong>dirty tree</strong>: '
+            f"{_e(len(changed))} file(s) differ from {_e(data.get('tree', ''))}'s commit. "
+            "The tree hash above is the identity, not the commit.</div>"
+        )
+        parts.append("<h2>Changed files</h2><pre>" + _e("\n".join(changed)) + "</pre>")
+
+    parts.append("<h2>Gates</h2>")
+    parts.append(
+        "<table><thead><tr><th>gate</th><th>status</th><th>time</th>"
+        "<th>detail</th></tr></thead><tbody>"
+    )
+    parts.extend(_gate_rows(data, run_dir))
+    parts.append("</tbody></table>")
+    parts.append(
+        '<p class="sub">Logs are tails. This document is a view of the evidence, '
+        "not the evidence: the run directory holds the full logs and the manifest "
+        "this was rendered from.</p>"
+    )
+    parts.append("</body></html>")
+    return "\n".join(parts) + "\n"
+
+
+class ReportError(Exception):
+    """The run cannot be read, or there is no run to read."""
+
+
+def latest(run_dir: Path) -> str:
+    """The newest recorded run id, or `ReportError` when there is none."""
+    found = []
+    for path in sorted(run_dir.glob("*/manifest.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            found.append((data.get("started") or "", path.parent.name))
+    if not found:
+        raise ReportError(f"no recorded run under {run_dir}")
+    found.sort()
+    return found[-1][1]
+
+
+def write(run_dir: Path, run_id: str, destination: Path | None) -> int:
+    """Render one run's report to `destination`, or stdout when it is None."""
+    try:
+        document = render(run_dir, run_id)
+    except ReportError as exc:
+        print(f"cannot report: {exc}")
+        return 2
+    if destination is None:
+        print(document, end="")
+    else:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(document, encoding="utf-8")
+        print(f"wrote {destination}")
+    return 0

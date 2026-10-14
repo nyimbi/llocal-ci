@@ -77,7 +77,8 @@ def _replay(tmp_path: Path, config: Path, run_id: str = "latest", *extra: str) -
         "--config", str(config),
         "--trust",
         "--run-dir", str(tmp_path / ".ci-runs"),
-        "--replay", run_id,
+        "--run-id", run_id,
+        "--replay",
         *extra,
     ])
 
@@ -398,6 +399,9 @@ def test_replay_is_not_exempt_from_the_trust_check(tmp_path, capsys):
     # Same gate name, different command: an unread command is the thing the
     # check exists for, and a rename is not.
     config.write_text(GATES.format(a="false", b="true"), encoding="utf-8")
-    code = main(["--config", str(config), "--run-dir", str(run_dir), "--replay", run_id])
+    code = main([
+        "--config", str(config), "--run-dir", str(run_dir),
+        "--run-id", run_id, "--replay",
+    ])
     assert code == 2
     assert "re-run with --trust" in capsys.readouterr().err

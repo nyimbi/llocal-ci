@@ -240,6 +240,31 @@ network look like a rotted register, and folding it into `HOLDS` is the same
 lie one level down. The exit codes follow: `1` for a moved fact, `3` when
 nothing was re-checked or nothing could be reached.
 
+## Evidence you can attach to a PR
+
+A terminal summary is for the person who watched the run. `--report` renders a
+recorded run as one self-contained HTML document — per-gate results, timings,
+and the failing gate's output, with the tree hash and the changed files.
+
+```bash
+llocal-ci --report run.html
+llocal-ci --run-id 20261014T180920-583e6db5 --report run.html
+```
+
+Four rules, each a way a report like this goes wrong. It is **self-contained**:
+one file, no stylesheet link, no font, no CDN, no script — a CI artifact is read
+years after it was written, which is exactly when a CDN link is dead. It is
+**escaped**: a log is arbitrary bytes, and a test that prints `<script>` is a
+test that prints a script that would then run in the browser of whoever was
+sent the link. It is **redacted**, through the same `redact_log` the terminal
+path uses, because a report is the artifact most likely to be pasted into a bug
+report. And it is **honest about being a tail** — it says how many lines it is
+not showing and where the full log is.
+
+`CACHED`, `FLAKY`, `UNSTABLE` and `QUARANTINED` render as themselves in a third
+colour. Folding them into pass or fail would be the summary that stops meaning
+anything, in a document that outlives the terminal that printed it.
+
 ## CI health as a time series
 
 `--history` answers "is this gate healthy" for the moment it is printed. The
