@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 #: Always refused, whatever the project's denylist says. A schema-mutating
 #: gate against the maintenance database is wrong in every project.
@@ -49,23 +49,60 @@ class GuardError(Exception):
         return f"{self.variable}={shown}: {self.reason}"
 
 
+#: Query-string keys whose value is a credential. `asyncpg` and SQLAlchemy
+#: both accept these, and a DSN written that way puts the password somewhere
+#: `urlsplit(...).password` does not look — so the redaction missed it and the
+#: credential was printed into the terminal and the scrollback.
+SECRET_QUERY_KEYS = frozenset(
+    {"password", "passwd", "pwd", "sslpassword", "sslcertkey", "secret", "token", "apikey", "api_key"}
+)
+
+
 def _redact(dsn: str) -> str:
-    """A DSN with the password replaced, for printing."""
+    """A DSN with every credential replaced, for printing.
+
+    Two places a password hides: the userinfo (`user:pass@`) and the query
+    string (`?password=...`). Redacting only the first is how a guard's own
+    error message leaks the credential it refused to use.
+    """
     parts = urlsplit(dsn)
-    if parts.password is None:
-        return dsn
-    netloc = parts.netloc.replace(f":{parts.password}@", ":***@", 1)
+    netloc = parts.netloc
+    if parts.password is not None:
+        netloc = netloc.replace(f":{parts.password}@", ":***@", 1)
+    if parts.query:
+        pairs = []
+        for pair in parts.query.split("&"):
+            key, sep, _ = pair.partition("=")
+            pairs.append(f"{key}=***" if sep and key.lower() in SECRET_QUERY_KEYS else pair)
+        parts = parts._replace(query="&".join(pairs))
     return parts._replace(netloc=netloc).geturl()
 
 
 def database_name(dsn: str) -> str:
-    """The database a DSN names.
+    """The database a DSN names, in the form the driver will resolve it.
 
     Empty string when the DSN names none — `postgresql://host/` and
     `postgresql://host` both select a database the driver defaults, which is
     not a database this runner chose and so is not one it may touch.
+
+    The path is **percent-decoded**, because that is what the driver does.
+    `urlsplit` leaves `%73` alone, so an undecoded comparison sees
+    `postgre%73` where libpq sees `postgres`:
+
+        $ psql "postgresql:///postgre%73" -c "select current_database()"
+        postgres
+
+    Comparing names in a different normal form from the one the driver
+    resolves is the whole defect — the guard was the only parser in the chain
+    that did not decode. Decoding is RFC 3986 behaviour and libpq is the
+    reference implementation, so this is not a driver quirk.
+
+    Nothing else is normalised. libpq does *not* collapse a trailing slash or
+    a `.` segment: `postgresql:///postgres/` looks for a database literally
+    named `postgres/` and fails to connect. Refusing those would be
+    over-refusal — a guard's job is to refuse connections that would work.
     """
-    return urlsplit(dsn).path.lstrip("/") or ""
+    return unquote(urlsplit(dsn).path.lstrip("/"))
 
 
 def protected_databases(project: str = "") -> frozenset[str]:

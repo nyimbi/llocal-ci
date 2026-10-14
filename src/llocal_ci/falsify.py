@@ -1,0 +1,157 @@
+"""Prove each gate can fail, by making it fail on purpose.
+
+A gate you have never watched fail is not evidence it can fail. The recorded
+failures of this kind are not hypothetical: a `make ci` target that was a no-op
+because `ci/` was a directory, a workflow file in a directory the host does not
+read, a shell variable collision that ran zero of four groups and exited 0, a
+`grep -v` filter that excluded the files the check owned. Each was green for
+months and verified nothing.
+
+`--canary` proves the *dispatcher* reports failure — every command becomes
+`false`. That is a weaker claim than it reads as: it says the runner can report
+a failure, not that any particular gate can produce one. This module closes the
+gap. A gate declares a mutation:
+
+    [[gates]]
+    name = "types"
+    run  = "uv run pyright libs/"
+    falsify = { file = "libs/x/y.py", find = "def f() -> int:", replace = "def f() -> str:" }
+
+The harness copies the tree to a scratch worktree, applies the mutation, runs
+the gate, and asserts a non-zero exit. A gate whose mutation leaves it green is
+reported `UNFALSIFIED`, which is a finding about the gate, not about the
+mutation — the gate is not detecting the thing its declaration says it detects.
+
+**The mutation must be disjoint from what the gate asserts**, not merely
+different from it. A canary that renames `## Debt` to `## Debt spend` still
+contains `## Debt`, so the assertion is satisfied and the canary proves
+nothing. The `find` string is asserted present before the edit is attempted for
+the same reason: a patch that does not apply is a canary that did not run, and
+it looks exactly like a pass.
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from .config import Gate, Project
+from .runner import DEFAULT_TIMEOUT, build_env, _kill_group
+
+
+@dataclass(frozen=True)
+class Verdict:
+    gate: str
+    falsified: bool
+    detail: str
+
+
+def _apply(root: Path, mutation: dict[str, str]) -> str | None:
+    """Apply the mutation in place; return an error string, or None on success."""
+    target = mutation.get("file")
+    if not target:
+        return "`falsify` needs a `file`"
+    path = root / target
+    if not path.is_file():
+        return f"falsify target {target} does not exist"
+    before = path.read_text(encoding="utf-8")
+
+    find = mutation.get("find")
+    if find is not None:
+        if find not in before:
+            # A canary whose patch does not apply is a canary that did not run.
+            # Asserting presence here is what stops "the gate is blind" from
+            # being a false alarm about a gate that was never pointed anywhere.
+            return f"falsify `find` string is not present in {target}; the patch would be a no-op"
+        after = before.replace(find, mutation.get("replace", ""), 1)
+    else:
+        # No `find`: append. Used for gates that fail on any extra content —
+        # a secrets scanner, a formatting check.
+        after = before + mutation.get("append", "\n# falsify\n")
+
+    if after == before:
+        return "the mutation left the file unchanged"
+    path.write_text(after, encoding="utf-8")
+    return None
+
+
+def _run_once(project: Project, gate: Gate, root: Path, run_dir: Path) -> int:
+    env = build_env(project, gate.env)
+    log = run_dir / "falsify.log"
+    with log.open("w", encoding="utf-8") as handle:
+        proc = subprocess.Popen(
+            gate.run,
+            shell=True,
+            cwd=root,
+            stdout=handle,
+            stderr=subprocess.STDOUT,
+            env=env,
+            start_new_session=True,
+        )
+        try:
+            return proc.wait(timeout=gate.timeout or DEFAULT_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            _kill_group(proc)
+            proc.wait()
+            return -9
+
+
+def falsify_gate(project: Project, gate: Gate, source_root: Path, run_dir: Path) -> Verdict:
+    """Copy the tree, mutate it, run the gate, and assert it fails."""
+    if not gate.falsify:
+        return Verdict(gate.name, False, "no `falsify` declared — the gate is unproven")
+
+    worktree = Path(tempfile.mkdtemp(prefix=f"llocal-ci-falsify-{gate.name}-"))
+    try:
+        shutil.copytree(
+            source_root,
+            worktree / "tree",
+            symlinks=True,
+            ignore=shutil.ignore_patterns(".git", ".venv", "node_modules", ".ci-runs", "__pycache__"),
+        )
+        tree = worktree / "tree"
+        error = _apply(tree, gate.falsify)
+        if error:
+            return Verdict(gate.name, False, error)
+        code = _run_once(project, gate, tree, run_dir)
+        if code == 0:
+            return Verdict(
+                gate.name,
+                False,
+                "the gate PASSED on a mutated tree — it does not detect the thing "
+                "its `falsify` mutation breaks. A gate that cannot fail verifies nothing.",
+            )
+        return Verdict(gate.name, True, f"fails on the mutation (exit {code})")
+    finally:
+        shutil.rmtree(worktree, ignore_errors=True)
+
+
+def falsify_all(
+    project: Project, gates: tuple[Gate, ...], source_root: Path, run_dir: Path | None = None
+) -> int:
+    """Falsify every gate. Non-zero when any gate is unproven.
+
+    Expensive by nature — one tree copy and one gate run per gate — so it is a
+    deliberate invocation, never part of an ordinary run. The per-run cost of
+    the same idea is O(1): compare the gate's mtime against a recorded ledger.
+    """
+    run_dir = run_dir or source_root / ".ci-runs" / "falsify"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    print(f"falsifying {len(gates)} gate(s)")
+    verdicts = [falsify_gate(project, gate, source_root, run_dir) for gate in gates]
+    unproven = [v for v in verdicts if not v.falsified]
+    for verdict in verdicts:
+        mark = "PROVEN " if verdict.falsified else "UNPROVEN"
+        print(f"  {mark} {verdict.gate}: {verdict.detail}")
+    print()
+    if unproven:
+        print(
+            f"{len(unproven)} of {len(verdicts)} gate(s) were not shown to fail. "
+            "Each is either mis-declared or detecting nothing.",
+        )
+        return 1
+    print(f"all {len(verdicts)} gate(s) shown to fail on their declared mutation")
+    return 0

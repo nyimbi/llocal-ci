@@ -59,6 +59,22 @@ class Gate:
     #: one, and pointing both at the same database makes one of them fail for a
     #: reason that has nothing to do with the code under test.
     env: dict[str, str] = field(default_factory=dict)
+    #: Seconds this gate may run before it is killed. `None` means the runner's
+    #: default. A gate with no bound holds the run forever, and a run that never
+    #: ends enforces nothing and says nothing.
+    timeout: float | None = None
+    #: Gates that must complete before this one starts. Without this, ordering
+    #: is positional — `db-prepare` runs first only because of where it sits in
+    #: the file — and inserting a gate in the wrong place silently reorders the
+    #: run.
+    depends_on: tuple[str, ...] = ()
+    #: Path globs this gate's verdict depends on. A run may then select only
+    #: the gates a diff can affect. Empty means "always run", which is the safe
+    #: default: an undeclared input is one the tool must not assume unchanged.
+    touches: tuple[str, ...] = ()
+    #: A mutation that must make this gate fail, applied in a scratch worktree.
+    #: A gate that has never been watched failing is not evidence it can fail.
+    falsify: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -163,6 +179,22 @@ def load(path: Path) -> Project:
             isinstance(k, str) and isinstance(v, str) for k, v in gate_env.items()
         ):
             raise ConfigError(f"{where} ({name}): `env` must be a table of string values.")
+        timeout = entry.get("timeout")
+        if timeout is not None and (not isinstance(timeout, int | float) or timeout <= 0):
+            raise ConfigError(
+                f"{where} ({name}): `timeout` must be a positive number of seconds. "
+                "A zero or negative bound would kill the gate before it could report."
+            )
+        depends_on = _string_tuple(entry, "depends_on", where, name)
+        touches = _string_tuple(entry, "touches", where, name)
+        falsify = entry.get("falsify", {})
+        if not isinstance(falsify, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in falsify.items()
+        ):
+            raise ConfigError(
+                f"{where} ({name}): `falsify` must be a table of string values "
+                "(e.g. `{ file = \"x.py\", find = \"...\", replace = \"...\" }`)."
+            )
         gates.append(
             Gate(
                 name=name,
@@ -172,7 +204,55 @@ def load(path: Path) -> Project:
                 needs=tuple(needs),
                 uses=uses.strip() if uses else "",
                 env=dict(gate_env),
+                timeout=float(timeout) if timeout is not None else None,
+                depends_on=depends_on,
+                touches=touches,
+                falsify=dict(falsify),
             )
         )
 
+    _validate_dependencies(gates, path)
     return Project(project=project, gates=tuple(gates), env=dict(env), source=path)
+
+
+def _string_tuple(entry: dict, key: str, where: str, name: str) -> tuple[str, ...]:
+    value = entry.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ConfigError(f"{where} ({name}): `{key}` must be a list of strings.")
+    return tuple(value)
+
+
+def _validate_dependencies(gates: list[Gate], path: Path) -> None:
+    """Every `depends_on` must name a gate that exists, and the graph must be
+    acyclic.
+
+    Both are checked at load, before any gate runs. An unknown dependency
+    silently dropping an ordering constraint, or a cycle discovered by a
+    scheduler mid-run, are the two ways a dependency graph fails — and a cycle
+    found at run time is a hang, which is indistinguishable from a slow gate.
+    """
+    known = {g.name for g in gates}
+    for gate in gates:
+        unknown = [d for d in gate.depends_on if d not in known]
+        if unknown:
+            raise ConfigError(
+                f"{path}: gate {gate.name!r} depends on {unknown}, which "
+                f"{'is' if len(unknown) == 1 else 'are'} not declared."
+            )
+        if gate.name in gate.depends_on:
+            raise ConfigError(f"{path}: gate {gate.name!r} depends on itself.")
+
+    remaining = {g.name: set(g.depends_on) for g in gates}
+    while remaining:
+        ready = {n for n, deps in remaining.items() if not deps}
+        if not ready:
+            cycle = " -> ".join(sorted(remaining))
+            raise ConfigError(
+                f"{path}: `depends_on` contains a cycle among {cycle}. "
+                "A cycle cannot be scheduled; a scheduler that met one mid-run "
+                "would hang, and a hang is indistinguishable from a slow gate."
+            )
+        for name in ready:
+            del remaining[name]
+        for deps in remaining.values():
+            deps -= ready

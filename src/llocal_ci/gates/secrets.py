@@ -43,6 +43,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+class ScanError(RuntimeError):
+    """gitleaks could not be run or produced no usable report."""
+
+
 @dataclass(frozen=True)
 class Canary:
     name: str
@@ -56,7 +60,7 @@ def _binary() -> str:
         return explicit
     found = shutil.which("gitleaks")
     if not found:
-        raise RuntimeError(
+        raise ScanError(
             "gitleaks not found. Install it, or set GITLEAKS_BIN.\n"
             "  macOS:  brew install gitleaks\n"
             "  or:     https://github.com/gitleaks/gitleaks/releases"
@@ -65,7 +69,16 @@ def _binary() -> str:
 
 
 def scan(directory: Path, config: Path) -> set[str]:
-    """The basenames of files gitleaks flagged under `directory`."""
+    """The basenames of files gitleaks flagged under `directory`.
+
+    Raises `ScanError` when gitleaks did not produce a report. The absence of a
+    report is not evidence of a clean tree: gitleaks is asked for JSON at a
+    path it chooses, and a run that failed to write one — an unreadable source,
+    a bad config path, an internal error that still exits 0 or 1 — previously
+    returned the empty set, which reads as "no findings". The whole design of
+    this gate is that a scanner must be *shown* to work; treating a missing
+    report as a pass is the same defect one layer down.
+    """
     binary = _binary()
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "report.json"
@@ -89,12 +102,21 @@ def scan(directory: Path, config: Path) -> set[str]:
         )
         # gitleaks exits 1 when it finds something; that is not an error here.
         if proc.returncode not in (0, 1):
-            raise RuntimeError(
+            raise ScanError(
                 f"gitleaks exited {proc.returncode}\n{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}"
             )
         if not report.is_file():
-            return set()
-        findings = json.loads(report.read_text() or "[]")
+            raise ScanError(
+                f"gitleaks exited {proc.returncode} but wrote no report to {report}. "
+                "A scan that produced no report verified nothing; treating it as zero "
+                f"findings would report a clean tree.\n{proc.stdout[-1000:]}"
+            )
+        try:
+            findings = json.loads(report.read_text() or "[]")
+        except json.JSONDecodeError as exc:
+            raise ScanError(f"gitleaks report is not JSON: {exc}") from None
+    if not isinstance(findings, list):
+        raise ScanError("gitleaks report is not a JSON array")
     return {Path(f["File"]).name for f in findings}
 
 
@@ -122,9 +144,6 @@ def _tracked_tree(root: Path) -> Path:
     A project without git raises, and the caller reports it rather than
     silently scanning the wrong set.
     """
-    import shutil
-    import subprocess
-
     listing = subprocess.run(
         ["git", "ls-files", "-z"],
         cwd=root,
@@ -133,7 +152,7 @@ def _tracked_tree(root: Path) -> Path:
         check=False,
     )
     if listing.returncode != 0:
-        raise RuntimeError("not a git repository; cannot determine the tracked files")
+        raise ScanError("not a git repository; cannot determine the tracked files")
 
     staging = Path(tempfile.mkdtemp(prefix="llocal-ci-secrets-"))
     for raw in listing.stdout.split(b"\0"):
@@ -168,7 +187,14 @@ def run(root: Path, config_rel: str, canaries: list[Canary], paths: list[str]) -
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             (directory / "sample.py").write_text(canary.body + "\n")
-            got = "sample.py" in scan(directory, config)
+            try:
+                got = "sample.py" in scan(directory, config)
+            except ScanError as exc:
+                # A scanner that could not run is a failure of this gate, not a
+                # canary result. Report it as the gate's own structured error
+                # rather than letting a traceback stand in for a message.
+                print(f"ERROR: {exc}")
+                return 2
         ok = got is canary.flag
         expected = "flagged" if canary.flag else "not flagged"
         actual = "flagged" if got else "not flagged"
@@ -179,20 +205,22 @@ def run(root: Path, config_rel: str, canaries: list[Canary], paths: list[str]) -
     # set to scan; "." means all of it.
     try:
         staging = _tracked_tree(root)
-    except RuntimeError as exc:
+    except ScanError as exc:
         print(f"ERROR: {exc}")
         return 2
     try:
         for rel in paths:
             target = staging if rel in (".", "") else staging / rel
-            flagged = scan(target, config)
+            try:
+                flagged = scan(target, config)
+            except ScanError as exc:
+                print(f"ERROR: {exc}")
+                return 2
             print(f"  {'PASS' if not flagged else 'FAIL'}  scan {rel}: {len(flagged)} finding(s)")
             if flagged:
                 print(f"        {sorted(flagged)}")
             failures += bool(flagged)
     finally:
-        import shutil
-
         shutil.rmtree(staging, ignore_errors=True)
 
     if failures:
@@ -208,14 +236,19 @@ def run(root: Path, config_rel: str, canaries: list[Canary], paths: list[str]) -
     return 0
 
 
-def _from_config(root: Path) -> tuple[str, list[Canary], list[str]]:
-    """Read the `[secrets]` table from the project's ci.toml."""
+def _from_config(root: Path, config_path: Path | None = None) -> tuple[str, list[Canary], list[str]]:
+    """Read the `[secrets]` table from the project's config.
+
+    `config_path` is the file the CLI loaded, so `--config` does not leave this
+    gate reading a different file than the registry came from.
+    """
     import tomllib
 
-    raw = tomllib.loads((root / "ci.toml").read_text(encoding="utf-8"))
+    path = config_path or (root / "ci.toml")
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
     table = raw.get("secrets")
     if not isinstance(table, dict):
-        raise ValueError("ci.toml has no [secrets] table")
+        raise ValueError(f"{path} has no [secrets] table")
     config = table.get("config", ".gitleaks.toml")
     paths = table.get("paths", ["."])
     canaries = [
@@ -230,10 +263,11 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(prog="llocal-ci secrets")
     parser.add_argument("--project-root", default=".")
+    parser.add_argument("--config", default=None, help="the ci.toml the CLI loaded")
     args = parser.parse_args(argv)
     root = Path(args.project_root).resolve()
     try:
-        config, canaries, paths = _from_config(root)
+        config, canaries, paths = _from_config(root, Path(args.config) if args.config else None)
     except (OSError, ValueError, KeyError) as exc:
         print(f"secrets config error: {exc}")
         return 2

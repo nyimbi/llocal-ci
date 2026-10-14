@@ -16,9 +16,13 @@ The rules this encodes, each one a defect that shipped somewhere:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import signal
 import subprocess
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,6 +34,42 @@ from .registry import Decision
 #: add more through `[env]`, but these are the ones a schema-mutating gate
 #: reads, so they are checked by name.
 GUARDED_VARS = ("DATABASE_URL", "TEST_DATABASE_URL", "ADMIN_DATABASE_URL")
+
+#: Suffixes that mark a variable as naming a datastore. Any variable matching
+#: one of these is guarded, whether or not it is in `GUARDED_VARS` — a project
+#: that adds `REPLICA_DATABASE_URL` must not have to remember to tell the tool.
+GUARDED_SUFFIXES = ("_DATABASE_URL", "_DSN", "_CONN", "_CONNINFO", "_URL")
+
+#: Variables a gate receives beyond its declared env. Everything else in the
+#: operator's environment is withheld: a gate is an arbitrary shell command
+#: from a repository file, and inheriting the whole environment hands it every
+#: credential the operator has exported. The guard inspects three names while
+#: the gate could read all of them.
+ENV_ALLOWLIST = (
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TERM",
+    "SHELL",
+    "USER",
+    "LOGNAME",
+    "PWD",
+    "TZ",
+    "VIRTUAL_ENV",
+    "UV_CACHE_DIR",
+    "CI",
+    "ENVIRONMENT",
+    "DEBUG",
+    "PYTHONPATH",
+    "PYTHONHASHSEED",
+    "PYTHONDONTWRITEBYTECODE",
+    "GITLEAKS_BIN",
+)
 
 #: Variable families the dynamic loader reads, and which macOS's SIP strips when
 #: a *protected* binary (`/bin/sh`, `make`) execs a child. The runner runs every
@@ -44,6 +84,12 @@ LOADER_VARS = ("DYLD_FALLBACK_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "LD_LIBRARY_PA
 
 TAIL_LINES = 40
 
+#: How long a gate may run before it is killed. A gate that blocks on a prompt,
+#: a socket read with no deadline, or a deadlock otherwise holds the run
+#: forever, and every gate behind it never runs. That is this tool's own defect
+#: class one level up: the operator's only signal is a quiet terminal.
+DEFAULT_TIMEOUT = 1800.0
+
 
 @dataclass
 class Result:
@@ -53,11 +99,19 @@ class Result:
     reason: str = ""
     log: Path | None = None
     detail: str = ""
+    timed_out: bool = False
 
 
 @dataclass
 class Run:
     results: list[Result] = field(default_factory=list)
+    #: `YYYYMMDDTHHMMSS-<sha>`, identifying this run's directory. Every run
+    #: writes its own, so the evidence of a failing run is not destroyed by the
+    #: re-run you did to read it.
+    run_id: str = ""
+    run_dir: Path | None = None
+    started: str = ""
+    finished: str = ""
 
     @property
     def failed(self) -> list[Result]:
@@ -85,17 +139,69 @@ class Run:
             return 1
         return 0
 
+    def as_dict(self, project: str = "", config: str = "") -> dict:
+        """The run as a document, for `--json`.
+
+        Every consumer of this tool is a shell script and none of them can read
+        prose; the reporting was honest and human-only.
+        """
+        return {
+            "run_id": self.run_id,
+            "project": project,
+            "config": config,
+            "started": self.started,
+            "finished": self.finished,
+            "exit_code": self.exit_code(),
+            "counts": {
+                "passed": len(self.passed),
+                "failed": len(self.failed),
+                "skipped": len(self.skipped),
+            },
+            "gates": [
+                {
+                    "name": r.name,
+                    "status": r.status,
+                    "seconds": round(r.seconds, 3),
+                    "reason": r.reason,
+                    "detail": r.detail,
+                    "timed_out": r.timed_out,
+                    "log": str(r.log) if r.log else None,
+                }
+                for r in self.results
+            ],
+        }
+
 
 def _tail(path: Path, lines: int = TAIL_LINES) -> str:
+    """The last `lines` lines of a log, in O(lines) memory.
+
+    A `read_text().splitlines()[-40:]` materialises the whole file to display
+    forty lines. A gate that prints a stack-trace loop or a verbose test run
+    writes hundreds of megabytes, and the tail is what gets held in memory for
+    it. `deque(maxlen=...)` keeps only the window.
+    """
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            window = deque(handle, maxlen=lines)
     except OSError:
         return ""
-    return "\n".join(text.splitlines()[-lines:])
+    return "".join(window).rstrip("\n")
 
 
-def _log_name(name: str) -> str:
-    return "".join(c if c.isalnum() or c in "-_." else "_" for c in name) + ".log"
+def _log_name(name: str, taken: set[str] | None = None) -> str:
+    """A log filename for a gate, unique among `taken`.
+
+    Sanitising is not injective — `a-b` and `a_b` both become `a_b` — so two
+    distinct gate names can address one log file and the second gate's output
+    silently replaces the first's. Gate names are unique; their sanitisations
+    are not. A disambiguating digest is appended on collision.
+    """
+    safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in name)
+    candidate = safe + ".log"
+    if taken is None or candidate not in taken:
+        return candidate
+    digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
+    return f"{safe}.{digest}.log"
 
 
 def _prefix_loader_vars(command: str, env: dict[str, str]) -> str:
@@ -125,6 +231,64 @@ def _prefix_loader_vars(command: str, env: dict[str, str]) -> str:
     return " ".join(parts) + " " + command
 
 
+def build_env(project: Project, gate_env: dict[str, str]) -> dict[str, str]:
+    """The environment a gate runs in.
+
+    Precedence, weakest first: the allowlisted part of the operator's
+    environment, then the project's `[env]` defaults, then the gate's own
+    `env`. A gate's `env` is a *requirement* — "this suite needs this
+    database" — so it wins over ambient state: a developer with a dev
+    `DATABASE_URL` exported must not have a `drop_all`-ing service suite run
+    against it.
+
+    The operator's environment is filtered through `ENV_ALLOWLIST` rather than
+    passed whole. A gate is an arbitrary shell command read from a repository
+    file; handing it every exported credential is a control that exists and is
+    not applied — the guard inspects three DSN names while the gate can read
+    all of them. `LOADER_VARS` are included so the loader path survives to the
+    prefix step.
+    """
+    inherited = {
+        key: os.environ[key]
+        for key in (*ENV_ALLOWLIST, *LOADER_VARS)
+        if key in os.environ
+    }
+    merged = {**inherited, **project.env, **gate_env}
+    merged.setdefault("ENVIRONMENT", "test")
+    merged.setdefault("DEBUG", "false")
+    return merged
+
+
+def _guarded_names(env: dict[str, str]) -> list[str]:
+    """Every variable in `env` that names a datastore.
+
+    The three names in `GUARDED_VARS` plus anything matching
+    `GUARDED_SUFFIXES`. A project that adds `REPLICA_DATABASE_URL` gets the
+    guard without editing the tool; enumerating a fixed three is how a
+    credential-bearing variable slips past a control written to catch exactly
+    it.
+    """
+    names: set[str] = set(GUARDED_VARS)
+    names.update(k for k in env if k.endswith(GUARDED_SUFFIXES))
+    return sorted(names)
+
+
+def _kill_group(proc: subprocess.Popen) -> None:
+    """Kill a gate and everything it spawned.
+
+    Gates run through `shell=True`, so the direct child is a shell and the real
+    work is its grandchild. `proc.kill()` leaves `pytest` running against the
+    same database, and the *next* run then fails with a deadlock in a table it
+    never touches — a self-inflicted concurrency bug that reads as a real one.
+    The child is started in its own session, so the whole group can be signalled
+    at once.
+    """
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):  # already gone
+        proc.kill()
+
+
 def run_gates(
     project: Project,
     decisions: list[Decision],
@@ -132,78 +296,226 @@ def run_gates(
     run_dir: Path,
     canary: bool = False,
     only: str | None = None,
+    events: bool = False,
+    quiet: bool = False,
 ) -> Run:
-    """Execute the decisions in order, guarding DSNs before any command."""
+    """Execute the decisions in order, guarding DSNs before any command.
+
+    `quiet` suppresses the human progress lines so a machine-readable mode has
+    clean stdout — the events or the JSON document are the output then, and
+    prose interleaved with them makes both unparseable.
+    """
+    def say(line: str) -> None:
+        # `events` implies quiet: one JSON object per line is not a format that
+        # tolerates prose interleaved with it, and a consumer that has to skip
+        # human lines to parse the stream is a consumer that will get it wrong.
+        if not quiet and not events:
+            print(line)
     run_dir.mkdir(parents=True, exist_ok=True)
+    # Gate logs hold whatever the gate printed, which for a failing suite can
+    # include credential material. The run dir is the tool's own, so it states
+    # its own ignore rule rather than relying on every project's `.gitignore`.
+    ignore = run_dir / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")
+
     outcome = Run()
+    outcome.run_id = _new_run_id(project.source.parent if project.source else None)
+    logs_dir = run_dir / outcome.run_id
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    outcome.run_dir = logs_dir
+    outcome.started = _utcnow()
+    taken_logs: set[str] = set()
 
     for decision in decisions:
         gate = decision.gate
         if only and gate.name != only:
             continue
         if not decision.run:
-            print(f"  SKIP  {gate.name}: {decision.reason}")
+            say(f"  SKIP  {gate.name}: {decision.reason}")
             outcome.results.append(Result(gate.name, "SKIP", 0.0, reason=decision.reason))
+            _emit(events, {"event": "skip", "gate": gate.name, "reason": decision.reason})
             continue
 
-        # Precedence, weakest first: the project's `[env]` defaults, then the
-        # operator's environment (so a run can be pointed at another cluster or
-        # a guard canary without editing the committed config), then the gate's
-        # own `env`. A gate's `env` is a *requirement* — "this suite needs this
-        # database" — so it wins over ambient state: a developer with a dev
-        # `DATABASE_URL` exported must not have a `drop_all`-ing service suite
-        # run against it.
-        gate_env = {
-            **project.env,
-            **os.environ,
-            **gate.env,
-            "ENVIRONMENT": os.environ.get("ENVIRONMENT", "test"),
-            "DEBUG": os.environ.get("DEBUG", "false"),
-        }
+        gate_env = build_env(project, gate.env)
 
         # The guard, before anything executes. A refusal is a FAIL. Run it on
         # the gate's *effective* env: a gate that overrides a DSN is exactly
         # the case the guard exists for, and checking only the project defaults
         # would let a per-gate override reach production.
         try:
-            for var in GUARDED_VARS:
+            for var in _guarded_names(gate_env):
                 if var in gate_env:
                     gate_env[var] = guard_dsn(var, gate_env.get(var), project=project.project)
         except GuardError as exc:
-            print(f"  FAIL  {gate.name}: {exc}")
+            say(f"  FAIL  {gate.name}: {exc}")
             outcome.results.append(Result(gate.name, "FAIL", 0.0, detail=str(exc)))
+            _emit(events, {"event": "fail", "gate": gate.name, "detail": str(exc)})
             continue
 
-        log = run_dir / _log_name(gate.name)
+        log = logs_dir / _log_name(gate.name, taken_logs)
+        taken_logs.add(log.name)
         command = "false" if canary else gate.run
         command = _prefix_loader_vars(command, gate_env)
-        print(f"  RUN   {gate.name} — {gate.proves or gate.run}")
+        timeout = gate.timeout if gate.timeout is not None else DEFAULT_TIMEOUT
+        say(f"  RUN   {gate.name} — {gate.proves or gate.run}")
+        _emit(events, {"event": "start", "gate": gate.name, "command": command, "timeout": timeout})
         started = time.monotonic()
         with log.open("w", encoding="utf-8") as handle:
-            proc = subprocess.run(
+            proc = subprocess.Popen(
                 command,
                 shell=True,
                 cwd=project.source.parent if project.source else None,
                 stdout=handle,
                 stderr=subprocess.STDOUT,
                 env=gate_env,
+                # Its own session, so a timeout can signal the whole tree the
+                # gate spawned rather than just the shell.
+                start_new_session=True,
             )
+            try:
+                returncode = proc.wait(timeout=timeout)
+                timed_out = False
+            except subprocess.TimeoutExpired:
+                _kill_group(proc)
+                proc.wait()
+                returncode, timed_out = -9, True
         elapsed = time.monotonic() - started
 
-        if proc.returncode == 0:
-            print(f"  PASS  {gate.name} ({elapsed:.1f}s)")
+        if timed_out:
+            say(f"  FAIL  {gate.name} (timeout after {timeout:.0f}s)")
+            say(f"        log: {log}")
+            outcome.results.append(
+                Result(
+                    gate.name,
+                    "FAIL",
+                    elapsed,
+                    log=log,
+                    detail=f"timeout after {timeout:.0f}s",
+                    timed_out=True,
+                )
+            )
+            _emit(events, {"event": "fail", "gate": gate.name, "seconds": elapsed, "timed_out": True})
+            continue
+
+        if returncode == 0:
+            say(f"  PASS  {gate.name} ({elapsed:.1f}s)")
             outcome.results.append(Result(gate.name, "PASS", elapsed, log=log))
+            _emit(events, {"event": "pass", "gate": gate.name, "seconds": round(elapsed, 3)})
         else:
-            print(f"  FAIL  {gate.name} (exit {proc.returncode}, {elapsed:.1f}s)")
-            print(f"        log: {log}")
+            say(f"  FAIL  {gate.name} (exit {returncode}, {elapsed:.1f}s)")
+            say(f"        log: {log}")
             tail = _tail(log)
             if tail:
-                print("        " + "\n        ".join(tail.splitlines()))
+                say("        " + "\n        ".join(tail.splitlines()))
             outcome.results.append(
-                Result(gate.name, "FAIL", elapsed, log=log, detail=f"exit {proc.returncode}")
+                Result(gate.name, "FAIL", elapsed, log=log, detail=f"exit {returncode}")
+            )
+            _emit(
+                events,
+                {"event": "fail", "gate": gate.name, "seconds": round(elapsed, 3), "exit": returncode},
             )
 
+    outcome.finished = _utcnow()
     return outcome
+
+
+def _utcnow() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _new_run_id(root: Path | None) -> str:
+    """`<utc-stamp>-<tree-hash>`, so two runs never share a directory.
+
+    The tree hash — not the commit — is the identity of what was verified: a
+    run on a dirty tree verified something no commit describes.
+    """
+    from datetime import datetime, timezone
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+    return f"{stamp}-{tree_hash(root)}"
+
+
+def tree_hash(root: Path | None) -> str:
+    """A digest of the tracked working tree, or `nogit` outside a repository."""
+    if root is None:
+        return "nogit"
+    try:
+        status = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return "nogit"
+    if head.returncode != 0:
+        return "nogit"
+    digest = hashlib.sha256()
+    digest.update(head.stdout.strip().encode())
+    digest.update(status.stdout.encode())
+    return digest.hexdigest()[:8]
+
+
+def _emit(enabled: bool, event: dict) -> None:
+    """One JSON object per line, for a watcher.
+
+    The stdout is already line-buffered (`cli.py`), which was added so a
+    redirected run reports progress; this makes the output worth consuming by
+    something other than a human.
+    """
+    if enabled:
+        print(json.dumps(event, sort_keys=True), flush=True)
+
+
+def write_manifest(run: Run, project: Project, config: Path) -> Path | None:
+    """Record what produced this run's verdict, beside its logs.
+
+    "Which code produced this green" is unanswerable without it — and the
+    identity that matters is the tree, not the commit, because a run on a dirty
+    tree verified something no commit describes.
+    """
+    if not run.run_dir:
+        return None
+    manifest = {
+        **run.as_dict(project.project, str(config)),
+        "tree": tree_hash(project.source.parent if project.source else None),
+        "config_sha256": _file_digest(config),
+        "env": {k: _redact_env(k, v) for k, v in sorted(project.env.items())},
+    }
+    path = run.run_dir / "manifest.json"
+    path.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+    return path
+
+
+def _file_digest(path: Path) -> str:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    except OSError:
+        return ""
+
+
+def _redact_env(key: str, value: str) -> str:
+    """A declared env value, with anything credential-shaped masked."""
+    if any(word in key.upper() for word in ("PASSWORD", "SECRET", "TOKEN", "KEY")):
+        return "***"
+    return guard_redact(value)
+
+
+def guard_redact(value: str) -> str:
+    from .guard import _redact
+
+    return _redact(value) if "://" in value else value
 
 
 def summarize(run: Run) -> None:

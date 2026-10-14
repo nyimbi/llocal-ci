@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import json
+import shlex
 import sys
 from pathlib import Path
 
 from . import config as config_mod
 from .config import TIERS, ConfigError, Project
-from .registry import decide
-from .runner import run_gates, summarize
+from .registry import EndpointError, configured_endpoint, decide
+from .runner import run_gates, summarize, write_manifest
 
 #: Gates the tool ships, declared in ci.toml as `uses = "<name>"`. Resolved to
 #: a `python -m` invocation of the shipped module, so a project never copies
@@ -21,8 +23,13 @@ LIBRARY = {
 }
 
 
-def _resolve_uses(project: Project) -> Project:
-    """Replace each `uses = "<name>"` gate's command with the shipped module."""
+def _resolve_uses(project: Project, config_path: Path) -> Project:
+    """Replace each `uses = "<name>"` gate's command with the shipped module.
+
+    The resolved command carries `--config`, so the gate reads the same file the
+    registry came from. Without it the CLI parses one file while the gate parses
+    a literal `ci.toml`, and the divergence is silent until the two differ.
+    """
     resolved = []
     for gate in project.gates:
         if not gate.uses:
@@ -34,7 +41,10 @@ def _resolve_uses(project: Project) -> Project:
                 f"gate {gate.name!r}: `uses = {gate.uses!r}` is not a gate this tool ships. "
                 f"Known: {', '.join(sorted(LIBRARY))}."
             )
-        command = f'{sys.executable} -m {module} --project-root "$PWD"'
+        command = (
+            f'{sys.executable} -m {module} --project-root "$PWD" '
+            f"--config {shlex.quote(str(config_path))}"
+        )
         resolved.append(dataclasses.replace(gate, run=command))
     return dataclasses.replace(project, gates=tuple(resolved))
 
@@ -51,7 +61,11 @@ def _parser() -> argparse.ArgumentParser:
         choices=TIERS,
         help="which tier to run (default includes fast)",
     )
-    parser.add_argument("--only", default=None, help="run one gate by name")
+    parser.add_argument(
+        "--only",
+        default=None,
+        help="run one gate by name, whatever its tier (overrides --tier)",
+    )
     parser.add_argument(
         "--canary",
         action="store_true",
@@ -59,6 +73,23 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--list", action="store_true", help="list gates and exit")
     parser.add_argument("--run-dir", default=None, help="where gate logs are written")
+    parser.add_argument("--json", action="store_true", help="emit the run as JSON")
+    parser.add_argument(
+        "--events",
+        action="store_true",
+        help="emit one JSON object per line as gates start and finish",
+    )
+    parser.add_argument(
+        "--falsify",
+        action="store_true",
+        help="prove each gate can fail, by applying its declared `falsify` mutation",
+    )
+    parser.add_argument(
+        "--touches",
+        default=None,
+        metavar="BASE",
+        help="run only gates whose declared `touches` globs a `BASE..HEAD` diff affects",
+    )
     return parser
 
 
@@ -76,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     path = Path(args.config).resolve()
 
     try:
-        project = _resolve_uses(config_mod.load(path))
+        project = _resolve_uses(config_mod.load(path), path)
     except ConfigError as exc:
         print(f"ci.toml error: {exc}", file=sys.stderr)
         return 2
@@ -89,19 +120,61 @@ def main(argv: list[str] | None = None) -> int:
             print(str(exc), file=sys.stderr)
             return 2
 
+    if args.touches:
+        from .select import affected
+
+        gates = affected(gates, path.parent, args.touches)
+
+    # A capability endpoint that cannot be parsed is a config error, reported
+    # before any gate runs. Validated here at the boundary rather than relying
+    # on the probe: `Probe` is `Callable[[str], bool]`, so the probe must stay
+    # total, and a total probe cannot report a typo — it can only report
+    # unavailability, which would read as an honest skip for a config mistake.
+    if any("spicedb" in gate.needs for gate in gates):
+        try:
+            configured_endpoint()
+        except EndpointError as exc:
+            print(f"capability error: SPICEDB_ENDPOINT: {exc}", file=sys.stderr)
+            return 2
+
+    decisions = decide(gates)
+
     if args.list:
         for gate in gates:
-            print(f"{gate.tier:9} {gate.name:22} {gate.proves or gate.run}")
+            depends = f" after {','.join(gate.depends_on)}" if gate.depends_on else ""
+            print(f"{gate.tier:9} {gate.name:22} {gate.proves or gate.run}{depends}")
         return 0
 
-    print(f"llocal-ci — {project.project} — tier {args.tier} ({len(gates)} gates)")
-    print(f"config: {path}")
-    print()
+    if args.falsify:
+        from .falsify import falsify_all
+
+        return falsify_all(
+            project,
+            gates,
+            path.parent,
+            run_dir=Path(args.run_dir) if args.run_dir else None,
+        )
+
+    if not args.events and not args.json:
+        print(f"llocal-ci — {project.project} — tier {args.tier} ({len(gates)} gates)")
+        print(f"config: {path}")
+        print()
 
     run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
-    decisions = decide(gates)
-    outcome = run_gates(project, decisions, run_dir=run_dir, canary=args.canary, only=args.only)
-    summarize(outcome)
+    outcome = run_gates(
+        project,
+        decisions,
+        run_dir=run_dir,
+        canary=args.canary,
+        events=args.events,
+        quiet=args.events or args.json,
+    )
+    write_manifest(outcome, project, path)
+
+    if args.json:
+        print(json.dumps(outcome.as_dict(project.project, str(path)), indent=2, sort_keys=True))
+    elif not args.events:
+        summarize(outcome)
 
     # Asked to run something, ran nothing: that is a failure, not a pass. A
     # runner that exits 0 having verified nothing is the whole defect class.
