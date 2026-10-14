@@ -140,6 +140,30 @@ excluded from every rate: a gate cached 400 times and run twice has two samples,
 and a "has not failed in 402 runs" suspicion built on cache hits is built on
 nothing.
 
+`--clusters` groups failures across the history by normalised cause. The per-run
+view can say "this gate failed"; it cannot say whether that is the fortieth time
+the same defect came back or the first time a new one arrived, and those call for
+different responses. Signatures survive what differs between two runs of one
+defect — a timestamp, an absolute temp path, a pid, a duration — so a defect that
+returns is one row and not forty.
+
+```bash
+llocal-ci --clusters
+# gate                 count  runs  first seen           cause
+# integration              4     4  2026-09-02T09:14:11Z FAILED tests/test_orders<n> at <n> (<n>)
+# e2e                      1     1  2026-09-23T09:11:22Z ConnectionRefusedError: [Errno 111] Connection refused to p…
+#
+# 1 cause(s) failed in every run they appeared in. Re-running will not clear
+# them: they are chronic, not intermittent.
+```
+
+Two numbers, not one. `count` is how many times the cause appeared and `runs` is
+how many runs it appeared in — 4 failures across 4 runs is a defect no re-run
+clears, and 4 across 20 is one that comes and goes. Only the first is called
+chronic, and a cause seen once is never called chronic: 1 failure in 1 run
+satisfies "failed in every run it appeared in" vacuously, and the honest reading
+of that is "this gate is failing right now". `--only <gate>` scopes the walk.
+
 `--coverage` finds the holes two gates both appear to cover. Every result records
 a digest of the content of the files its gate declared it `touches`, so two gates
 that claim the same `proves` and whose inputs *never moved together* are two

@@ -222,6 +222,14 @@ def _parser() -> argparse.ArgumentParser:
         help="show per-gate history (pass rate, flake, duration trend) and exit",
     )
     parser.add_argument(
+        "--clusters",
+        action="store_true",
+        help=(
+            "group failures across the history by normalised cause, so a chronic "
+            "one is distinguishable from a new one, and exit"
+        ),
+    )
+    parser.add_argument(
         "--order",
         action="store_true",
         help="propose `depends_on` edges from co-failure in the history, and exit",
@@ -457,6 +465,41 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     path = Path(args.config).resolve()
+
+    # The history questions — what failed, why, how often — are about the run
+    # directory, not about the gate set, so they are answered before the config
+    # is read. `--clusters` in particular is the command an operator reaches for
+    # on a tree whose config this build refuses: a chronic failure and a config
+    # this build cannot parse are two findings, and one must not hide the other.
+    if args.clusters:
+        from .history import clusters as cluster_failures
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        found = cluster_failures(run_dir, gate=args.only or "")
+        if not found:
+            print(f"no failures in the history under {run_dir} to cluster")
+            return 0
+        print(f"{'gate':20} {'count':>5} {'runs':>5}  {'first seen':20} cause")
+        for cluster in found:
+            cause = cluster.causes[0] if cluster.causes else ""
+            if len(cause) > 60:
+                cause = cause[:59] + "…"
+            print(
+                f"{cluster.gate:20} {cluster.count:>5} {len(cluster.runs):>5}  "
+                f"{cluster.first_seen:20} {cause}"
+            )
+            # Only worth printing when it is a different claim from the row: a
+            # second example that reads the same as the first is noise dressed
+            # as evidence.
+            for extra in cluster.causes[1:]:
+                print(f"{'':20} {'':>5} {'':>5}  {'':20} {extra[:60]}")
+        chronic = [c for c in found if c.chronic]
+        if chronic:
+            print(
+                f"\n{len(chronic)} cause(s) failed in every run they appeared in. Re-running "
+                "will not clear them: they are chronic, not intermittent."
+            )
+        return 0
 
     try:
         project = _resolve_uses(config_mod.load(path), path)

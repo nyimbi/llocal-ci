@@ -37,7 +37,18 @@ _NOISE = (
     # than none: it reports every recurrence as new.
     re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?"),
     re.compile(r"\b0x[0-9a-fA-F]{6,}\b"),  # addresses
-    re.compile(r"\b\d+\.\d{3,}s?\b"),  # durations
+    # Durations, split by whether the log spells the unit. With a unit it is
+    # unambiguously a duration and any precision normalises: the original
+    # `\d+\.\d{3,}` required three decimals, and pytest prints two (`0.12s`),
+    # so the pattern written to stop a duration splitting one defect in two
+    # matched almost nothing it was written for. A normaliser that does not
+    # normalise is worse than none — it reports every recurrence as new.
+    re.compile(r"\b\d+(?:\.\d+)?\s?(?:ms|s)\b"),
+    # Bare high-precision floats, kept as they were. Not widened to two
+    # decimals on purpose: without a unit, `3.14` is a value under test rather
+    # than a duration, and normalising it would merge two different assertion
+    # failures into one cluster and report one cause where there are two.
+    re.compile(r"\b\d+\.\d{3,}\b"),
     # The leading group must be optional: `/tmp/x` has no component before
     # `/tmp`, so requiring one made this match nothing at all.
     re.compile(r"(?:/[\w.\-]+)*/(?:tmp|private/var|var/folders)/\S+"),
@@ -241,6 +252,20 @@ def score(gate: Gate, history: GateHistory | None, *, proven: bool) -> Assessmen
     return Assessment(gate.name, score_value, verdict, tuple(reasons))
 
 
+def normalise(detail: str) -> str:
+    """Strip what differs between two runs of the same failure.
+
+    Split out from `signature` because a digest cannot be read: `--clusters`
+    shows one example per group, and the readable form is the thing that lets an
+    operator disagree with the grouping. A hash-only report asks them to trust a
+    number, which is the same failure as a gate whose evidence is an exit code.
+    """
+    text = detail or ""
+    for pattern in _NOISE:
+        text = pattern.sub("<n>", text)
+    return " ".join(text.split())
+
+
 def signature(detail: str) -> str:
     """A stable digest of a failure, so "the same failure" is decidable.
 
@@ -249,11 +274,7 @@ def signature(detail: str) -> str:
     reports every recurrence as new, and the operator learns to ignore the
     classification.
     """
-    text = detail or ""
-    for pattern in _NOISE:
-        text = pattern.sub("<n>", text)
-    text = " ".join(text.split())
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha256(normalise(detail).encode("utf-8")).hexdigest()[:12]
 
 
 def _manifests(run_dir: Path) -> list[dict]:
@@ -338,6 +359,125 @@ def seen_before(run_dir: Path, gate: str, detail: str, *, exclude_run: str = "")
                 if signature(f"{entry.get('detail','')} {entry.get('log','')}") == sig:
                     return True
     return False
+
+
+#: How many failures of one cause before it is called chronic. One failure in
+#: one run satisfies "failed in every run it appeared in" vacuously, and the
+#: honest reading of that is "this gate is failing right now" — D24's `NEW`.
+MIN_CHRONIC = 2
+
+
+@dataclass(frozen=True)
+class Cluster:
+    """One recurring cause, with the runs it appeared in.
+
+    `count` and `runs` are kept apart on purpose: 40 failures of one cause across
+    3 runs is a chronic problem, and 40 across 40 runs is one that never got
+    fixed. A single count cannot say which, and it is the one an operator would
+    act on.
+    """
+
+    gate: str
+    signature: str
+    count: int
+    runs: tuple[str, ...]
+    #: Runs in which the gate actually executed — not cached, not skipped. The
+    #: denominator `chronic` needs, and the reason it is carried here rather
+    #: than inferred: `count` is a number of log entries, and a retried gate
+    #: writes two of them in one run.
+    observed: int
+    first_seen: str
+    last_seen: str
+    causes: tuple[str, ...]
+
+    @property
+    def chronic(self) -> bool:
+        """Failed in every run the gate was observed in, more than once.
+
+        The dividing line is a `chronic` cause, which no amount of re-running
+        fixes, versus a recurring one, which is usually an unfixed defect that
+        comes and goes. Both deserve a look; only the first makes "run it again"
+        pointless.
+
+        Two floors, and both are load-bearing. The denominator is *runs*, not
+        entries: a gate retried twice inside one run writes two failing entries,
+        and `len(runs) == count` would call that chronic while a genuinely
+        chronic cause across five runs read as intermittent. And `count >= 2`,
+        because a cause seen once satisfies "failed in every run it appeared in"
+        vacuously — 1 of 1 — and the honest reading of that is "this gate is
+        failing right now", which is D24's `NEW`, not a chronic problem. A
+        predicate that reports a first occurrence as chronic makes the word
+        mean nothing, and it is the one the operator acts on by not re-running.
+        """
+        return self.count >= MIN_CHRONIC and self.observed > 0 and len(self.runs) == self.observed
+
+
+def clusters(run_dir: Path, *, gate: str = "") -> list[Cluster]:
+    """Group failures across the history by normalised cause (D23).
+
+    The per-run view can say "this gate failed". It cannot say whether that is
+    the fortieth time the same defect came back or the first time a new one
+    arrived, and those call for different responses — one is a regression to
+    chase, the other is a known problem that was never fixed. Collapsing them
+    needs the whole history and a signature that survives a timestamp.
+
+    Grouped by `(gate, signature)`, not by signature alone: the same assertion
+    text in two different suites is two different problems, and merging them
+    would report one cause where there are two.
+
+    Sorted by count, descending, so the cause that costs the most attention is
+    first. `causes` holds up to three *distinct* rendered examples: three
+    identical strings say nothing the count did not.
+    """
+    grouped: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+    observed: dict[str, set[str]] = {}
+    for manifest in _manifests(run_dir):
+        run_id = manifest.get("run_id") or manifest["_path"]
+        when = manifest.get("finished") or manifest.get("started") or ""
+        for entry in manifest.get("gates", []):
+            name = entry.get("name", "")
+            if not name or (gate and name != gate):
+                continue
+            # The same statuses `GateHistory.observed` counts. A cached result
+            # says the inputs were unchanged, which is a fact about the tree
+            # rather than about the gate; counting it as an observation would
+            # make a cause look intermittent in proportion to how little the
+            # gate ran.
+            if entry.get("status") in ("PASS", "FAIL", "FLAKY", "UNSTABLE"):
+                observed.setdefault(name, set()).add(run_id)
+            if entry.get("status") != "FAIL":
+                continue
+            rendered = f"{entry.get('detail','')} {entry.get('log','')}".strip()
+            grouped.setdefault((name, signature(rendered)), []).append((run_id, when, rendered))
+
+    out: list[Cluster] = []
+    for (name, sig), hits in grouped.items():
+        runs = tuple(dict.fromkeys(run_id for run_id, _, _ in hits))
+        stamps = [when for _, when, _ in hits if when]
+        causes: list[str] = []
+        for _, _, rendered in hits:
+            text = normalise(rendered)
+            if text and text not in causes:
+                causes.append(text)
+            if len(causes) == 3:
+                break
+        out.append(
+            Cluster(
+                gate=name,
+                signature=sig,
+                count=len(hits),
+                runs=runs,
+                observed=len(observed.get(name, ())),
+                first_seen=min(stamps) if stamps else "",
+                last_seen=max(stamps) if stamps else "",
+                causes=tuple(causes),
+            )
+        )
+    # Most failures first, then by gate and signature so the output is stable
+    # across runs — an unstable order makes two reports of the same history
+    # undiffable, which is how a chronic cause gets missed.
+    out.sort(key=lambda c: (-c.count, c.gate, c.signature))
+    return out
 
 
 def slow_gates(run_dir: Path, factor: float = 2.0) -> dict[str, dict[str, float]]:

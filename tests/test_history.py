@@ -13,6 +13,7 @@ from pathlib import Path
 from llocal_ci.config import Gate
 from llocal_ci.history import (
     GateHistory,
+    clusters,
     load,
     propose_dependencies,
     score,
@@ -374,3 +375,223 @@ def test_the_evidence_is_stated_with_the_edge(tmp_path):
 
 def test_no_history_proposes_nothing(tmp_path):
     assert propose_dependencies(tmp_path / "absent") == []
+
+
+# ── D23: failure clustering ─────────────────────────────────────────────────
+
+
+def _fail(run_dir: Path, run_id: str, gate: str, detail: str, when: str):
+    _manifest(run_dir, run_id, [{"name": gate, "status": "FAIL", "detail": detail, "log": ""}], when)
+
+
+def test_the_same_defect_in_five_runs_is_one_cluster_not_five(tmp_path):
+    """The distinction the per-run view cannot express: this is one chronic
+    problem, not five. Reporting five is what trains an operator to stop
+    reading the list."""
+    run_dir = tmp_path / "runs"
+    for i in range(5):
+        _fail(run_dir, f"r{i}", "lint", f"FAILED t.py:{i} at 2026-01-0{i+1}T00:00:00Z (0.{i}2s)",
+              f"2026-01-0{i + 1}T00:00:00Z")
+    found = clusters(run_dir)
+    assert len(found) == 1, [c.causes for c in found]
+    assert found[0].count == 5
+    assert len(found[0].runs) == 5
+    assert found[0].chronic
+
+
+def test_two_different_defects_are_two_clusters(tmp_path):
+    run_dir = tmp_path / "runs"
+    _fail(run_dir, "r1", "lint", "AssertionError: 3 != 4", "2026-01-01T00:00:00Z")
+    _fail(run_dir, "r2", "lint", "KeyError: 'collapses'", "2026-01-02T00:00:00Z")
+    found = clusters(run_dir)
+    assert len(found) == 2
+    assert {c.causes[0] for c in found} == {"AssertionError: 3 != 4", "KeyError: 'collapses'"}
+
+
+def test_the_same_text_in_two_gates_is_two_clusters(tmp_path):
+    """Grouped by `(gate, signature)`, not by signature alone. The same
+    assertion text in two suites is two problems, and merging them reports one
+    cause where there are two."""
+    run_dir = tmp_path / "runs"
+    _fail(run_dir, "r1", "unit", "AssertionError: 3 != 4", "2026-01-01T00:00:00Z")
+    _fail(run_dir, "r2", "e2e", "AssertionError: 3 != 4", "2026-01-02T00:00:00Z")
+    found = clusters(run_dir)
+    assert {c.gate for c in found} == {"unit", "e2e"}
+
+
+def test_a_passing_gate_contributes_no_cluster(tmp_path):
+    run_dir = tmp_path / "runs"
+    _manifest(run_dir, "r1", [{"name": "g", "status": "PASS", "seconds": 1.0}])
+    assert clusters(run_dir) == []
+
+
+def test_clusters_are_ordered_by_how_much_they_cost(tmp_path):
+    """Most failures first: the cause that costs the most attention is the one
+    to read first, and the order must not depend on dict insertion."""
+    run_dir = tmp_path / "runs"
+    _fail(run_dir, "r0", "rare", "one-off", "2026-01-01T00:00:00Z")
+    for i in range(1, 4):
+        _fail(run_dir, f"r{i}", "often", "recurring", f"2026-01-0{i + 1}T00:00:00Z")
+    found = clusters(run_dir)
+    assert [c.gate for c in found] == ["often", "rare"]
+    assert found[0].count == 3
+
+
+def test_a_cause_is_recurring_not_chronic_when_some_runs_were_clean(tmp_path):
+    """3 failures across 5 runs is a defect that comes and goes; 3 across 3 is
+    one no re-run clears. The counts are equal and the finding is not, which is
+    why `runs` is carried beside `count`."""
+    run_dir = tmp_path / "runs"
+    for i in range(3):
+        _fail(run_dir, f"r{i}", "g", "same", f"2026-01-0{i + 1}T00:00:00Z")
+    for i in range(3, 5):
+        _manifest(run_dir, f"r{i}", [{"name": "g", "status": "PASS", "seconds": 1.0}],
+                  f"2026-01-0{i + 1}T00:00:00Z")
+    cluster = clusters(run_dir)[0]
+    assert cluster.count == 3 and len(cluster.runs) == 3
+    assert cluster.observed == 5, "the two clean runs are the denominator"
+    assert not cluster.chronic, "it came and went; a re-run can clear it"
+
+
+def test_the_first_and_last_seen_come_from_the_manifests_clock(tmp_path):
+    run_dir = tmp_path / "runs"
+    _fail(run_dir, "r2", "g", "same", "2026-03-01T00:00:00Z")
+    _fail(run_dir, "r1", "g", "same", "2026-01-01T00:00:00Z")
+    _fail(run_dir, "r3", "g", "same", "2026-05-01T00:00:00Z")
+    cluster = clusters(run_dir)[0]
+    assert cluster.first_seen == "2026-01-01T00:00:00Z"
+    assert cluster.last_seen == "2026-05-01T00:00:00Z"
+
+
+def test_one_run_failing_the_same_way_twice_counts_once_in_runs(tmp_path):
+    """A retried gate writes two entries; `runs` is the number of runs the
+    cause appeared in, and inflating it would make a chronic cause look
+    intermittent — the wrong way round, and the direction that loses the
+    finding."""
+    run_dir = tmp_path / "runs"
+    _manifest(run_dir, "r1", [
+        {"name": "g", "status": "FAIL", "detail": "same", "log": ""},
+        {"name": "g", "status": "FAIL", "detail": "same", "log": ""},
+    ])
+    cluster = clusters(run_dir)[0]
+    assert cluster.count == 2 and len(cluster.runs) == 1
+    assert cluster.observed == 1
+    assert cluster.chronic, "2 failures in the only run is chronic, however it is counted"
+
+
+def test_the_gate_filter_scopes_the_walk(tmp_path):
+    run_dir = tmp_path / "runs"
+    _fail(run_dir, "r1", "unit", "boom", "2026-01-01T00:00:00Z")
+    _fail(run_dir, "r2", "e2e", "boom", "2026-01-02T00:00:00Z")
+    assert [c.gate for c in clusters(run_dir, gate="e2e")] == ["e2e"]
+    assert clusters(run_dir, gate="absent") == []
+
+
+def test_a_first_occurrence_is_not_called_chronic(tmp_path):
+    """One failure in one run satisfies "failed in every run it appeared in"
+    vacuously — 1 of 1. Reporting that as chronic says re-running is pointless
+    about a gate that is simply failing right now, and a word that covers every
+    first failure means nothing when it appears beside a real one."""
+    run_dir = tmp_path / "runs"
+    _fail(run_dir, "r1", "g", "brand new", "2026-01-01T00:00:00Z")
+    cluster = clusters(run_dir)[0]
+    assert cluster.count == 1 and cluster.observed == 1
+    assert not cluster.chronic
+
+
+def test_a_corrupt_manifest_does_not_take_the_clustering_down(tmp_path):
+    run_dir = tmp_path / "runs"
+    _fail(run_dir, "r1", "g", "same", "2026-01-01T00:00:00Z")
+    (run_dir / "r2").mkdir()
+    (run_dir / "r2" / "manifest.json").write_text("{not json")
+    assert len(clusters(run_dir)) == 1
+
+
+def test_no_history_clusters_nothing(tmp_path):
+    assert clusters(tmp_path / "absent") == []
+
+
+def test_a_two_decimal_duration_does_not_split_a_defect_in_two():
+    """The pattern written to normalise durations required three decimals, and
+    pytest prints two. One defect then hashed two ways, `--clusters` reported
+    two chronic causes, and the normaliser was the defect."""
+    a = signature("FAILED t.py:1 at 2026-01-01T10:00:00Z (0.12s)")
+    b = signature("FAILED t.py:9 at 2026-03-02T11:00:00Z (4.50s)")
+    assert a == b
+
+
+def test_a_value_under_test_is_not_normalised_away():
+    """The duration pattern is anchored on a unit for this reason: `3.14` in an
+    assertion is the thing being tested, and normalising it merges two different
+    failures into one cluster."""
+    assert signature("AssertionError: 3.14 != 2.71") != signature("AssertionError: 1.41 != 2.71")
+
+
+# ── D23 at the CLI boundary ─────────────────────────────────────────────────
+
+
+def test_clusters_are_reported_with_their_count_and_cause(tmp_path, capsys):
+    from llocal_ci.cli import main
+
+    run_dir = tmp_path / ".ci-runs"
+    for i in range(3):
+        _fail(run_dir, f"r{i}", "lint", "AssertionError: 3 != 4", f"2026-01-0{i + 1}T00:00:00Z")
+    assert main(["--config", str(tmp_path / "ci.toml"), "--clusters",
+                 "--run-dir", str(run_dir)]) == 0
+    out = capsys.readouterr().out
+    assert "lint" in out
+    assert "3" in out
+    assert "AssertionError: 3 != 4" in out
+
+
+def test_clusters_are_answered_before_the_config_is_read(tmp_path, capsys):
+    """The question is about the run directory, not the gate set. A tree whose
+    config this build refuses still has a chronic failure worth reading, and one
+    finding must not hide the other."""
+    from llocal_ci.cli import main
+
+    run_dir = tmp_path / ".ci-runs"
+    _fail(run_dir, "r1", "lint", "boom", "2026-01-01T00:00:00Z")
+    # A config this build cannot parse: an unknown key with a schema version
+    # that does not declare it.
+    (tmp_path / "ci.toml").write_text(
+        'project = "d"\nschema_version = 11\nnotakey = 1\n', encoding="utf-8"
+    )
+    assert main(["--config", str(tmp_path / "ci.toml"), "--clusters",
+                 "--run-dir", str(run_dir)]) == 0
+    assert "boom" in capsys.readouterr().out
+
+
+def test_a_chronic_cause_is_called_out_as_one(tmp_path, capsys):
+    from llocal_ci.cli import main
+
+    run_dir = tmp_path / ".ci-runs"
+    for i in range(3):
+        _fail(run_dir, f"r{i}", "lint", "same", f"2026-01-0{i + 1}T00:00:00Z")
+    assert main(["--config", str(tmp_path / "ci.toml"), "--clusters",
+                 "--run-dir", str(run_dir)]) == 0
+    assert "chronic" in capsys.readouterr().out
+
+
+def test_no_failures_says_so_rather_than_printing_an_empty_table(tmp_path, capsys):
+    """A header with no rows reads as "everything is fine". It is not: there is
+    no history to be fine about, and those are different claims."""
+    from llocal_ci.cli import main
+
+    assert main(["--config", str(tmp_path / "ci.toml"), "--clusters",
+                 "--run-dir", str(tmp_path / ".ci-runs")]) == 0
+    out = capsys.readouterr().out
+    assert "no failures" in out
+    assert "gate" not in out, "an empty table was printed"
+
+
+def test_the_gate_filter_reaches_the_cli(tmp_path, capsys):
+    from llocal_ci.cli import main
+
+    run_dir = tmp_path / ".ci-runs"
+    _fail(run_dir, "r1", "unit", "boom", "2026-01-01T00:00:00Z")
+    _fail(run_dir, "r2", "e2e", "bang", "2026-01-02T00:00:00Z")
+    assert main(["--config", str(tmp_path / "ci.toml"), "--clusters", "--only", "e2e",
+                 "--run-dir", str(run_dir)]) == 0
+    out = capsys.readouterr().out
+    assert "bang" in out and "boom" not in out
