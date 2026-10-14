@@ -158,6 +158,44 @@ Divergent inputs are not a defect: a frontend and a backend gate legitimately
 never move together. Read each pair against what its `proves` line claims, and
 fix the claim or the `touches` globs.
 
+`--cost` prices each gate on its recorded history. Duration alone is the wrong
+number: a two-minute gate holding the `db` lease blocks every other database
+gate for those two minutes, while a five-minute gate that holds nothing blocks
+nobody. Cost is duration *times* what the gate monopolises while it runs, and
+the weight comes from the config rather than from a guess here:
+
+```toml
+[cost]
+weights = { db = 4.0, docker = 3.0, network = 1.0 }
+```
+
+```bash
+llocal-ci --cost
+# gate                          total  runs   per run   share  resource
+# migration-chain             6m40.0s     4   1m40.0s   90.9%  db:wakili_svc
+# frontend-types                40.0s     4     10.0s    9.1%  —
+#
+# 7m20.0s of weighted gate time over 4 recorded run(s); 2m20.0s of it was gate duration.
+```
+
+Four rules, each a way a cost report lies:
+
+- **A cached or skipped gate costs nothing.** It did not run, so it consumed no
+  time and no lease. Counting its recorded duration makes a gate look expensive
+  in proportion to how often it was *avoided*, which inverts the question.
+- **Wall-clock, not CPU.** What a local run contends for is the machine, and a
+  suite waiting on a database holds the lease as much as one burning CPU.
+- **Per-commit as well as per-run.** "What does this gate cost us" is asked about
+  a period. A gate costing 30s on every commit and one costing 4 minutes nightly
+  are different propositions, and only the frequency distinguishes them.
+- **The total is printed beside the shares.** A gate at 12% sounds cheap until
+  the number it is 12% *of* is next to it.
+
+A class with no declared weight is 1.0 and is marked `(unweighted)` in the
+output, because a report that quietly assumes a database lease is free is a
+report that recommends removing the wrong gate. `--cost` runs nothing — it reads
+the manifests, so pricing the suite does not cost the suite.
+
 ## Can a gate detect this class of defect?
 
 `--falsify` proves a gate responds to *one* mutation a human wrote. That is a

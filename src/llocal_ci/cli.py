@@ -324,6 +324,11 @@ def _parser() -> argparse.ArgumentParser:
         help="render a recorded run as a self-contained HTML document",
     )
     parser.add_argument(
+        "--cost",
+        action="store_true",
+        help="what each gate costs, weighted by the resource lease it holds",
+    )
+    parser.add_argument(
         "--metrics",
         default=None,
         nargs="?",
@@ -421,6 +426,7 @@ def main(argv: list[str] | None = None) -> int:
         or args.health
         or args.metrics is not None
         or args.report is not None
+        or args.cost
     ):
         from . import trust
 
@@ -569,6 +575,13 @@ def main(argv: list[str] | None = None) -> int:
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         destination = None if args.report == "-" else Path(args.report)
         return write_report(run_dir, args.run_id, destination)
+
+    if args.cost:
+        from .cost import measure, report as cost_report
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        print(cost_report(measure(project, run_dir)))
+        return 0
 
     if args.metrics is not None:
         from .metrics import write as write_metrics

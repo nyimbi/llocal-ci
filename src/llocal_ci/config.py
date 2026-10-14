@@ -75,7 +75,15 @@ CONFIG_NAME = "ci.toml"
 
 #: Top-level keys a `ci.toml` may carry. Checked for the same reason gate keys
 #: are: a misspelled `scan_dsns` is a scan that reads as enabled and is not.
-TOP_KEYS = frozenset({"project", "env", "gates", "scan_dsns", "schema_version", "notify"})
+TOP_KEYS = frozenset(
+    {"project", "env", "gates", "scan_dsns", "schema_version", "notify", "cost"}
+)
+
+#: The resource classes a `[cost] weights` table may price. A class with no
+#: entry is weighted 1.0 and *reported as unweighted* rather than silently
+#: priced — a cost report that assumes a database lease is free recommends
+#: removing the wrong gate.
+RESOURCE_CLASSES = ("db", "docker", "network", "redis", "spicedb", "port", "cpu")
 
 #: Keys a `[[notify]]` entry may carry. There is deliberately no `url` here: a
 #: webhook URL *is* the credential — anyone holding it can post as the
@@ -178,6 +186,9 @@ class Project:
     #: the default: a tool that posts to a channel unasked is a tool that gets
     #: muted, and a muted channel is no notification with more configuration.
     notify: tuple = ()
+    #: Seconds-per-second weight per resource class. Empty means every lease is
+    #: weighted 1.0, which the cost report says out loud.
+    cost_weights: dict[str, float] = field(default_factory=dict)
 
     def tier(self, expression: str) -> tuple[Gate, ...]:
         """The gates in a tier *expression*.
@@ -443,6 +454,7 @@ def load(path: Path) -> Project:
         raise ConfigError(f"{path}: `scan_dsns` must be true or false.")
 
     notify = _notify(raw.get("notify", []), path, {g.name for g in gates})
+    cost_weights = _cost_weights(raw.get("cost", {}), path)
 
     _validate_dependencies(gates, path)
     return Project(
@@ -452,7 +464,48 @@ def load(path: Path) -> Project:
         source=path,
         scan_dsns=scan,
         notify=notify,
+        cost_weights=cost_weights,
     )
+
+
+def _cost_weights(raw: object, path: Path) -> dict[str, float]:
+    """Parse `[cost] weights = { db = 4.0 }`.
+
+    Refused rather than defaulted on a bad value: a weight is the only thing
+    standing between a duration and a cost, and a typo that silently becomes 1.0
+    reorders the whole report.
+    """
+    if raw in ({}, None):
+        return {}
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{path}: `cost` must be a table.")
+    unknown = sorted(set(raw) - {"weights"})
+    if unknown:
+        raise ConfigError(
+            f"{path}: cost: unknown key(s) {', '.join(unknown)}. Known: weights."
+        )
+    weights = raw.get("weights", {})
+    if not isinstance(weights, dict):
+        raise ConfigError(f"{path}: [cost] weights must be a table of numbers.")
+    out: dict[str, float] = {}
+    for klass, value in weights.items():
+        if klass not in RESOURCE_CLASSES:
+            raise ConfigError(
+                f"{path}: [cost] weights names unknown resource class {klass!r}. "
+                f"Known: {', '.join(RESOURCE_CLASSES)}."
+            )
+        # `bool` is an `int`, so `db = true` would otherwise be a weight of 1.
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ConfigError(
+                f"{path}: [cost] weights {klass} must be a number, not {value!r}."
+            )
+        if value <= 0:
+            raise ConfigError(
+                f"{path}: [cost] weights {klass} must be positive. A lease priced "
+                "at zero is a gate recommended for removal on no evidence."
+            )
+        out[klass] = float(value)
+    return out
 
 
 def _notify(entries: object, path: Path, gate_names: set[str]) -> tuple:
