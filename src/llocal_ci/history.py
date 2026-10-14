@@ -109,14 +109,29 @@ def signature(detail: str) -> str:
 
 
 def _manifests(run_dir: Path) -> list[dict]:
+    """Every manifest under `run_dir`, oldest first **by its own clock**.
+
+    Sorted on the manifest's `finished`/`started` stamp rather than on the
+    directory name. Run directories happen to be timestamped so the two orders
+    coincide today, but "latest" is read as `durations[-1]` by the regression
+    check below, and a path sort makes that mean "last by directory name" —
+    which is wrong the moment a run directory is named anything else, and was
+    measurably wrong for a seeded history. A reader that depends on an
+    unstated coincidence between a name and a time is one refactor from being
+    silently wrong.
+    """
     if not run_dir.is_dir():
         return []
     out = []
     for path in sorted(run_dir.glob("*/manifest.json")):
         try:
-            out.append(json.loads(path.read_text(encoding="utf-8")))
+            row = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
+        row.setdefault("_path", str(path))
+        out.append(row)
+    # A manifest with no stamp sorts first: unknown age is not recent.
+    out.sort(key=lambda row: (row.get("finished") or row.get("started") or "", row["_path"]))
     return out
 
 

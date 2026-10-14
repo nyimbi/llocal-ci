@@ -158,3 +158,40 @@ def test_the_ledger_is_append_only(tmp_path):
     lines = (run_dir / "falsify.jsonl").read_text().strip().splitlines()
     assert len(lines) == 2
     assert latest(run_dir)["g"].proven is False
+
+
+def test_the_latest_sample_is_the_latest_by_time_not_by_name(tmp_path):
+    """A reader that depends on an unstated coincidence between a directory
+    name and a time is one refactor from being silently wrong.
+
+    `slow_gates` reads `durations[-1]` as "the latest", so the manifest order
+    has to come from the manifest's own clock. Sorted by path, a run directory
+    named anything but a timestamp makes the regression check read the wrong
+    sample — measurably, for a seeded history.
+    """
+    run_dir = tmp_path / "runs"
+    for i in range(9):
+        _manifest(
+            run_dir, f"aaa{i}", [{"name": "g", "status": "PASS", "seconds": 0.05}],
+            when=f"2026-01-0{i + 1}T00:00:00Z",
+        )
+    # Named to sort *before* the seeds, but stamped after them.
+    _manifest(
+        run_dir, "zzz", [{"name": "g", "status": "PASS", "seconds": 0.5}],
+        when="2026-02-01T00:00:00Z",
+    )
+    assert load(run_dir)["g"].durations[-1] == 0.5
+    assert "g" in slow_gates(run_dir)
+
+
+def test_a_manifest_with_no_clock_sorts_as_oldest(tmp_path):
+    """Unknown age is not recent, so it must not become the baseline."""
+    run_dir = tmp_path / "runs"
+    _manifest(run_dir, "stamped", [{"name": "g", "status": "PASS", "seconds": 1.0}],
+              when="2026-05-01T00:00:00Z")
+    d = run_dir / "undated"
+    d.mkdir(parents=True)
+    (d / "manifest.json").write_text(
+        json.dumps({"run_id": "undated", "gates": [{"name": "g", "status": "PASS", "seconds": 9.0}]})
+    )
+    assert load(run_dir)["g"].durations == [9.0, 1.0]

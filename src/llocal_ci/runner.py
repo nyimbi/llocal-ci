@@ -121,6 +121,11 @@ class Result:
     attempts: int = 1
     #: The run_id whose result this one reuses, when `status == "CACHED"`.
     cached_from: str = ""
+    #: Seconds from the run's start to this gate's start. With `seconds` this
+    #: gives the interval, which is what critical-path analysis needs and what
+    #: a duration alone cannot express: three 10s gates are 30s serially and
+    #: 10s in parallel, and the durations are identical in both cases.
+    start_offset: float = 0.0
 
 
 @dataclass
@@ -133,6 +138,13 @@ class Run:
     run_dir: Path | None = None
     started: str = ""
     finished: str = ""
+    #: Monotonic seconds from start to finish. The ISO stamps above are for
+    #: reading; these are for arithmetic, and a difference of two wall-clock
+    #: stamps is wrong across an NTP step or a DST boundary.
+    elapsed: float = 0.0
+
+    def wall_seconds(self) -> float:
+        return self.elapsed
 
     @property
     def failed(self) -> list[Result]:
@@ -214,6 +226,7 @@ class Run:
                     "detail": r.detail,
                     "timed_out": r.timed_out,
                     "attempts": r.attempts,
+                    "start_offset": round(r.start_offset, 3),
                     "cached_from": r.cached_from,
                     "log": str(r.log) if r.log else None,
                 }
@@ -408,6 +421,7 @@ def run_gates(
     logs_dir.mkdir(parents=True, exist_ok=True)
     outcome.run_dir = logs_dir
     outcome.started = _utcnow()
+    run_clock = time.monotonic()
     taken_logs: set[str] = set()
 
     say = _printer(quiet, events)
@@ -452,6 +466,7 @@ def run_gates(
                 project, wave[0], logs_dir=logs_dir, taken=taken_logs,
                 say=say, events=events, canary=canary,
                 cache_dir=cache_dir, root=root, use_cache=use_cache,
+                run_clock=run_clock,
             )
             outcome.results.append(result)
             stop = fail_fast and result.status == "FAIL"
@@ -462,6 +477,7 @@ def run_gates(
                     execute_gate, project, d, logs_dir=logs_dir, taken=taken_logs,
                     say=say, events=events, canary=canary,
                     cache_dir=cache_dir, root=root, use_cache=use_cache,
+                    run_clock=run_clock,
                 ): d
                 for d in wave
             }
@@ -479,6 +495,7 @@ def run_gates(
     order = {gate.name: index for index, gate in enumerate(project.gates)}
     outcome.results.sort(key=lambda r: order.get(r.name, len(order)))
     outcome.finished = _utcnow()
+    outcome.elapsed = time.monotonic() - run_clock
     return outcome
 
 
@@ -507,6 +524,7 @@ def execute_gate(
     cache_dir: Path | None = None,
     root: Path | None = None,
     use_cache: bool = True,
+    run_clock: float = 0.0,
 ) -> Result:
     """Guard, run, and classify one gate. Pure in its inputs, so the sequential
     and parallel drivers share one implementation.
@@ -541,6 +559,7 @@ def execute_gate(
                 hit.seconds,
                 detail=f"cached {hit.status} from an earlier run on identical inputs",
                 cached_from=hit.when,
+                start_offset=0.0,
             )
 
     gate_env = build_env(project, gate.env)
@@ -576,6 +595,7 @@ def execute_gate(
     say(f"  RUN   {gate.name} — {gate.proves or gate.run}")
     _emit(events, {"event": "start", "gate": gate.name, "command": command, "timeout": timeout})
     started = time.monotonic()
+    offset = started - run_clock if run_clock else 0.0
     attempts = 0
     first_failure = ""
     while True:
@@ -604,6 +624,7 @@ def execute_gate(
         return Result(
             gate.name, "FLAKY", elapsed, log=log, attempts=attempts,
             detail=f"failed ({first_failure}) then passed on attempt {attempts}",
+            start_offset=offset,
         )
     if timed_out:
         say(f"  FAIL  {gate.name} (timeout after {timeout:.0f}s)")
@@ -612,6 +633,7 @@ def execute_gate(
         return Result(
             gate.name, "FAIL", elapsed, log=log, attempts=attempts,
             detail=f"timeout after {timeout:.0f}s", timed_out=True,
+            start_offset=offset,
         )
     if returncode == 0:
         say(f"  PASS  {gate.name} ({elapsed:.1f}s)")
@@ -621,7 +643,9 @@ def execute_gate(
                 cache_dir, root, gate,
                 cache.Entry("", gate.name, "PASS", "", elapsed, _utcnow()),
             )
-        return Result(gate.name, "PASS", elapsed, log=log, attempts=attempts)
+        return Result(
+            gate.name, "PASS", elapsed, log=log, attempts=attempts, start_offset=offset
+        )
 
     say(f"  FAIL  {gate.name} (exit {returncode}, {elapsed:.1f}s)")
     say(f"        log: {log}")
@@ -630,7 +654,8 @@ def execute_gate(
         say("        " + "\n        ".join(tail.splitlines()))
     _emit(events, {"event": "fail", "gate": gate.name, "seconds": round(elapsed, 3), "exit": returncode})
     return Result(
-        gate.name, "FAIL", elapsed, log=log, attempts=attempts, detail=f"exit {returncode}"
+        gate.name, "FAIL", elapsed, log=log, attempts=attempts,
+        detail=f"exit {returncode}", start_offset=offset,
     )
 
 
@@ -838,8 +863,19 @@ def summarize(run: Run, history_dir: Path | None = None, gates: tuple = ()) -> N
         print("  SKIPPED (not counted as passes):")
         for result in run.skipped:
             print(f"    - {result.name}: {result.reason}")
+    # Timing, when the run was parallel enough for it to mean something. A
+    # sequential run's critical path is just its sum, which the pass line
+    # already implies.
+    if run.finished and run.started:
+        from .critical import analyze, render
+
+        report = analyze(run.results, run.wall_seconds())
+        timing = render(report)
+        if timing:
+            print(timing)
     if history_dir is not None and gates:
         _report_unproven(history_dir, gates)
+        _warn_slow(history_dir, run, gates)
     print("=" * 60)
 
 
@@ -852,6 +888,42 @@ def _classify(history_dir: Path | None, run: Run, result: Result) -> str:
     if seen_before(history_dir, result.name, detail, exclude_run=run.run_id):
         return "  [KNOWN — same failure as an earlier run]"
     return "  [NEW — not seen in this history]"
+
+
+def _warn_slow(history_dir: Path, run: Run, gates: tuple = ()) -> None:
+    """Gates on this run that are far slower than their own history.
+
+    Reported *after* the run rather than used to abort it. A timeout derived
+    from a p95 fires on ordinary variance the first time the machine is busy,
+    and a timeout that fires wrongly is a timeout that gets disabled — which
+    costs the bound entirely. A warning costs nothing when it is wrong.
+    """
+    from .history import slow_gates
+
+    slow = slow_gates(history_dir)
+    if slow:
+        print(f"  SLOWER THAN USUAL ({len(slow)}):")
+        for name, stats in sorted(slow.items()):
+            print(f"    - {name}: {stats['latest']:.1f}s vs p95 {stats['p95']:.1f}s "
+                  f"({stats['factor']:.1f}x)")
+
+    # F46, the predictive half: what the current numbers imply for the next run
+    # against a declared bound. A gate already at 90% of its timeout is one
+    # about to start failing for a reason unrelated to the change under test.
+    by_name = {g.name: g for g in gates}
+    for result in run.results:
+        gate = by_name.get(result.name)
+        if gate is None or gate.timeout is None or not result.seconds or result.timed_out:
+            continue
+        used = result.seconds / gate.timeout
+        if used > 0.75:
+            # One decimal on the bound: `:.0f` renders a 0.6s timeout as "1s",
+            # which misstates the very number the operator is being asked to
+            # change.
+            print(
+                f"    ! {result.name} used {used * 100:.0f}% of its "
+                f"{gate.timeout:g}s timeout — raise it or speed the gate up"
+            )
 
 
 def _report_unproven(history_dir: Path, gates: tuple) -> None:
