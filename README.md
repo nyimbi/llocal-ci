@@ -182,6 +182,34 @@ Divergent inputs are not a defect: a frontend and a backend gate legitimately
 never move together. Read each pair against what its `proves` line claims, and
 fix the claim or the `touches` globs.
 
+`--attribute <base>` answers the question the tail does not: *which* of the
+changed files this gate is reacting to. It applies subsets of the diff to a
+scratch tree checked out at `base`, runs the gate, and halves the set until one
+file is left — every probe a real run, and the logs kept.
+
+```bash
+llocal-ci --attribute HEAD~1
+# unit: failing since 396e9290b376b9f731552f71f663d2375a8641d8
+#   fails iff services/billing.py carries the change
+#   3 other changed file(s) made no difference:
+#     README.md
+#     ci.toml
+#     services/auth.py
+#   6 probe(s), each a real run of the gate
+```
+
+Both endpoints are confirmed before anything is narrowed. The empty subset must
+pass — which also proves the scratch tree can run the gate at all, so a missing
+interpreter is reported as a broken mechanism rather than as a cause — and the
+full change must fail. If either does not, the tool refuses and says which,
+rather than narrowing a failure that was never in the diff. Exit `2` when
+nothing could be attributed: the search ran and established nothing, which a
+wrapper reading `$?` needs to tell apart from a successful attribution.
+
+The halving assumes the failure survives every superset of its cause, which is
+usually true and not always. When neither half reproduces alone the cause spans
+files in both, and the result says so instead of picking one.
+
 ### What did the gate actually read?
 
 Every `touches` above is a guess written by hand before anyone watched the gate

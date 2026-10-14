@@ -33,16 +33,69 @@ def changed_files(root: Path, base: str) -> list[str] | None:
     repository, an unknown ref — and every caller must treat it as "run
     everything". Collapsing the two is how a selection mechanism turns a broken
     diff into a clean run.
+
+    A command that exits 0 with **no output** has not answered either, so the
+    chain continues past it. `git diff --name-only <base>...HEAD` reports the
+    empty string, successfully, when HEAD *is* `base` and the change is
+    uncommitted — which is the ordinary state of a working tree, not an edge
+    case. Taking that as the answer made `--touches` select zero gates and
+    report success on a tree with uncommitted edits: the "filter that excludes
+    the files the thing it checks owns" defect, in the module written to avoid
+    it.
+
+    Empty is still a real answer when at least one command succeeded: that is an
+    unchanged tree, and returning `None` there would make the fast tier run
+    everything on a docs-only commit — the cost the module exists to avoid.
+    `None` is reserved for "no command could answer", which is a different
+    finding from "nothing changed".
+
+    **Untracked files are included.** `git diff` cannot see a file that was
+    never added, so a brand-new source file — precisely the thing a gate should
+    react to — was invisible: `--touches` skipped the gate that owns it and the
+    run reported a clean selection. `git ls-files --others` is the only command
+    that reports them. They are *added* to the diff rather than tried as another
+    fallback, because they are not an alternative answer to the same question;
+    they are part of the answer.
+
+    **`base` is verified first, and the last command does not reference it.**
+    `git diff --name-only HEAD` reports only uncommitted work, so a chain that
+    fell through to it on an unknown revision answered a *different* question
+    and returned `[]` — "nothing changed" — for a `base` that does not exist.
+    That is the fail-toward-clean direction this module exists to prevent, so
+    the revision is resolved before anything is diffed and an unresolvable one
+    returns `None` with no command run.
     """
+    if subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"],
+        cwd=root,
+        capture_output=True,
+        check=False,
+    ).returncode != 0:
+        return None
+    answered = False
+    found: set[str] = set()
     for args in (
         ["git", "diff", "--name-only", f"{base}...HEAD"],
         ["git", "diff", "--name-only", base],
         ["git", "diff", "--name-only", "HEAD"],  # uncommitted changes
     ):
         proc = subprocess.run(args, cwd=root, capture_output=True, text=True, check=False)
-        if proc.returncode == 0:
-            return [line for line in proc.stdout.splitlines() if line.strip()]
-    return None
+        if proc.returncode != 0:
+            continue
+        answered = True
+        found.update(line for line in proc.stdout.splitlines() if line.strip())
+    if not answered:
+        return None
+    others = subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if others.returncode == 0:
+        found.update(line for line in others.stdout.splitlines() if line.strip())
+    return sorted(found)
 
 
 def _matches(gate: Gate, changed: list[str]) -> bool:

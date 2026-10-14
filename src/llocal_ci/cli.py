@@ -318,6 +318,22 @@ def _parser() -> argparse.ArgumentParser:
         help="run only gates whose declared `touches` globs a `BASE..HEAD` diff affects",
     )
     parser.add_argument(
+        "--attribute",
+        default=None,
+        metavar="BASE",
+        help=(
+            "narrow a failing gate's cause to the changed files, by bisecting the "
+            "`BASE..HEAD` diff against the gate in a scratch tree"
+        ),
+    )
+    parser.add_argument(
+        "--probes",
+        type=int,
+        default=None,
+        metavar="N",
+        help="with --attribute: probe budget (default 8); each probe is a real gate run",
+    )
+    parser.add_argument(
         "--run-id",
         default="latest",
         metavar="RUN_ID",
@@ -567,6 +583,7 @@ def main(argv: list[str] | None = None) -> int:
         or args.cost
         or args.verify is not None
         or args.attest is not None
+        or args.attribute is not None
     ):
         from . import trust
 
@@ -577,6 +594,26 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if args.trust or not known:
             trust.acknowledge(run_dir, project)
+
+    if args.attribute is not None:
+        from .attribute import DEFAULT_PROBES, attribute, report as attribute_report
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        chosen = [g for g in gates if not args.only or g.name == args.only]
+        if not chosen:
+            print(f"no gate named {args.only!r} in this config", file=sys.stderr)
+            return 2
+        budget = DEFAULT_PROBES if args.probes is None else args.probes
+        results = [
+            attribute(project, gate, path.parent, run_dir, base=args.attribute, budget=budget)
+            for gate in chosen
+        ]
+        for result in results:
+            print(attribute_report(result))
+        # `2` when nothing could be attributed: the search ran and established
+        # nothing, which is a finding about the question rather than about the
+        # tree, and a wrapper reading `$?` must be able to tell them apart.
+        return 0 if any(r.conclusive for r in results) else 2
 
     if args.list:
         if not args.verbose:
