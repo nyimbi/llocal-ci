@@ -226,6 +226,16 @@ def _parser() -> argparse.ArgumentParser:
         help="re-run every gate, ignoring results cached for identical inputs",
     )
     parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        metavar="N",
+        help=(
+            "run each gate N times and report the fraction that passed. A gate "
+            "below 1.0 is UNSTABLE: not a pass, and it fails the run"
+        ),
+    )
+    parser.add_argument(
         "--allow-flaky",
         action="store_true",
         help="exit 0 when the only non-passes are gates that passed on retry",
@@ -473,6 +483,7 @@ def main(argv: list[str] | None = None) -> int:
         jobs=max(1, args.jobs),
         fail_fast=args.fail_fast,
         use_cache=not args.no_cache,
+        repeat=max(1, args.repeat),
     )
     write_manifest(outcome, project, path)
 

@@ -107,11 +107,12 @@ DEFAULT_TIMEOUT = 1800.0
 @dataclass
 class Result:
     name: str
-    #: PASS | FAIL | SKIP | CACHED | FLAKY. The last two exist so that neither
-    #: can be silently folded into PASS: a cached result is a claim about a
-    #: *previous* run, and a flaky gate passed only after failing first. Both
-    #: are weaker claims than "this just verified the tree", and a summary that
-    #: counts them as passes is the summary that stops meaning anything.
+    #: PASS | FAIL | SKIP | CACHED | FLAKY | UNSTABLE. The last three exist so
+    #: that none can be silently folded into PASS: a cached result is a claim
+    #: about a *previous* run, a flaky gate passed only after failing first, and
+    #: an unstable gate passed some of its repetitions. All three are weaker
+    #: claims than "this just verified the tree", and a summary that counts them
+    #: as passes is the summary that stops meaning anything.
     status: str
     seconds: float
     reason: str = ""
@@ -196,6 +197,16 @@ class Run:
         return [r for r in self.results if r.status == "FLAKY"]
 
     @property
+    def unstable(self) -> list[Result]:
+        """Gates that passed some of their repetitions, from `--repeat`.
+
+        Not a pass and not a failure. The gate ran N times and disagreed with
+        itself; calling that green is the retry-folded-into-green failure one
+        level up, and calling it a failure loses the fact that it usually works.
+        """
+        return [r for r in self.results if r.status == "UNSTABLE"]
+
+    @property
     def quarantined(self) -> list[Result]:
         """Failures excused by an unexpired quarantine."""
         return [r for r in self.results if r.quarantined_until]
@@ -231,6 +242,12 @@ class Run:
             return self.EXIT_FAILED
         if self.flaky and not allow_flaky:
             return self.EXIT_FAILED
+        # An unstable gate fails the run unconditionally. `--allow-flaky` is an
+        # opt-in to a gate that failed and then passed; it is not an opt-in to a
+        # gate whose verdict is a coin flip, which is what a sub-1.0 stability
+        # is. There is no flag for that because there should not be one.
+        if self.unstable:
+            return self.EXIT_FAILED
         # `--allow-flaky` opts a retried pass back in as a verification. Without
         # this the flag would only silence the flaky check while the
         # "verified nothing" rule below still fired on a run whose only result
@@ -259,6 +276,7 @@ class Run:
                 "skipped": len(self.skipped),
                 "cached": len(self.cached),
                 "flaky": len(self.flaky),
+                "unstable": len(self.unstable),
                 "quarantined": len(self.quarantined),
             },
             "gates": [
@@ -438,12 +456,20 @@ def run_gates(
     jobs: int = 1,
     fail_fast: bool = False,
     use_cache: bool = True,
+    repeat: int = 1,
 ) -> Run:
     """Execute the decisions in order, guarding DSNs before any command.
 
     `quiet` suppresses the human progress lines so a machine-readable mode has
     clean stdout — the events or the JSON document are the output then, and
     prose interleaved with them makes both unparseable.
+
+    `repeat` runs each gate N times and reports the fraction that passed. This
+    is a *measurement*, not a verification: a gate that passed 8 of 10 times is
+    not a pass, it is a gate with a stability of 0.8, and folding that into
+    green is the same failure as folding a retry into green one level down. The
+    status is `UNSTABLE` for any fraction below 1, and it fails the run, because
+    a gate whose verdict is a coin flip is not evidence either way.
     """
     def say(line: str) -> None:
         # `events` implies quiet: one JSON object per line is not a format that
@@ -508,8 +534,8 @@ def run_gates(
                 )
             continue
         if len(wave) == 1:
-            result = execute_gate(
-                project, wave[0], logs_dir=logs_dir, taken=taken_logs,
+            result = _execute(
+                project, wave[0], repeat=repeat, logs_dir=logs_dir, taken=taken_logs,
                 say=say, events=events, canary=canary,
                 cache_dir=cache_dir, root=root, use_cache=use_cache,
                 run_clock=run_clock,
@@ -520,8 +546,8 @@ def run_gates(
         with ThreadPoolExecutor(max_workers=len(wave)) as pool:
             futures = {
                 pool.submit(
-                    execute_gate, project, d, logs_dir=logs_dir, taken=taken_logs,
-                    say=say, events=events, canary=canary,
+                    _execute, project, d, repeat=repeat, logs_dir=logs_dir,
+                    taken=taken_logs, say=say, events=events, canary=canary,
                     cache_dir=cache_dir, root=root, use_cache=use_cache,
                     run_clock=run_clock,
                 ): d
@@ -632,6 +658,75 @@ def _quarantine(gate: Gate) -> str:
     return gate.quarantine_until if datetime.date.today() <= expiry else ""
 
 
+def _execute(
+    project: Project,
+    decision: Decision,
+    *,
+    repeat: int,
+    logs_dir: Path,
+    taken: set[str],
+    say,
+    events: bool,
+    canary: bool,
+    cache_dir: Path | None = None,
+    root: Path | None = None,
+    use_cache: bool = True,
+    run_clock: float = 0.0,
+) -> Result:
+    """Run a gate once, or `repeat` times when stability is being measured.
+
+    Kept apart from `execute_gate` so the ordinary path — one run, one result —
+    is not written in terms of a loop that usually executes once. The two have
+    different questions: `execute_gate` asks "does this tree pass", and this asks
+    "how often does this gate agree with itself".
+    """
+    if repeat <= 1:
+        return execute_gate(
+            project, decision, logs_dir=logs_dir, taken=taken,
+            say=say, events=events, canary=canary,
+            cache_dir=cache_dir, root=root, use_cache=use_cache,
+            run_clock=run_clock,
+        )
+
+    gate = decision.gate
+    # Caching is off for a repetition by construction: every repeat must
+    # actually run, or the stability fraction is computed from one execution
+    # and N cache hits. A cache hit is a claim about a previous tree, and this
+    # question is about the distribution of *this* tree's outcomes.
+    runs = [
+        execute_gate(
+            project, decision, logs_dir=logs_dir, taken=taken,
+            say=say, events=events, canary=canary,
+            cache_dir=cache_dir, root=root, use_cache=False,
+            run_clock=run_clock, label=f".r{i + 1}",
+        )
+        for i in range(repeat)
+    ]
+    passed = sum(1 for r in runs if r.status == "PASS")
+    stability = passed / repeat
+    seconds = sum(r.seconds for r in runs)
+    # The first non-pass's log is the evidence. A gate that failed twice out of
+    # five has two interesting logs, and pointing at the last one would show
+    # whichever run happened to be last rather than a failing one.
+    failing = next((r for r in runs if r.status != "PASS"), None)
+    detail = f"{passed}/{repeat} runs passed (stability {stability:.2f})"
+    if stability == 1.0:
+        say(f"  PASS  {gate.name} — stable: {detail}")
+        _emit(events, {"event": "pass", "gate": gate.name, "seconds": round(seconds, 3),
+                       "repeat": repeat, "stability": 1.0})
+        return Result(
+            gate.name, "PASS", seconds, log=runs[0].log, attempts=repeat,
+            detail=detail, inputs=runs[0].inputs,
+        )
+    say(f"  UNSTABLE {gate.name} — {detail}")
+    _emit(events, {"event": "unstable", "gate": gate.name, "seconds": round(seconds, 3),
+                   "repeat": repeat, "stability": stability})
+    return Result(
+        gate.name, "UNSTABLE", seconds, log=failing.log if failing else None,
+        attempts=repeat, detail=detail, inputs=runs[0].inputs,
+    )
+
+
 def execute_gate(
     project: Project,
     decision: Decision,
@@ -645,6 +740,7 @@ def execute_gate(
     root: Path | None = None,
     use_cache: bool = True,
     run_clock: float = 0.0,
+    label: str = "",
 ) -> Result:
     """Guard, run, and classify one gate. Pure in its inputs, so the sequential
     and parallel drivers share one implementation.
@@ -652,6 +748,11 @@ def execute_gate(
     A second copy of this logic for the concurrent path is how the two diverge
     — the guarded-env step, the process-group kill, or the timeout would be
     fixed in one and not the other.
+
+    `label` disambiguates the log filename. `--repeat` runs one gate several
+    times, and without it every repetition but the last overwrites the same log
+    — which destroys exactly the evidence the repetition exists to produce: the
+    output of the run that behaved differently.
     """
     gate = decision.gate
     # The declared inputs' content digest, computed once. Recorded on every
@@ -703,7 +804,7 @@ def execute_gate(
         return Result(gate.name, "FAIL", 0.0, detail=str(exc), inputs=inputs)
 
     with _log_lock:
-        name = _log_name(gate.name, taken)
+        name = _log_name(f"{gate.name}{label}", taken)
         taken.add(name)
     log = logs_dir / name
     command = "false" if canary else gate.run
@@ -1015,6 +1116,8 @@ def summarize(run: Run, history_dir: Path | None = None, gates: tuple = ()) -> N
         line += f", {len(run.cached)} cached"
     if run.flaky:
         line += f", {len(run.flaky)} flaky"
+    if run.unstable:
+        line += f", {len(run.unstable)} unstable"
     print(line)
     if run.cached:
         # Named individually, because "3 cached" is a number and the operator
@@ -1025,6 +1128,10 @@ def summarize(run: Run, history_dir: Path | None = None, gates: tuple = ()) -> N
     if run.flaky:
         print("  FLAKY (failed first, passed on retry — not a clean pass):")
         for result in run.flaky:
+            print(f"    - {result.name}: {result.detail}")
+    if run.unstable:
+        print("  UNSTABLE (--repeat: the gate disagreed with itself — not a pass):")
+        for result in run.unstable:
             print(f"    - {result.name}: {result.detail}")
     if run.quarantined:
         print("  QUARANTINED (failed, excused until the date shown — fix or it fails again):")

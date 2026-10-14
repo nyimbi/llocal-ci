@@ -183,6 +183,10 @@ nothing, and a check that measures nothing must fail rather than report success.
   nothing fails.
 - Fold a **cache hit** or a **retry** into green. A gate served from the cache is
   `CACHED` and a gate that passed only on a retry is `FLAKY`; neither is a pass.
+- Average an **unstable** gate into green. `--repeat N` runs each gate N times
+  and reports the fraction that passed; anything below 1.0 is `UNSTABLE`, which
+  is neither a pass nor a failure and fails the run. A gate whose verdict is a
+  coin flip is not evidence either way, and `--allow-flaky` does not reach it.
 - Quarantine a gate silently. `quarantine_until` defers a failing gate to a date,
   and the gate still runs and still reports `QUARANTINED` — a deferral that
   lapses, not a deletion.

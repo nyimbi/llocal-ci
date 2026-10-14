@@ -62,6 +62,11 @@ class GateHistory:
     #: in 400 runs" suspicion built on 402 runs is built on nothing.
     cached: int = 0
     quarantined: int = 0
+    #: `--repeat` runs where the gate disagreed with itself. Counted apart from
+    #: both a pass and a failure: the gate *did* run, so it belongs in the
+    #: denominator, and it did not agree with itself, so it is not a pass. The
+    #: two facts are what make the stability fraction meaningful.
+    unstable: int = 0
     durations: list[float] = field(default_factory=list)
     last_pass: str = ""
     last_fail: str = ""
@@ -99,7 +104,7 @@ class GateHistory:
         gate, and folding it into the denominator makes a gate look
         well-exercised in proportion to how little it ran.
         """
-        return self.passes + self.failures + self.flakes
+        return self.passes + self.failures + self.flakes + self.unstable
 
     @property
     def flake_rate(self) -> float:
@@ -303,6 +308,8 @@ def load(run_dir: Path) -> dict[str, GateHistory]:
             elif status == "FLAKY":
                 gate.flakes += 1
                 gate.last_flake = when
+            elif status == "UNSTABLE":
+                gate.unstable += 1
             elif status == "CACHED":
                 gate.cached += 1
             else:
