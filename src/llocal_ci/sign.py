@@ -217,6 +217,24 @@ def derive_public(key_path: Path | None = None) -> str:
     )
 
 
+def sign_bytes(payload: bytes, key_path: Path | None = None) -> tuple[str, str]:
+    """Sign raw bytes. Returns `(base64 signature, key fingerprint)`.
+
+    For the DSSE envelope (`attest.py`), whose payload is not a manifest and
+    whose pre-authentication encoding is its own thing. Kept here so there is
+    one place that touches the private key.
+    """
+    _, serialization, _ = _crypto()
+    private = _load_private(key_path or key_dir() / KEY_NAME)
+    public = _b64(
+        private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+    )
+    return _b64(private.sign(payload)), fingerprint(public)
+
+
 def canonical(document: dict) -> bytes:
     """The bytes a signature covers: the document, minus its own signature.
 

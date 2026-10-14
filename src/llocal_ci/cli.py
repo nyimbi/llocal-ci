@@ -360,6 +360,14 @@ def _parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help="the public key --verify checks against (default: the local one)",
     )
+    parser.add_argument(
+        "--attest",
+        default=None,
+        nargs="?",
+        const="-",
+        metavar="PATH",
+        help="export a recorded run as an in-toto/DSSE attestation (default: stdout)",
+    )
     return parser
 
 
@@ -490,6 +498,7 @@ def main(argv: list[str] | None = None) -> int:
         or args.report is not None
         or args.cost
         or args.verify is not None
+        or args.attest is not None
     ):
         from . import trust
 
@@ -645,6 +654,25 @@ def main(argv: list[str] | None = None) -> int:
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         print(cost_report(measure(project, run_dir)))
         return 0
+
+    if args.attest is not None:
+        from .attest import AttestError, export as export_attestation
+
+        destination = None if args.attest == "-" else Path(args.attest)
+        try:
+            return export_attestation(
+                run_dir,
+                args.run_id,
+                destination,
+                config_path=str(path),
+                # The live config, so the predicate can carry each gate's
+                # `proves` and `resource` — and can say it has none when the
+                # export was built without one, rather than reporting them empty.
+                declared={gate.name: gate for gate in project.gates},
+            )
+        except AttestError as exc:
+            print(f"attestation error: {exc}", file=sys.stderr)
+            return 2
 
     if args.verify is not None:
         from .sign import SIGNED, SignError, UNSIGNED, describe, verify

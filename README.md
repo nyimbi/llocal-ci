@@ -376,6 +376,38 @@ who sees `SIGNED` and stops reading has concluded the gates ran. Without
 answers only whether the file is intact; anyone can generate a key and sign a
 lie, and the output says so.
 
+`--attest` exports the same run as an in-toto Statement in a DSSE envelope, for
+tooling that already consumes provenance:
+
+```bash
+llocal-ci --attest provenance.intoto.jsonl
+llocal-ci --run-id 20261014T180920-583e6db5 --attest
+```
+
+Two things it deliberately does not do.
+
+**It does not emit a SLSA provenance predicate.** The SLSA predicate is a claim
+about how an artifact was *built* — builder identity, build definition,
+resolved dependencies, artifact digest. A test suite run is none of those, and a
+consumer's SLSA policy would accept a statement whose fields mean something
+other than the policy assumes. The predicate type is
+`https://llocal-ci.dev/gates/v1`; `slsa-verifier` rejects it on that type, and
+that rejection is the correct behaviour rather than a bug to file.
+
+**It does not claim the subject digest is reproducible from a commit.** A gate
+run produces no artifact to hash. The subject carries the working-tree digest
+`tree_hash` computes — `sha256(HEAD + git status --porcelain)`, truncated — and
+the predicate says so, including `reproducibleFromCommit: false`. A consumer
+that tried to recompute it from a commit would find a mismatch and conclude
+tampering.
+
+Gates that are not evidence — `CACHED`, `SKIP`, `QUARANTINED`, `FLAKY` — are
+listed under `notVerified` rather than dropped, so a predicate cannot be read as
+"twelve gates verified" for a run where forty did nothing. The envelope is
+signed when a key exists and carries an `_unsigned` reason when one does not, so
+a consumer's signature policy refuses it for the right reason instead of the
+operator having nothing to hand over.
+
 ## CI health as a time series
 
 `--history` answers "is this gate healthy" for the moment it is printed. The
