@@ -267,7 +267,10 @@ one, print what a gate would lose, and require an explicit opt-in for a week.
   by every project (README:15-19), so the first project to use a Phase 2–5 key against an
   older installed tool fails silently today.
 - **H48 cross-repo gate contracts** — `requires = { repo, gate, sha }` resolved from the
-  local attestation store.
+  local attestation store. *(Implemented: `requires.py`, schema 11. The manifest now records
+  the commit beside the tree digest, because a requirement pins a commit and the tree digest
+  folds in the working-tree status. An unmet requirement is a FAIL, checked before the cache;
+  an unsigned manifest satisfies one and says so, and a named `signer` makes it strict.)*
 - **C18 signing**, **C19 attestation export**, **H50 entry-point gate discovery**
   (`cli.py:18-21`).
 

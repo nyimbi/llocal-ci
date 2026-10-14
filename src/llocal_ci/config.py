@@ -45,7 +45,7 @@ GATE_KEYS = frozenset(
     {
         "name", "run", "uses", "tier", "proves", "needs", "denies", "env",
         "timeout", "depends_on", "touches", "falsify", "resource", "retries",
-        "quarantine_until", "exits", "expects", "cache_on_observed",
+        "quarantine_until", "exits", "expects", "cache_on_observed", "requires",
     }
 )
 
@@ -172,6 +172,17 @@ class Gate:
     #: the code *and* the date it was observed: `--recheck` re-derives the fact
     #: and reports the two dates side by side rather than a bare mismatch.
     expects: dict[str, object] = field(default_factory=dict)
+    #: Gates in *other* repositories that must have passed at a pinned commit
+    #: before this gate's verdict means anything. See `requires.py` for why the
+    #: commit is required and why an unmet requirement is a FAIL rather than a
+    #: skip.
+    #:
+    #: A `requires` is not a `depends_on`: that orders gates within this run, and
+    #: this is a premise about a tree this run cannot see. The two fail
+    #: differently on purpose — a broken `depends_on` is a config error at load,
+    #: while an unmet `requires` is a FAIL, because the config is well-formed and
+    #: the *world* is not what the gate assumed.
+    requires: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -449,6 +460,7 @@ def load(path: Path) -> Project:
                 "is what bounds it; without one the gate would be cached on "
                 "whatever it happened to open on its first run."
             )
+        requires = _requires(entry, where, name)
         gates.append(
             Gate(
                 name=name,
@@ -469,6 +481,7 @@ def load(path: Path) -> Project:
                 resource=resource,
                 exits=exits,
                 expects=expects,
+                requires=requires,
             )
         )
 
@@ -612,6 +625,63 @@ def _string_tuple(entry: dict, key: str, where: str, name: str) -> tuple[str, ..
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         raise ConfigError(f"{where} ({name}): `{key}` must be a list of strings.")
     return tuple(value)
+
+
+def _requires(entry: dict, where: str, name: str) -> tuple:
+    """Parse `requires = [{ repo = "...", gate = "...", sha = "..." }]`.
+
+    Every part is refused rather than defaulted, because a requirement that
+    half-applies is the exact failure the feature exists to prevent: a
+    cross-repo dependency that reads as verified and is not. The two refusals
+    that matter most are the empty `sha` — "gate X passed at some point" is
+    satisfied by any manifest at all — and an unknown key, which would drop a
+    `signer` and quietly downgrade a pinned key to "any key".
+    """
+    from .requires import MIN_SHA, REQUIRED_KEYS, Requirement
+
+    value = entry.get("requires", [])
+    if not isinstance(value, list):
+        raise ConfigError(
+            f"{where} ({name}): `requires` must be a list of tables "
+            '(e.g. `[{ repo = "../lib", gate = "types", sha = "a1b2c3d" }]`).'
+        )
+    out = []
+    for index, item in enumerate(value):
+        at = f"{where} ({name}): requires[{index}]"
+        if not isinstance(item, dict):
+            raise ConfigError(f"{at} is not a table.")
+        unknown = sorted(set(item) - REQUIRED_KEYS)
+        if unknown:
+            raise ConfigError(
+                f"{at}: unknown key(s) {', '.join(unknown)}. Known: "
+                f"{', '.join(sorted(REQUIRED_KEYS))}. A key the resolver does not "
+                "read is a constraint the requirement does not carry."
+            )
+        repo = item.get("repo", "")
+        gate = item.get("gate", "")
+        sha = item.get("sha", "")
+        signer = item.get("signer", "")
+        for field_name, field_value in (("repo", repo), ("gate", gate), ("sha", sha)):
+            if not isinstance(field_value, str) or not field_value.strip():
+                raise ConfigError(
+                    f"{at} needs a non-empty `{field_name}`. A requirement that "
+                    "names no repository, gate or commit cannot be checked."
+                )
+        if not isinstance(signer, str):
+            raise ConfigError(f"{at}: `signer` must be a key fingerprint string.")
+        digest = sha.strip().lower()
+        if len(digest) < MIN_SHA or any(c not in "0123456789abcdef" for c in digest):
+            raise ConfigError(
+                f"{at}: `sha` must be at least {MIN_SHA} hexadecimal characters of "
+                f"a commit, not {sha!r}. A shorter prefix matches several commits, "
+                "and a requirement must name one."
+            )
+        out.append(
+            Requirement(
+                repo=repo.strip(), gate=gate.strip(), sha=digest, signer=signer.strip()
+            )
+        )
+    return tuple(out)
 
 
 def _exit_codes(entry: dict, where: str, name: str) -> tuple[int, ...]:

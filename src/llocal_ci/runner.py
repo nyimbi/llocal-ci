@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
 
-from . import cache, sandbox
+from . import cache, requires, sandbox
 from .schedule import schedule
 
 #: Guards the log-name allocator, which two concurrent gates can otherwise
@@ -150,6 +150,13 @@ class Result:
     #: gate that never looked would let a permanently-skipped gate satisfy a
     #: coverage claim.
     inputs: str = ""
+    #: The cross-repository evidence this gate's `requires` resolved to, one
+    #: entry per requirement, empty when the gate declares none. Recorded on the
+    #: result and not only in the failure, so a manifest says *which* commit of
+    #: the other repository this gate's verdict rested on — the fact a reader
+    #: needs to re-derive it later, and the one an unmet requirement cannot
+    #: supply.
+    requirements: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -293,6 +300,7 @@ class Run:
                     "quarantined_until": r.quarantined_until,
                     "contract_breach": r.contract_breach,
                     "inputs": r.inputs,
+                    "requirements": r.requirements,
                     "log": str(r.log) if r.log else None,
                 }
                 for r in self.results
@@ -821,6 +829,38 @@ def execute_gate(
         _emit(events, {"event": "fail", "gate": gate.name, "detail": str(exc)})
         return Result(gate.name, "FAIL", 0.0, detail=str(exc), inputs=inputs)
 
+    # Cross-repository premises, before the cache for the same reason the guard
+    # is: this run's *configuration* asserts something about another tree, and a
+    # cached PASS is a claim about a previous one. A requirement that has since
+    # become false — the other repository moved, its run aged out, its gate
+    # started failing — must not be answered with a green from when it held.
+    #
+    # A FAIL, not a SKIP. `needs` is a skip because the machine cannot ask the
+    # question; this is the question answered "no". The gate *could* run here,
+    # and its verdict would describe a tree whose premise is unverified, which
+    # is evidence that looks like more than it is.
+    resolved: list[dict] = []
+    if gate.requires:
+        found = requires.check(gate.requires, root=root)
+        resolved = requires.as_dict(found)
+        missing = requires.unmet(found)
+        if missing:
+            detail = "; ".join(e.detail for e in missing)
+            say(f"  FAIL  {gate.name}: unmet requirement — {detail}")
+            _emit(
+                events,
+                {
+                    "event": "fail",
+                    "gate": gate.name,
+                    "detail": detail,
+                    "requires": resolved,
+                },
+            )
+            return Result(
+                gate.name, "FAIL", 0.0, detail=detail, inputs=inputs,
+                requirements=resolved,
+            )
+
     # A cache hit is checked after the guard, never before: the guard is a
     # property of this run's configuration, and a refusal must not be answered
     # with a result produced under a configuration that did not refuse.
@@ -906,7 +946,7 @@ def execute_gate(
         return Result(
             gate.name, "FLAKY", elapsed, log=log, attempts=attempts,
             detail=f"failed ({first_failure}) then passed on attempt {attempts}",
-            start_offset=offset, inputs=inputs,
+            start_offset=offset, inputs=inputs, requirements=resolved,
         )
     if timed_out:
         excused = _quarantine(gate)
@@ -921,6 +961,7 @@ def execute_gate(
             gate.name, "FAIL", elapsed, log=log, attempts=attempts,
             detail=f"timeout after {timeout:.0f}s", timed_out=True,
             start_offset=offset, quarantined_until=excused, inputs=inputs,
+            requirements=resolved,
         )
     if returncode == 0:
         say(f"  PASS  {gate.name} ({elapsed:.1f}s)")
@@ -933,7 +974,7 @@ def execute_gate(
             )
         return Result(
             gate.name, "PASS", elapsed, log=log, attempts=attempts,
-            start_offset=offset, inputs=inputs,
+            start_offset=offset, inputs=inputs, requirements=resolved,
         )
 
     # A breach is a fact about the gate's behaviour, not about the tree, and it
@@ -973,7 +1014,7 @@ def execute_gate(
             if breach else f"exit {returncode}"
         ),
         start_offset=offset, quarantined_until=excused, contract_breach=breach,
-        inputs=inputs,
+        inputs=inputs, requirements=resolved,
     )
 
 
@@ -1064,6 +1105,32 @@ def _harden(run_dir: Path) -> None:
         )
 
 
+def commit_hash(root: Path | None) -> str:
+    """The full HEAD commit, or `""` outside a repository or before the first.
+
+    Recorded beside `tree_hash` rather than folded into it. The tree digest is
+    the identity that matters to a *run* — it folds in uncommitted edits, so a
+    run on a dirty tree verifies something no commit describes — but a
+    cross-repository requirement (`requires.py`) pins a *commit*, and a digest
+    that mixes the commit with the working-tree status cannot be matched by one.
+    The two answer different questions and both are needed: `tree_hash` for
+    "which bytes did this run see", `commit_hash` for "which commit was this".
+    """
+    if root is None:
+        return ""
+    try:
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return ""
+    return head.stdout.strip() if head.returncode == 0 else ""
+
+
 def tree_hash(root: Path | None) -> str:
     """A digest of the tracked working tree, or `nogit` outside a repository."""
     if root is None:
@@ -1116,6 +1183,12 @@ def write_manifest(run: Run, project: Project, config: Path) -> Path | None:
     manifest = {
         **run.as_dict(project.project, str(config)),
         "tree": tree_hash(project.source.parent if project.source else None),
+        # The commit, beside the tree rather than instead of it. A requirement
+        # in another repository pins a commit, and the tree digest folds in the
+        # working-tree status, so a dirty run and a clean one at the same commit
+        # have different trees. Both are recorded; they answer different
+        # questions and a reader needs to know which one it is comparing.
+        "commit": commit_hash(project.source.parent if project.source else None),
         "config_sha256": _file_digest(config),
         "env": {k: _redact_env(k, v) for k, v in sorted(project.env.items())},
     }

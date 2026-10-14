@@ -399,6 +399,59 @@ not showing and where the full log is.
 colour. Folding them into pass or fail would be the summary that stops meaning
 anything, in a document that outlives the terminal that printed it.
 
+## A gate that depends on another repository
+
+The workspace this was built for is eighty-odd repositories that depend on each
+other and are not a monorepo. The only cross-repo mechanism is running both by
+hand and remembering, and remembering is not a mechanism: the other repository's
+gate is either run again or assumed, and an assumption reads exactly like a pass.
+
+A gate can require another repository's gate at a pinned commit:
+
+```toml
+[[gates]]
+name = "integration"
+run  = "uv run pytest tests/integration"
+requires = [{ repo = "../situ-cloudevents", gate = "types", sha = "a1b2c3d" }]
+```
+
+```bash
+llocal-ci --list --verbose
+```
+```
+integration  [fast]
+  run      uv run pytest tests/integration
+  requires
+    ok   ../situ-cloudevents:types@a1b2c3d — types passed at a1b2c3d8bd0, unsigned
+```
+
+The proof is the other repository's recorded run, and **the commit is
+required**. "Gate X passed at some point" is satisfied by any manifest at all,
+so an unpinned requirement would report cross-repo verification while
+performing none. Pinning means the config moves when the other repository does,
+which is the honest cost of a contract with an artifact rather than with a name.
+
+**An unmet requirement is a FAIL, not a skip.** `needs` skips because the
+machine cannot ask the question; this is the question answered *no*. The gate
+could run here, and its verdict would describe a tree whose premise is
+unverified — evidence that looks like more than it is. A skip would also be
+folded into "verified nothing" and could be excused; a FAIL cannot.
+
+```
+  FAIL  integration: unmet requirement — no run of ../situ-cloudevents at
+        commit a1b2c3d; it has runs at 6174259b8bd0
+```
+
+The check runs **before the cache**, for the same reason the DSN guard does: a
+cached PASS is a claim about a previous run, and a requirement that has since
+become false must not be answered with a green from when it held.
+
+An unsigned manifest satisfies a requirement and **says so** — refusing
+unsigned evidence would make the feature unusable in the case it exists for,
+two repositories on one machine where neither operator has minted a key. Name a
+`signer` and it becomes a hard requirement: the manifest must carry a signature
+from that key fingerprint.
+
 ## Evidence somebody else can check
 
 A manifest is a claim: these gates, this tree, these verdicts. Nothing about a

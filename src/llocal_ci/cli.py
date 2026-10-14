@@ -98,6 +98,20 @@ def _list_verbose(project: Project, gates: tuple) -> int:
                 f"{gate.expects.get('url', '')} = {gate.expects.get('code', '')} "
                 f"(observed {gate.expects.get('on', '')})"
             )
+        if gate.requires:
+            # Resolved here, not merely listed. A requirement is a claim about
+            # another repository *right now*, and printing the declaration
+            # without checking it is the same "declared but not applied" gap
+            # `--list` exists to close for the guard and the sandbox.
+            from . import requires as requires_mod
+
+            root = project.source.parent if project.source else None
+            found = requires_mod.check(gate.requires, root=root)
+            print("  requires")
+            for evidence in found:
+                print(f"  {evidence.line()}")
+            if requires_mod.unmet(found):
+                print("  REQUIRES UNMET — this gate will FAIL when it runs")
 
         env = build_env(project, gate.env)
         declared = {k: v for k, v in env.items() if k not in inherited}

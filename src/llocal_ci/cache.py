@@ -125,6 +125,19 @@ def _env_part(env: dict[str, str] | None) -> str:
     return json.dumps(sorted((env or {}).items()))
 
 
+def _keyable(value: object) -> object:
+    """A JSON-serialisable form of a gate field's value.
+
+    Tuples serialise natively; a nested frozen dataclass (`requires.Requirement`)
+    does not, and `default=list` on it raises `TypeError: not iterable` — which
+    is how this was found. `dataclasses.asdict` is the general case, and it
+    recurses, so a future nested structure is covered without another edit.
+    """
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return dataclasses.asdict(value)
+    return list(value) if isinstance(value, (tuple, set, frozenset)) else str(value)
+
+
 def _gate_part(gate: Gate, env: dict[str, str] | None) -> list[str]:
     """Everything about the gate that a cached verdict depends on.
 
@@ -142,7 +155,7 @@ def _gate_part(gate: Gate, env: dict[str, str] | None) -> list[str]:
         if f.name not in _VERDICT_NEUTRAL
     }
     return [
-        json.dumps(fields, sort_keys=True, default=list),
+        json.dumps(fields, sort_keys=True, default=_keyable),
         _env_part(env if env is not None else gate.env),
     ]
 
