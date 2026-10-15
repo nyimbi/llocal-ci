@@ -150,7 +150,9 @@ be inconsistent with — the claim itself was false — so this was the `--cover
 defect with the last honest part removed. Both now test `recorded_runs == 0`,
 say so, and exit `3`. `--history`, `--cost` and `--metrics` name the absence in
 their own output and were left alone; `--blame`, `--replay` and `--report` exit
-`2` with a truthful message.
+`2` with a truthful message. (An *absence* of history and a history that *cannot
+be read* are different cases, and the second one was still fail-clean in those
+three modes until the second pass below — see the `_manifests` row.)
 
 **An empty selection had four answers, and the one that reached a wrapper was
 wrong.** `Run.EXIT_NOTHING_VERIFIED`'s docstring names "the selection was empty"
@@ -294,6 +296,7 @@ a swallow that makes a report cleaner is the defect.
 | `cost.py` `measure` | The same `or 0.0` *summed* an unmeasured run into the ledger that ranks gates, so a gate whose every duration was unreadable ranked last at `0.0s` and the recommendation read "remove the others". | `test_cost.py::test_an_unreadable_duration_is_excluded_not_priced_at_zero` | `f538ecc` |
 | `notify.py` `payload_for` | Every count was a literal `0` for a manifest that could not be read, so a failed run with a corrupt record — the case a notification matters most for — arrived titled "**0 failed**". A push that contradicts its own exit code is worse than no push. | `test_notify.py::test_an_unreadable_manifest_is_not_pushed_as_zero_failed` | `5dc52b1` |
 | `report.py` `latest` | An unreadable manifest was skipped silently, so `--report` rendered the *second*-newest run and said nothing — and the newest run is usually the one being asked for precisely because it went wrong. | `test_report.py::test_an_unreadable_newest_run_is_not_silently_skipped` | `087cc94` |
+| `history.py` `_manifests` | A damaged manifest was dropped with a bare `continue`, so every count derived from the reader was a count of the *readable* runs presented as a count of the runs: `llocal_ci_run_runs_total 3` over a directory holding five, `--history` printing `runs 3` and `healthy`, `--health` scoring from three while others sat unreadable. | `test_metrics.py::test_a_damaged_manifest_is_named_in_the_scrape` | `1e13c1b` |
 
 Two rules this pass produced that the first did not need:
 
