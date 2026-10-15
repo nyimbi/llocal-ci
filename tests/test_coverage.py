@@ -66,13 +66,22 @@ def test_a_pair_that_moves_together_is_not_reported(tmp_path):
 
 
 def test_one_agreement_out_of_five_is_not_a_pattern(tmp_path):
-    """A single agreement is a coincidence. Reporting it would make the
-    diagnostic noise, and a noisy diagnostic gets turned off."""
+    """A single *real* agreement is a coincidence. Reporting it would make the
+    diagnostic noise, and a noisy diagnostic gets turned off.
+
+    The agreement must be one where both gates actually moved. An earlier
+    version of this fixture left `b` constant throughout and called the
+    resulting "neither moved" transitions agreements — which made the test pass
+    for the wrong reason and, more importantly, made a pair that never moved
+    together read as agreeing. Here `b` moves on exactly one transition, the
+    same one `a` moves on, and that single coincidence is what keeps the pair
+    off the report.
+    """
     run_dir = tmp_path / "r"
-    _pair(run_dir, ["1", "2", "3", "4", "5", "6"], ["x", "x", "x", "x", "x", "y"])
-    # `a` moves on every transition; `b` moves only on the last one.
+    _pair(run_dir, ["1", "2", "3", "4", "5", "6"], ["x", "x", "x", "x", "y", "y"])
+    # `a` moves on every transition; `b` moves only on the fourth, and together.
     found = holes(run_dir, CLAIM)
-    assert found == [], "they agreed once, so they are not disjoint"
+    assert found == [], "they moved together once, so they are not disjoint"
 
 
 # ── the evidence threshold ──────────────────────────────────────────────────
@@ -94,6 +103,78 @@ def test_exactly_the_threshold_fires(tmp_path):
     _pair(run_dir, ["1", "2", "3", "4", "5", "6"], ["x", "x", "x", "x", "x", "x"])
     assert len(holes(run_dir, CLAIM, min_support=5)) == 1
     assert holes(run_dir, CLAIM, min_support=6) == []
+
+
+# ── a window that moved nothing is unmeasured, not clean ────────────────────
+
+
+def test_a_pair_whose_inputs_never_moved_is_a_hole_not_a_clean_result(tmp_path):
+    """The maximally un-exercised pair, and the defect this rule exists for.
+
+    Both gates' digests are constant across every shared run. Nothing was ever
+    asked of either of them, so nothing is known about whether they share
+    jurisdiction. The old rule counted each "neither moved" transition as an
+    agreement, so this pair scored a perfect `5 of 5` and the report printed
+    "all 1 pair(s) … have watched at least one change together" — a positive
+    claim built on a history in which no change was ever watched.
+
+    Canary: count `moved_left == moved_right` and this reports clean.
+    """
+    run_dir = tmp_path / "r"
+    _pair(run_dir, ["a1"] * 6, ["b1"] * 6)
+    found = holes(run_dir, CLAIM)
+    assert len(found) == 1, "a pair that was never exercised is not a clean pair"
+    assert found[0].gates == ("a", "b")
+    assert found[0].moved == 0
+    assert "ever changed" in found[0].reason
+    assert "unmeasured" in found[0].reason
+
+
+def test_the_report_does_not_call_a_silent_pair_clean(tmp_path):
+    """The sentence is the deliverable. "Have watched at least one change
+    together" must be true of every pair it is printed over."""
+    from llocal_ci.coverage import examined_pairs
+
+    run_dir = tmp_path / "r"
+    _pair(run_dir, ["a1"] * 6, ["b1"] * 6)
+    text = report(holes(run_dir, CLAIM), examined=examined_pairs(run_dir, CLAIM))
+    assert "no coverage hole" not in text
+    assert "watched at least one change together" not in text
+
+
+def test_a_pair_that_moved_apart_on_every_transition_is_still_a_hole(tmp_path):
+    """The other direction, and the one the old rule got wrong *inward*.
+
+    Both gates move on every transition, in opposite directions. They agreed on
+    none of them, but every transition where the digests happened to coincide —
+    which is what "neither moved" was counting — added to the agreement score.
+    The window's `moved` count is what tells this apart from the silent pair, so
+    the two cases do not collapse into one line.
+    """
+    run_dir = tmp_path / "r"
+    _pair(run_dir, ["a1", "a2", "a3", "a4", "a5", "a6"], ["b1", "b1", "b1", "b1", "b1", "b1"])
+    found = holes(run_dir, CLAIM)
+    assert len(found) == 1
+    assert found[0].moved == 5, "every transition exercised one gate"
+    assert "0 of 5" in found[0].reason
+    assert "opposite directions" in found[0].reason
+
+
+def test_one_real_move_together_is_enough_to_clear_the_pair(tmp_path):
+    """The control for the rule above: the clean branch is reachable, and by
+    the property it claims rather than by absence of data.
+
+    Both gates move on the same single transition and sit still otherwise. That
+    one shared change is a genuine observation that they watch the same thing,
+    so the pair is not a hole — and the report is entitled to say so.
+    """
+    from llocal_ci.coverage import examined_pairs
+
+    run_dir = tmp_path / "r"
+    _pair(run_dir, ["a1", "a1", "a2", "a2", "a2", "a2"], ["b1", "b1", "b2", "b2", "b2", "b2"])
+    assert holes(run_dir, CLAIM) == []
+    text = report([], examined=examined_pairs(run_dir, CLAIM))
+    assert "watched at least one change together" in text
 
 
 # ── what is not evidence ────────────────────────────────────────────────────
@@ -169,9 +250,13 @@ def test_gates_are_compared_over_the_runs_they_both_observed(tmp_path):
     the config later observes fewer runs than its partner. Comparing `left[i]`
     with `right[i]` then compares digests from *different runs*, which nearly
     always differ — so the pair looks like it never moved together and a hole is
-    invented. Here `a` was skipped on runs 2 and 4 and never changed on the runs
-    it did execute; `b` never changed either. Over the runs both observed, they
-    moved together every time, so there is no hole.
+    invented. Here `a` was skipped on runs 2 and 4; over the runs both observed,
+    the two gates moved together on every transition, so there is no hole.
+
+    Both must genuinely move, which is why the fixture drives both digests:
+    holding both constant would satisfy this assertion under the old "neither
+    moved counts as agreement" rule while proving nothing, and under the current
+    rule it is a hole.
 
     Canary: truncate to `min(len(a), len(b))` and index both lists, and this
     reports a hole that does not exist.
@@ -179,14 +264,14 @@ def test_gates_are_compared_over_the_runs_they_both_observed(tmp_path):
     run_dir = tmp_path / "r"
     for i in range(1, 7):
         a_row = (
-            {"name": "a", "status": "PASS", "inputs": "A1"}
+            {"name": "a", "status": "PASS", "inputs": f"A{i}"}
             if i not in (2, 4)
             else {"name": "a", "status": "SKIP", "inputs": ""}
         )
         _manifest(
             run_dir,
             f"2026010{i}T000000-abc",
-            [a_row, {"name": "b", "status": "PASS", "inputs": "B1"}],
+            [a_row, {"name": "b", "status": "PASS", "inputs": f"B{i}"}],
         )
     assert holes(run_dir, CLAIM) == [], "a was skipped, not observing something else"
 

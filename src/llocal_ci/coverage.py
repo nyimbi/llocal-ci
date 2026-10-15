@@ -44,7 +44,41 @@ class Hole:
     gates: tuple[str, str]
     claim: str
     support: int
+    #: Transitions in the shared window where at least one gate's inputs moved.
+    #: Carried alongside `support` because the two are different claims: five
+    #: transitions of which one was exercised is a much weaker hole than five
+    #: of five, and a reason line that names only the window overstates it.
+    moved: int
     reason: str
+
+
+@dataclass(frozen=True)
+class Window:
+    """What two gates' shared run history offers to compare.
+
+    Three numbers, because two of them were conflated and the conflation is the
+    defect this type exists to prevent:
+
+    * `transitions` — shared runs minus the first. The first shared run has no
+      predecessor, so it offers no comparison.
+    * `moved` — transitions where at least one gate's declared inputs changed.
+      The *exercised* transitions. A window with none of these is silent: it
+      says nothing about the pair, and reading that silence as agreement is how
+      two gates that have never once been asked a question report as a clean
+      pair — "have watched at least one change together" printed over a history
+      in which nothing watched anything.
+    * `together` — transitions where **both** changed. The only evidence of
+      shared jurisdiction, and the only thing that makes the clean branch's
+      sentence true.
+
+    Counting is one pass over one window so the numerator and the denominator
+    cannot drift apart, which is how this module produced "no hole in N pairs
+    examined" from two different run sets once already.
+    """
+
+    transitions: int
+    moved: int
+    together: int
 
 
 def _observations(run_dir: Path) -> dict[str, list[tuple[str, str]]]:
@@ -58,7 +92,7 @@ def _observations(run_dir: Path) -> dict[str, list[tuple[str, str]]]:
     The run id travels with the digest because the two gates' series are almost
     never the same length. A gate that was skipped, cached or added later
     observes a subset of the runs the other one did, so index `i` in one list is
-    a different run than index `i` in the other — and `_agree` compares the
+    a different run than index `i` in the other — and `_window` compares the
     *runs*, not the positions. Returning bare digests is what let that happen;
     the caller can no longer drop the run id by accident.
     """
@@ -97,14 +131,8 @@ def _observations(run_dir: Path) -> dict[str, list[tuple[str, str]]]:
     return {name: sorted(rows) for name, rows in seen.items()}
 
 
-def _agree(left: list[tuple[str, str]], right: list[tuple[str, str]]) -> int:
-    """Runs where both gates saw a change, or both saw none.
-
-    Agreement is not "the same digest" — two gates watching different trees will
-    nearly never share a digest. It is "moved together": either both inputs
-    changed since the previous run, or neither did. That is the property a
-    coverage claim needs, because a pair that never changes together cannot be
-    exercised by one edit.
+def _window(left: list[tuple[str, str]], right: list[tuple[str, str]]) -> Window:
+    """What the runs both gates observed offer to compare.
 
     **Compared by run id, not by list position.** The two series are subsets of
     the run history and are usually different lengths, so position `i` in one is
@@ -117,29 +145,30 @@ def _agree(left: list[tuple[str, str]], right: list[tuple[str, str]]) -> int:
     same runs, so no test could see either. The comparison is over the runs
     *both* gates observed, which is the only interval where "changed together"
     has a meaning.
+
+    **Agreement is "both moved", not "the same digest" and not "both sat
+    still".** Two gates watching different trees will nearly never share a
+    digest, so sameness is the wrong test. But the complement of "moved
+    together" is not "neither moved": a transition where *nothing* changed is
+    not two gates agreeing, it is a question that was never put, and counting it
+    as agreement made a pair whose digests are constant across every run — the
+    maximally un-exercised pair — score a perfect record and report as clean.
+    "Have watched at least one change together" is a claim about `together`, and
+    it must be computed from transitions where both gates actually moved.
     """
     left_by_run = dict(left)
     right_by_run = dict(right)
     shared = sorted(set(left_by_run) & set(right_by_run))
-    agree = 0
+    transitions = moved = together = 0
     for previous, current in zip(shared, shared[1:]):
+        transitions += 1
         moved_left = left_by_run[current] != left_by_run[previous]
         moved_right = right_by_run[current] != right_by_run[previous]
-        if moved_left == moved_right:
-            agree += 1
-    return agree
-
-
-def _comparable(left: list[tuple[str, str]], right: list[tuple[str, str]]) -> int:
-    """Transitions available to `_agree`: shared runs, minus the first.
-
-    The denominator, and it must be the same interval `_agree` counts over. The
-    first shared run has no predecessor to compare against, so a pair sharing
-    `r` runs offers `r - 1` comparisons. Counting anything else would report one
-    more piece of evidence than was examined — and under the old index
-    alignment it counted runs one gate never observed at all.
-    """
-    return max(0, len(set(dict(left)) & set(dict(right))) - 1)
+        if moved_left or moved_right:
+            moved += 1
+        if moved_left and moved_right:
+            together += 1
+    return Window(transitions, moved, together)
 
 
 def holes(
@@ -156,9 +185,18 @@ def holes(
     declaration.
 
     A pair is reported only when it has shared at least `min_support` *transitions*
-    — runs after the first, which is where a comparison exists — and agreed on
-    **none** of them. One agreement out of five is a coincidence; zero out of
-    five is a pattern, and the report says which.
+    — runs after the first, which is where a comparison exists — and **never
+    moved together** in any of them. One move together out of five is a
+    coincidence; zero out of five is a pattern, and the report says which.
+
+    **A silent window is a hole, and the reason line says so.** When no
+    transition in the window moved either gate, there is nothing to compare:
+    the pair is unmeasured, not clean. It is reported, because the alternative
+    is what the module did before — print "have watched at least one change
+    together" over a history in which neither gate ever watched a change, which
+    is a positive claim built on no observation. The line distinguishes the two
+    cases, so a pair that moved apart on every exercised transition reads
+    differently from a pair that was never exercised at all.
     """
     by_claim: dict[str, list[str]] = {}
     for name, claim in claims.items():
@@ -179,22 +217,26 @@ def holes(
                 # so a pair sharing `r` runs offers `r - 1` comparisons. Counting
                 # runs would report one more piece of evidence than was examined,
                 # and the threshold would fire a run early.
-                transitions = _comparable(a, b)
-                if transitions < min_support:
+                window = _window(a, b)
+                if window.transitions < min_support:
                     continue
-                agree = _agree(a, b)
-                if agree:
+                if window.together:
                     continue
-                out.append(
-                    Hole(
-                        (left, right),
-                        claim,
-                        transitions,
-                        f"both claim {claim!r}, and their declared inputs moved "
-                        f"together in {agree} of {transitions} runs — one is "
-                        "watching changes the other never sees",
+                if not window.moved:
+                    reason = (
+                        f"both claim {claim!r}, and across {window.transitions} "
+                        "shared runs neither gate's declared inputs ever changed — "
+                        "the pair is unmeasured, not redundant. No edit has ever "
+                        "put this claim to the test."
                     )
-                )
+                else:
+                    reason = (
+                        f"both claim {claim!r}, and their declared inputs moved "
+                        f"together in 0 of {window.transitions} runs ({window.moved} "
+                        "of them exercised the pair, in opposite directions) — one is "
+                        "watching changes the other never sees"
+                    )
+                out.append(Hole((left, right), claim, window.transitions, window.moved, reason))
     return out
 
 
@@ -205,6 +247,13 @@ def examined_pairs(
 
     The denominator for `report`, and the reason a quiet report is readable: a
     run with nothing to compare says so rather than reporting a clean result.
+
+    "Enough history" is enough *transitions*, and it is the same interval
+    `holes` counts over — one computation, `_window`, so the numerator and the
+    denominator cannot describe different questions. Any pair counted here that
+    never moved together is a hole, so reaching `report`'s clean branch means
+    every counted pair genuinely watched a change together; the sentence is true
+    by construction rather than by hope.
     """
     by_claim: dict[str, list[str]] = {}
     for name, claim in claims.items():
@@ -216,12 +265,12 @@ def examined_pairs(
         for i, left in enumerate(sorted(names)):
             for right in sorted(names)[i + 1 :]:
                 a, b = observations.get(left), observations.get(right)
-                # `_comparable`, the same interval `holes` counts over. This
-                # said `min(len(a), len(b)) - 1`, so the denominator and the
-                # numerator were computed from different run sets — and a
-                # denominator that disagrees with its numerator is how "no hole
-                # found in 0 pairs examined" reads as a clean result.
-                if a and b and _comparable(a, b) >= min_support:
+                # `_window`, the same interval `holes` counts over. This said
+                # `min(len(a), len(b)) - 1`, so the denominator and the numerator
+                # were computed from different run sets — and a denominator that
+                # disagrees with its numerator is how "no hole found in 0 pairs
+                # examined" reads as a clean result.
+                if a and b and _window(a, b).transitions >= min_support:
                     count += 1
     return count
 
