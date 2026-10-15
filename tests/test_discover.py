@@ -10,7 +10,9 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from llocal_ci.discover import find_dsns, scan
+import pytest
+
+from llocal_ci.discover import ScanError, find_dsns, scan
 
 PROD = "postgresql://u:p@localhost:5432/wakili"
 
@@ -146,9 +148,82 @@ def test_a_truncated_file_still_gets_scanned(tmp_path):
 
 
 def test_no_git_repository_is_not_an_error(tmp_path):
-    """Outside a repo there is nothing tracked, so there is nothing to scan."""
+    """Outside a repo there is nothing tracked, so there is nothing to scan.
+
+    The control for the refusal below: the scan's jurisdiction is "a string the
+    code will connect with", and a plain directory is a supported place to run
+    the CLI. Refusing here would be a gate scoped wider than its subject.
+    """
     (tmp_path / "m.py").write_text(f'DB = "{PROD}"\n', encoding="utf-8")
     assert scan(tmp_path, project="wakili") == []
+
+
+# ── a scan that could not run is not a scan that found nothing ───────────────
+
+
+def test_an_unreadable_candidate_is_refused_not_skipped(tmp_path):
+    """`chmod 000` on the leaking file turned exit 2 into exit 0.
+
+    The file is tracked, is a candidate by suffix, and cannot be read — so its
+    contents are unknown, which is not the same as "no DSN here". Skipping it
+    made the guard blind in proportion to the operator's permissions, and it
+    failed in the clean direction: fewer files read, fewer findings, pass.
+    """
+    root = _repo(tmp_path, {"leak.py": f'DB = "{PROD}"\n'})
+    (root / "leak.py").chmod(0o000)
+    try:
+        with pytest.raises(ScanError) as exc:
+            scan(root, project="wakili")
+        assert "leak.py" in str(exc.value)
+    finally:
+        (root / "leak.py").chmod(0o644)
+
+
+def test_a_broken_index_is_not_an_empty_tree(tmp_path):
+    """Inside a work tree, a failing `git ls-files` is a set that was not seen.
+
+    `_tracked` returned `[]` on any non-zero exit, so a corrupt `.git/index` in
+    a tree full of leaking files produced the same result as a clean one. The
+    empty answer is reserved for the case that genuinely has no tracked files.
+    """
+    root = _repo(tmp_path, {"leak.py": f'DB = "{PROD}"\n'})
+    index = root / ".git" / "index"
+    index.write_bytes(b"not an index")
+    with pytest.raises(ScanError) as exc:
+        scan(root, project="wakili")
+    assert "work tree" in str(exc.value)
+
+
+def test_an_unreadable_candidate_is_refused_at_the_cli_boundary(tmp_path, capsys):
+    """Exit 2, not 0, and not 1.
+
+    Left unguarded the `ScanError` escaped `main` and was reported as exit 1 —
+    "a gate failed, the tree is broken" — sending the operator to their gates
+    for a permissions problem. The reproduction this test pins: readable file
+    gave exit 2, `chmod 000` on the same file gave exit **0**.
+    """
+    from llocal_ci.cli import main
+
+    root = _repo(
+        tmp_path,
+        {
+            "ci.toml": (
+                'project = "wakili"\n'
+                '[[gates]]\nname = "touch"\nrun = "touch ran.txt"\ntier = "fast"\n'
+            ),
+            "leak.py": f'DB = "{PROD}"\n',
+        },
+    )
+    config = root / "ci.toml"
+    assert main(["--config", str(config)]) == 2  # readable: the finding is reported
+
+    (root / "leak.py").chmod(0o000)
+    try:
+        assert main(["--config", str(config)]) == 2
+        assert "leak.py" in capsys.readouterr().err
+    finally:
+        (root / "leak.py").chmod(0o644)
+    assert not (root / "ran.txt").exists()
 
 
 # ── the CLI boundary ────────────────────────────────────────────────────────

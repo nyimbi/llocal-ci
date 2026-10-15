@@ -597,9 +597,17 @@ def main(argv: list[str] | None = None) -> int:
     # path an environment control structurally cannot cover. Refused before any
     # gate runs, so nothing has connected by the time the report is printed.
     if project.scan_dsns:
-        from .discover import report, scan
+        from .discover import ScanError, report, scan
 
-        findings = scan(path.parent, project=project.project)
+        try:
+            findings = scan(path.parent, project=project.project)
+        except ScanError as exc:
+            # A scan that could not run is not a scan that found nothing. Left
+            # unguarded, this escaped `main` and was reported as exit 1 — "a
+            # gate failed, the tree is broken" — which sends the operator to
+            # look at their gates for a permissions problem in the tree.
+            print(f"cannot scan for connection strings: {exc}", file=sys.stderr)
+            return 2
         if findings:
             print(report(findings), file=sys.stderr)
             return 2

@@ -122,21 +122,74 @@ class Finding:
         )
 
 
+class ScanError(Exception):
+    """The tree could not be scanned, so "no findings" would be a false clean.
+
+    Raised rather than returning an empty list. An empty list is the answer this
+    module gives for a tree with no leaked DSNs, and it is the answer a caller
+    acts on by proceeding with the run — so every path that *cannot* scan has to
+    be distinguishable from the path that scanned and found nothing.
+    """
+
+
+def _in_work_tree(root: Path) -> bool:
+    """Whether `root` is inside a git work tree.
+
+    The question the scan's jurisdiction turns on. Outside a repository there
+    are no tracked files, so there is nothing this scan can be blind to; inside
+    one, a `git ls-files` that fails is a set the scan did not see.
+    """
+    try:
+        probe = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"],
+            cwd=root,
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        return False
+    return probe.returncode == 0 and probe.stdout.strip() == b"true"
+
+
 def _tracked(root: Path) -> list[str]:
     """Tracked paths, relative to `root`. Empty outside a repository.
 
     Tracked, not `rglob`: an untracked file is one the operator has locally and
     did not commit, and refusing a run because of a developer's scratch file is
     how the gate gets disabled. The committed DSN is the one that ships.
+
+    **Outside a repository the answer is `[]`, and that is not the defect.** A
+    plain directory has no committed DSNs, the CLI is supported there, and
+    refusing it is a gate whose scope exceeds its subject — the shape that
+    teaches everyone to bypass it. What was wrong was returning `[]` for a
+    *failing* `git ls-files` inside a repository, where a corrupt index or a
+    `.git` owned by another user made a tree full of tracked files look like an
+    empty one. So the two are separated by asking git which tree it is in: the
+    empty answer is reserved for the case that has no tracked files, and every
+    other failure refuses.
     """
     try:
         proc = subprocess.run(
             ["git", "ls-files", "-z"], cwd=root, capture_output=True, check=False
         )
-    except OSError:
-        return []
+    except OSError as exc:
+        if not _in_work_tree(root):
+            return []
+        raise ScanError(
+            f"cannot list tracked files under {root} ({exc}). The scan for "
+            "committed connection strings did not run, so this is not a clean "
+            "result."
+        ) from exc
     if proc.returncode != 0:
-        return []
+        if not _in_work_tree(root):
+            return []
+        raise ScanError(
+            f"`git ls-files` failed under {root} (exit {proc.returncode}): "
+            f"{proc.stderr.decode('utf-8', 'replace').strip()}. The tree is a "
+            "git work tree, so it has tracked files this scan did not see. The "
+            "scan for committed connection strings did not run, so this is not "
+            "a clean result."
+        )
     return [name for name in proc.stdout.decode("utf-8", "replace").split("\0") if name]
 
 
@@ -207,9 +260,18 @@ def scan(root: Path, project: str = "") -> list[Finding]:
 
     O(files read); each candidate is read once. Bounded by the tree rather than
     by the gate count, which is why it runs once per run and not once per gate.
+
+    **A candidate that cannot be read is refused, not skipped.** The guard
+    exists for "a DSN written into the source", and a file that is tracked, is a
+    candidate by name or suffix, and cannot be read is exactly a file whose
+    contents are unknown. Skipping it made the guard blind in proportion to the
+    operator's permissions: a `chmod 000` on the leaking file turned the run
+    from exit 2 to exit 0. Unreadable *candidates* refuse; a file too large to
+    scan is a different finding and says so separately.
     """
     protected = protected_databases(project)
     findings: list[Finding] = []
+    unreadable: list[str] = []
     for rel in _tracked(root):
         path = root / rel
         suffix = path.suffix.lower()
@@ -219,7 +281,13 @@ def scan(root: Path, project: str = "") -> list[Finding]:
             if path.stat().st_size > MAX_BYTES:
                 continue
             text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        except OSError as exc:
+            # `errors="replace"` already covers a bad encoding, so an `OSError`
+            # here is a permission or a vanished file — a fact about the file,
+            # not about its text. Collected and refused below rather than
+            # `continue`d: a scan that silently reads fewer files reports fewer
+            # findings, and fewer findings is the clean direction.
+            unreadable.append(f"{rel} ({exc.strerror or exc})")
             continue
 
         if suffix in (".py", ".pyi") or path.name == "Makefile":
@@ -255,6 +323,15 @@ def scan(root: Path, project: str = "") -> list[Finding]:
                         ),
                     )
                 )
+    if unreadable:
+        raise ScanError(
+            "cannot scan for connection strings: "
+            + ", ".join(sorted(unreadable))
+            + ". A tracked candidate file that cannot be read is one whose "
+            "contents are unknown, and a scan that skips it reports fewer "
+            "findings than the tree holds — the clean direction. Fix the "
+            "permissions, or untrack the file if it is not part of the source."
+        )
     return findings
 
 
