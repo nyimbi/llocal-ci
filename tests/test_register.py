@@ -160,3 +160,88 @@ def test_the_register_this_repo_ships_names_constructs_that_resolve(reg: ModuleT
     pairs = reg._constructs(reg._rows(root))
     assert pairs, "the real register yielded no construct citations"
     assert reg._check_constructs(root, pairs) == []
+
+
+# ── the audit documents' line citations ─────────────────────────────────────
+
+
+def test_line_citations_are_extracted(reg: ModuleType) -> None:
+    text = "`ratchet.py:52-92` and `runner.py:794` but not `x.py` alone"
+    assert reg._line_cites(text) == [("ratchet.py", 52), ("runner.py", 794)]
+
+
+def test_a_citation_past_the_end_of_its_file_is_a_failure(reg: ModuleType, tmp_path: Path) -> None:
+    """The defect this check exists for: a file shrinks under a citation."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "small.py").write_text("x = 1\n")
+    (tmp_path / "docs" / "improvements").mkdir(parents=True)
+    for name in reg.AUDITS:
+        (tmp_path / name).write_text("see `small.py:99`\n", encoding="utf-8")
+    failures = reg._check_line_cites(tmp_path)
+    assert any("PAST EOF" in f and "small.py:99" in f for f in failures), failures
+
+
+def test_a_citation_to_a_file_that_does_not_exist_is_a_failure(
+    reg: ModuleType, tmp_path: Path
+) -> None:
+    (tmp_path / "docs" / "improvements").mkdir(parents=True)
+    for name in reg.AUDITS:
+        (tmp_path / name).write_text("see `nosuch.py:1`\n", encoding="utf-8")
+    failures = reg._check_line_cites(tmp_path)
+    assert any("MISSING FILE" in f and "nosuch.py" in f for f in failures), failures
+
+
+def test_an_audit_document_with_no_citations_is_a_broken_extraction(
+    reg: ModuleType, tmp_path: Path
+) -> None:
+    """A document whose extraction found nothing has not passed, it has failed
+    to look — the same guard the register's own sets carry."""
+    (tmp_path / "docs" / "improvements").mkdir(parents=True)
+    for name in reg.AUDITS:
+        (tmp_path / name).write_text("prose with no citations at all\n", encoding="utf-8")
+    failures = reg._check_line_cites(tmp_path)
+    assert len([f for f in failures if "NO CITATIONS" in f]) == len(reg.AUDITS), failures
+
+
+def test_the_audits_this_repo_ships_cite_lines_that_exist(reg: ModuleType) -> None:
+    """Against the real tree: every `file.py:line` in the three audit docs.
+
+    These documents date themselves to a commit, and their citations are exact
+    at that commit. This asserts the weaker property that is still true today
+    and still worth a machine: the file exists and the line is within it. The
+    check that would need judgement — that the line says what the doc claims —
+    is not one a script can own.
+    """
+    root = Path(__file__).resolve().parent.parent
+    for name in reg.AUDITS:
+        assert (root / name).is_file(), f"missing audit document: {name}"
+        assert reg._line_cites((root / name).read_text()), f"no citations extracted from {name}"
+    assert reg._check_line_cites(root) == []
+
+
+def test_main_reports_a_bad_audit_citation(
+    reg: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Through `main`, not just the function: the check must be *wired*.
+
+    Every test above calls `_check_line_cites` directly, and a canary that
+    unwired it from `main` left all of them passing — the same "a control that
+    exists is not a control that is applied" defect this file is about, in this
+    file. This case fails if the wiring goes, which is the property that
+    matters.
+    """
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_real.py").write_text("def test_one():\n    pass\n")
+    (tmp_path / "src" / "llocal_ci").mkdir(parents=True)
+    (tmp_path / "src" / "llocal_ci" / "mod.py").write_text("def thing():\n    pass\n")
+    (tmp_path / "docs" / "improvements").mkdir(parents=True)
+    (tmp_path / reg.REGISTER).write_text(
+        "| A1 a claim | `mod.py` `thing` | `test_real.py::test_one` |\n", encoding="utf-8"
+    )
+    # A file that exists but is shorter than the line the audit names.
+    (tmp_path / "src" / "llocal_ci" / "short.py").write_text("x = 1\n")
+    for name in reg.AUDITS:
+        (tmp_path / name).write_text("see `short.py:99`\n", encoding="utf-8")
+
+    assert reg.main(["ci_register.py", str(tmp_path)]) == 1
+    assert "PAST EOF" in capsys.readouterr().out

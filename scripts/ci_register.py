@@ -38,6 +38,19 @@ import sys
 #: really the extraction being wrong.
 REGISTER = "docs/improvements/STATUS.md"
 
+#: The three audit documents. They cite source by `file.py:line`, and those are
+#: the citations nothing checked: the register itself names constructs rather
+#: than lines (a line number rots the moment the file above it grows), but the
+#: audits were written against a pinned commit and cite lines throughout. A
+#: doc that dates itself can afford a line number; a doc that is *read as
+#: current* cannot, which is why the audits get this check and the register
+#: gets the construct check.
+AUDITS = (
+    "docs/improvements/DEFECTS.md",
+    "docs/improvements/FEATURES.md",
+    "docs/improvements/ROADMAP.md",
+)
+
 #: A row whose Evidence cell is marked this names a construct that is *gone*,
 #: so it cannot resolve by definition and must not be looked for.
 DELETED = "(deleted)"
@@ -49,6 +62,67 @@ def _rows(root: pathlib.Path) -> list[str]:
         print(f"no register at {path} — nothing to check", file=sys.stderr)
         sys.exit(1)
     return [line for line in path.read_text().splitlines() if line.startswith("|")]
+
+
+def _line_cites(text: str) -> list[tuple[str, int]]:
+    """Every `` `file.py:12` `` in a document, as (basename, line)."""
+    found: list[tuple[str, int]] = []
+    for m in re.finditer(r"`([a-z_][a-z0-9_/]*\.py):(\d+)", text):
+        found.append((pathlib.Path(m.group(1)).name, int(m.group(2))))
+    return found
+
+
+def _source_index(root: pathlib.Path) -> dict[str, pathlib.Path]:
+    """Every source file in the tree by basename, largest first.
+
+    Largest first because a basename can repeat — `runner.py` exists once here
+    but `__init__.py` does not, and picking the wrong one turns a correct
+    citation into a reported failure. The tie is broken toward the file that
+    could contain the line the doc names.
+    """
+    index: dict[str, list[pathlib.Path]] = {}
+    for path in root.rglob("*.py"):
+        if any(part in {".venv", "__pycache__", ".git", "node_modules"} for part in path.parts):
+            continue
+        index.setdefault(path.name, []).append(path)
+    return {
+        name: max(paths, key=lambda p: len(p.read_text(errors="replace").splitlines()))
+        for name, paths in index.items()
+    }
+
+
+def _check_line_cites(root: pathlib.Path) -> list[str]:
+    """Resolve the audits' `file.py:line` citations against this tree.
+
+    In-range only. Checking that the *content* matches would require reading
+    each doc's claim, which is judgement; checking the line exists is the part
+    a machine owns, and it is the part that catches a file being deleted or
+    shrunk out from under a citation. A citation to a line past the end of the
+    file is unambiguous: it names something that is not there.
+    """
+    index = _source_index(root)
+    failures: list[str] = []
+    for rel in AUDITS:
+        path = root / rel
+        if not path.is_file():
+            failures.append(f"MISSING FILE   {rel}")
+            continue
+        cites = _line_cites(path.read_text())
+        if not cites:
+            failures.append(
+                f"NO CITATIONS   {rel} — the extraction found none, which is a "
+                "broken extraction, not a clean document"
+            )
+            continue
+        for name, line in cites:
+            target = index.get(name)
+            if target is None:
+                failures.append(f"MISSING FILE   {rel}: {name}")
+                continue
+            total = len(target.read_text(errors="replace").splitlines())
+            if line > total:
+                failures.append(f"PAST EOF       {rel}: {name}:{line} ({total} lines)")
+    return failures
 
 
 def _constructs(rows: list[str]) -> list[tuple[str, str]]:
@@ -168,13 +242,17 @@ def main(argv: list[str]) -> int:
         return 1
 
     failures = (
-        _check_constructs(root, constructs) + _check_ids(root, ids) + _check_test_files(root, files)
+        _check_constructs(root, constructs)
+        + _check_ids(root, ids)
+        + _check_test_files(root, files)
+        + _check_line_cites(root)
     )
     for f in failures:
         print(f)
     print(
         f"checked {len(constructs)} construct(s), {len(ids)} test id(s) and "
-        f"{len(files)} test file(s), {len(failures)} unresolved"
+        f"{len(files)} test file(s) in the register, and the line citations in "
+        f"{len(AUDITS)} audit document(s), {len(failures)} unresolved"
     )
     if failures:
         return 1
