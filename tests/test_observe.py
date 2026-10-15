@@ -712,6 +712,35 @@ def test_an_empty_selection_does_not_erase_what_was_already_observed(
     assert (run_dir / observe.OBSERVATIONS_NAME).read_text(encoding="utf-8") == recorded
 
 
+def test_observe_gives_the_gate_the_environment_a_run_would(tmp_path, capsys, monkeypatch):
+    """`--observe` audits what a gate can *reach*, so it must hand the gate the
+    environment an ordinary run does.
+
+    It launched the command with no `env`, inheriting the operator's whole
+    shell — including every exported credential and the DSNs the guard exists to
+    inspect. The audit then described a command nobody runs, which is worse than
+    no audit: it is a clean answer about the wrong process.
+    """
+    monkeypatch.setattr(observe.shutil, "which", lambda name: None)
+    monkeypatch.setenv("OPERATOR_ONLY_SECRET", "leaked-if-inherited")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        'project = "d"\nschema_version = 9\n'
+        '[env]\nDECLARED = "yes"\n'
+        '[[gates]]\nname = "a"\n'
+        'run = "printf \'%s|%s\' \\"$DECLARED\\" \\"$OPERATOR_ONLY_SECRET\\" > seen.txt"\n'
+        'tier = "fast"\n',
+        encoding="utf-8",
+    )
+    run_dir = tmp_path / ".ci-runs"
+    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
+                 "--observe"]) == 0
+    # The fallback runs the command directly when no tracer attaches, so the
+    # gate's own observation of its environment is on disk.
+    assert (tmp_path / "seen.txt").read_text(encoding="utf-8") == "yes|"
+
+
 def test_observe_passes_through_the_trust_check(tmp_path, capsys, monkeypatch):
     """It executes the gates. A mode that runs a repository's commands while
     exempting itself from the acknowledgement that governs running them is the
