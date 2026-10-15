@@ -115,7 +115,28 @@ def measure(check: Check, root: Path) -> int:
             data = json.loads(text)
         except json.JSONDecodeError as exc:
             raise MeasurementError(f"{check.name}: stdout is not JSON: {exc}") from None
-        return int(data.get("summary", {}).get("errorCount", 0))
+        # JSON that parses is not pyright's JSON. `[1,2,3]`, a string, or a
+        # `summary` that is not an object each reached `.get` and raised
+        # `AttributeError` out of `measure`, which `run` does not catch — so a
+        # check whose tool printed something unexpected reported exit **1**,
+        # "the tree is broken", for output that says nothing about the tree.
+        # The other two counters already refuse this way; this one was the
+        # counter that could crash instead of failing.
+        if not isinstance(data, dict):
+            raise MeasurementError(
+                f"{check.name}: stdout is {type(data).__name__}, not a pyright object"
+            )
+        summary = data.get("summary", {})
+        if not isinstance(summary, dict):
+            raise MeasurementError(
+                f"{check.name}: pyright summary is {type(summary).__name__}, not an object"
+            )
+        count = summary.get("errorCount", 0)
+        if isinstance(count, bool) or not isinstance(count, int):
+            raise MeasurementError(
+                f"{check.name}: pyright errorCount is {count!r}, not an integer"
+            )
+        return count
 
     if spec == "stdout-int":
         text = proc.stdout.strip()
@@ -129,8 +150,33 @@ def measure(check: Check, root: Path) -> int:
             ) from None
 
     if spec.startswith("regex:"):
-        match = re.search(spec[len("regex:") :], output, re.MULTILINE)
-        return int(match.group(1)) if match else 0
+        pattern = spec[len("regex:") :]
+        # The pattern is the operator's, and a bad one is a config error, not a
+        # count. `re.search` raises `re.error` on an unbalanced group or a bad
+        # escape, and `match.group(1)` raises `IndexError` when the pattern has
+        # no group 1 — neither is a `MeasurementError`, so `run` let both out as
+        # exit **1**. `int(...)` on a non-numeric capture is the third way. All
+        # three mean "this check did not produce a count", which is the one
+        # thing the counters are supposed to say.
+        try:
+            match = re.search(pattern, output, re.MULTILINE)
+        except re.error as exc:
+            raise MeasurementError(
+                f"{check.name}: count regex {pattern!r} is not a valid pattern: {exc}"
+            ) from None
+        if not match:
+            return 0
+        try:
+            return int(match.group(1))
+        except IndexError:
+            raise MeasurementError(
+                f"{check.name}: count regex {pattern!r} has no capture group; "
+                "the count must be group 1."
+            ) from None
+        except ValueError:
+            raise MeasurementError(
+                f"{check.name}: regex group 1 is {match.group(1)!r}, not an integer"
+            ) from None
 
     raise MeasurementError(
         f"{check.name}: unknown count {spec!r}. Use json-array, pyright, "

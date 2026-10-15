@@ -137,7 +137,25 @@ def scan(directory: Path, config: Path) -> set[str]:
             raise ScanError(f"gitleaks report is not JSON: {exc}") from None
     if not isinstance(findings, list):
         raise ScanError("gitleaks report is not a JSON array")
-    return {Path(f["File"]).name for f in findings}
+    # An array of findings is not an array of *readable* findings. `f["File"]`
+    # was subscripted unguarded, so an entry that is not an object, has no
+    # `File`, or names a non-string raised `TypeError`/`KeyError` out of
+    # `scan`. Every caller catches `ScanError` and nothing else, so it escaped
+    # to `main` — exit **1**, "a gate failed, the tree is broken". Worse for a
+    # gate like this one, the tempting alternative is to skip the unreadable
+    # entry, and a dropped finding is a secret reported clean. Refuse the whole
+    # report instead: a scan whose output cannot be read verified nothing.
+    flagged: set[str] = set()
+    for index, finding in enumerate(findings):
+        where = finding.get("File") if isinstance(finding, dict) else None
+        if not isinstance(where, str) or not where:
+            raise ScanError(
+                f"gitleaks report entry {index} names no file "
+                f"({finding!r:.120}). A finding that cannot be attributed to a "
+                "file cannot be reported, and dropping it would call a secret clean."
+            )
+        flagged.add(Path(where).name)
+    return flagged
 
 
 #: Files excluded from the scanned tree because the gate itself requires them

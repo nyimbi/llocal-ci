@@ -120,15 +120,36 @@ def test_two_gates_sharing_a_lease_never_overlap(tmp_path):
 
 def test_gates_with_distinct_leases_run_together(tmp_path):
     """Distinct resources must still parallelise, or the leases cost the speed
-    they exist to make safe."""
+    they exist to make safe.
+
+    Measured as a ratio against the same gates run one at a time, not against a
+    fixed number of seconds. An absolute bound is a claim about the machine and
+    its load as much as about the scheduler: this test asserted `< 1.1` for
+    three 0.4 s sleeps and failed at 1.69 s on a loaded box while the log showed
+    all three gates printing `RUN` before any `PASS` — they *had* run together,
+    and the assertion was reading the machine's contention as the scheduler's
+    behaviour. A gate that fails for reasons its operator cannot act on is a
+    gate people learn to ignore. The sequential pass is the control: same tree,
+    same gates, same load, one worker.
+    """
     gates = tuple(
         Gate(name=f"g{i}", run="sleep 0.4", tier="fast", resource=f"db:r{i}")
         for i in range(3)
     )
     project = _project(tmp_path, gates)
+
     started = time.monotonic()
-    run_gates(project, _decisions(gates), run_dir=tmp_path / "runs", jobs=3)
-    assert time.monotonic() - started < 1.1, "distinct leases did not run concurrently"
+    run_gates(project, _decisions(gates), run_dir=tmp_path / "seq", jobs=1)
+    sequential = time.monotonic() - started
+
+    started = time.monotonic()
+    run_gates(project, _decisions(gates), run_dir=tmp_path / "par", jobs=3)
+    parallel = time.monotonic() - started
+
+    assert parallel < sequential * 0.75, (
+        f"distinct leases did not run concurrently: seq {sequential:.2f}s "
+        f"vs par {parallel:.2f}s"
+    )
 
 
 # ── the speed claim ─────────────────────────────────────────────────────────

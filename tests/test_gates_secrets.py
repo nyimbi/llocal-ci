@@ -114,3 +114,61 @@ def test_the_gate_main_reports_it_as_a_config_error(tmp_path, monkeypatch, capsy
     assert module.main(["--project-root", str(tmp_path), "--config", str(config)]) == 2
     out = capsys.readouterr().out
     assert "ERROR:" in out and "Traceback" not in out
+
+
+# ── a report whose findings cannot be read ──────────────────────────────────
+
+
+def _fake_gitleaks(tmp_path: Path, report_body: str) -> Path:
+    """A stand-in binary that writes the report and exits 0.
+
+    `scan` asks gitleaks for JSON at a path it chooses and then reads it, so the
+    only way to put a chosen report in front of the reader is to be the tool
+    that writes it.
+    """
+    fake = tmp_path / "fake-gitleaks"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'while [ $# -gt 0 ]; do\n'
+        '  if [ "$1" = "--report-path" ]; then shift; out="$1"; fi\n'
+        "  shift\n"
+        "done\n"
+        f"cat > \"$out\" <<'JSONEOF'\n{report_body}\nJSONEOF\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    return fake
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "[1, 2, 3]",           # an entry that is not an object
+        '[{"RuleID": "x"}]',   # an object with no File
+        '["a.py"]',            # an entry that is a string
+        '[{"File": 5}]',       # a File that is not a path
+        '[{"File": ""}]',      # a File that names nothing
+    ],
+)
+def test_a_finding_that_names_no_file_is_a_scan_error(tmp_path, monkeypatch, body):
+    """A dropped finding is a secret reported clean.
+
+    `f["File"]` was subscripted unguarded, so each of these raised
+    `TypeError`/`KeyError` out of `scan` — which every caller catches only as
+    `ScanError` — and reached `main` as exit **1**, "the tree is broken". The
+    alternative a reader reaches for is to skip the unreadable entry, and for a
+    secrets gate that is the one thing it may not do: the scan found something
+    and the report cannot say where. Refuse the report.
+    """
+    monkeypatch.setenv("GITLEAKS_BIN", str(_fake_gitleaks(tmp_path, body)))
+    with pytest.raises(ScanError) as exc:
+        scan(tmp_path, tmp_path / "cfg.toml")
+    assert "names no file" in str(exc.value)
+
+
+def test_a_well_formed_report_still_reads(tmp_path, monkeypatch):
+    """The refusals must not have swallowed the case they were guarding."""
+    body = '[{"File": "src/a.py", "RuleID": "generic"}, {"File": "b.env"}]'
+    monkeypatch.setenv("GITLEAKS_BIN", str(_fake_gitleaks(tmp_path, body)))
+    assert scan(tmp_path, tmp_path / "cfg.toml") == {"a.py", "b.env"}

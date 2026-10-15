@@ -194,6 +194,62 @@ def test_a_legitimate_exit_1_still_counts(tmp_path):
     assert measure(Check(name="n", run="exit 1", count="stdout-int"), tmp_path) == 0
 
 
+@pytest.mark.parametrize(
+    "stdout,count",
+    [
+        ("[1,2,3]", "pyright"),                                   # not an object
+        ('{"summary": "x"}', "pyright"),                          # summary not an object
+        ('{"summary": {"errorCount": "3"}}', "pyright"),          # count not an int
+        ('{"summary": {"errorCount": true}}', "pyright"),         # bool is not a count
+        ("5 files", "regex:^\\d+ files"),                         # no capture group
+        ("abc", "regex:^(\\w+)"),                                 # group is not a number
+        ("x", "regex:^(\\d+"),                                    # invalid pattern
+    ],
+)
+def test_output_of_the_wrong_shape_is_a_measurement_failure(tmp_path, stdout, count):
+    """A counter must refuse, not crash.
+
+    `pyright` and `regex` were the two counters that could raise something
+    `run` does not catch — `AttributeError`, `IndexError`, `ValueError`,
+    `re.error` — and `run` catches only `MeasurementError`. An escape reaches
+    `main`, which reports exit **1**, "a gate failed, the tree is broken", for
+    a tool whose stdout merely changed shape. The check measured nothing, which
+    is what exit 2 and `MeasurementError` are for.
+    """
+    from llocal_ci.gates.ratchet import Check, MeasurementError, measure
+
+    with pytest.raises(MeasurementError):
+        measure(Check(name="n", run=f"printf %s {stdout!r}", count=count), tmp_path)
+
+
+def test_every_counter_still_reads_its_own_shape(tmp_path):
+    """The refusals must not have swallowed the counts they were guarding.
+
+    A gate scoped to the bug it found is not scoped to the class: the fix above
+    could pass by refusing *everything*. These are the four counters' happy
+    paths, one line each.
+    """
+    from llocal_ci.gates.ratchet import Check, measure
+
+    assert measure(Check(name="n", run="echo '[1,2,3]'", count="json-array"), tmp_path) == 3
+    assert measure(Check(name="n", run="echo '{}'", count="pyright"), tmp_path) == 0
+    assert measure(
+        Check(name="n", run='echo \'{"summary": {"errorCount": 3}}\'', count="pyright"),
+        tmp_path,
+    ) == 3
+    assert measure(Check(name="n", run="printf 4", count="stdout-int"), tmp_path) == 4
+    assert measure(
+        Check(name="n", run="echo '5 files would be reformatted'",
+              count="regex:^(\\d+) files? would be reformatted"),
+        tmp_path,
+    ) == 5
+    assert measure(
+        Check(name="n", run="echo 'nothing here'",
+              count="regex:^(\\d+) files? would be reformatted"),
+        tmp_path,
+    ) == 0
+
+
 # ── D5: the gates reading a different config ────────────────────────────────
 
 
