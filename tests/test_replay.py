@@ -475,3 +475,46 @@ def test_replay_is_not_exempt_from_the_trust_check(tmp_path, capsys):
     ])
     assert code == 2
     assert "re-run with --trust" in capsys.readouterr().err
+
+
+# ── the timing comparison ───────────────────────────────────────────────────
+
+
+def test_an_unreadable_recorded_duration_is_named_not_read_as_zero(tmp_path, capsys):
+    """A manifest that records `"12s"` used to load as `0.0`, `_timing` bailed
+    on `before < 0.5`, and a real ten-fold slowdown was reported as *no timing
+    change at all*. A fabricated zero does not merely drop a finding — it
+    manufactures the silence that hides one, and a replay exists precisely to
+    notice that the same verdict now costs more.
+    """
+    config = _repo(tmp_path, GATES.format(a="true", b="true"))
+    path = _manifest(tmp_path / ".ci-runs", "r1", [("a", "PASS"), ("b", "PASS")])
+    body = json.loads(path.read_text(encoding="utf-8"))
+    body["gates"][0]["seconds"] = "12s"
+    path.write_text(json.dumps(body), encoding="utf-8")
+    assert _replay(tmp_path, config, "r1") == 0
+    out = capsys.readouterr().out
+    assert "SAME" in out
+    assert "no readable duration" in out, out
+    assert "slower" not in out
+
+
+def test_a_readable_recorded_duration_still_reports_the_slowdown(tmp_path):
+    """The other side of the same bound: when the record *does* carry a
+    duration, the comparison it was written for still fires. Pinning only the
+    unreadable case would pass against a `_timing` that never compares."""
+    from llocal_ci.replay import Recorded, _timing
+
+    class Now:
+        seconds = 120.0
+
+    recorded = Recorded(
+        run_id="r1", path=tmp_path, tree="", config_sha256="", started="",
+        statuses={"a": "PASS"}, seconds={"a": 12.0},
+    )
+    assert _timing(recorded, "a", Now()) == "same verdict, 10.0x slower (12.0s -> 120.0s)"
+
+    class Barely:
+        seconds = 12.5
+
+    assert _timing(recorded, "a", Barely()) == ""

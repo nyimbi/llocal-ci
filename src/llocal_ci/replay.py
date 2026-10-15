@@ -94,7 +94,12 @@ class Recorded:
     #: Gate name to status, in the manifest's own order — which is declaration
     #: order, so a report built from it reads the same as the run it describes.
     statuses: dict[str, str]
-    seconds: dict[str, float]
+    #: Gate name to recorded duration, or `None` when the manifest's value could
+    #: not be read as one. Not `0.0`: a gate that exits instantly records a real
+    #: zero, so a zero sentinel would make "no duration in the record" and "a
+    #: very fast gate" the same value — and `_timing` compares against a
+    #: threshold, so a fabricated zero silently reads as "nothing to compare".
+    seconds: dict[str, float | None]
 
     def names(self) -> list[str]:
         return list(self.statuses)
@@ -163,12 +168,12 @@ def load(run_dir: Path, run_id: str) -> Recorded:
     if not isinstance(gates, list) or not gates:
         raise ReplayError(f"{path} records no gate, so there is nothing to replay")
     statuses: dict[str, str] = {}
-    seconds: dict[str, float] = {}
+    seconds: dict[str, float | None] = {}
     for entry in gates:
         if not isinstance(entry, dict) or not entry.get("name"):
             raise ReplayError(f"{path} has a gate entry with no name")
         statuses[str(entry["name"])] = str(entry.get("status", ""))
-        seconds[str(entry["name"])] = seconds_of(entry) or 0.0
+        seconds[str(entry["name"])] = seconds_of(entry)
     return Recorded(
         run_id=run_id,
         path=path,
@@ -233,8 +238,20 @@ def compare(recorded: Recorded, run: Run, *, gates: tuple[Gate, ...]) -> list[Co
 
 
 def _timing(recorded: Recorded, name: str, now) -> str:
-    """A line only when the duration moved by a factor worth noticing."""
-    before = recorded.seconds.get(name, 0.0)
+    """A line only when the duration moved by a factor worth noticing.
+
+    A record whose duration could not be read says so instead of saying nothing.
+    `recorded.seconds` used to be built with `seconds_of(entry) or 0.0`, so a
+    manifest that recorded `"12s"` loaded as `0.0`; `before < 0.5` then returned
+    `""` and a real ten-fold slowdown was reported as *no timing change at all*.
+    A fabricated zero does not merely omit a finding, it manufactures the
+    silence that hides one — and the whole point of a replay is to notice that
+    the same verdict now costs more. The unreadable case is named, because the
+    alternative to naming it is a clean row over a comparison never made.
+    """
+    before = recorded.seconds.get(name, None)
+    if before is None:
+        return "the record has no readable duration for this gate, so the timing was not compared"
     after = now.seconds
     if before < 0.5 or after <= 0.0:
         return ""
