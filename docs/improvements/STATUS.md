@@ -240,3 +240,38 @@ string, a stamp that is not a string, a duration that is not a number, and a
 `reads` field that is a string. Each was reachable from a file in the run
 directory and none had a test that failed. A row's evidence is a test that the
 row's claim *holds*, not proof that the claim is complete.
+
+## Defects found after the register (2026-10-15)
+
+The tables above are the register's own items, and the register is closed. These
+are not in it. Each was found by re-reading the modules for the register's
+organising question — *can this fail open?* — rather than by re-reading the
+register, and each is the same shape: a mechanism reporting clean for a run that
+observed nothing.
+
+They are recorded here rather than in `DEFECTS.md` because that document is the
+audit's specification, reproduced against `7c40bed`; appending to it would make
+"the register" mean two things. This section is the running list, newest last.
+
+| Where | What reported clean | Evidence | Commit |
+|---|---|---|---|
+| `coverage.py` `_agree` | Two gates whose digests never moved scored `5 of 5` and the report printed "have watched at least one change together" over a history where nothing changed. The maximally un-exercised pair was the one guaranteed to read clean. | `test_coverage.py::test_a_pair_whose_inputs_never_moved_is_a_hole_not_a_clean_result` | `5512be4` |
+| `history.py` `pass_rate` | Denominator was `passes + failures`, not `observed`. Ten passes and ten unstable runs reported a 100% pass rate for a gate that agreed with itself half the time, and `health()` called it healthy. | `test_history.py::test_an_unstable_run_is_in_the_pass_rate_denominator` | `105bbcc` |
+| `history.py` `score` | "passed all 20 runs it executed" for a gate that passed 10 of them, in the branch read as evidence the gate is exercised. | `test_history.py::test_an_unstable_gate_is_not_reported_as_passing_every_run` | `105bbcc` |
+| `history.py` `load` | Durations recorded only on `PASS`, so a gate failing every run got a fabricated `0.00s` median and `--timeouts` denied having ten observed runs for a gate with fifty. | `test_history.py::test_a_failing_gate_still_records_its_durations` | `105bbcc` |
+| `critical.py` `analyze` | Admitted `CACHED` into `timed`, so a run that verified nothing printed "2 gates overlapped" and a critical path. `_longest_chain` had the same condition inverted, skipping real zero-duration gates. | `test_critical.py::test_cached_results_are_not_reported_as_overlapping` | `105bbcc` |
+| `runner.py` `tree_hash` | Checked only `rev-parse`'s status. A failing `git status` has empty stdout, which hashes *identically* to a clean tree at that HEAD — so a dirty tree with an unreadable index read as clean, `attest` named a tree that does not exist, and `replay` accepted a different tree as a replay. | `test_replay.py::test_a_tree_that_cannot_be_read_is_not_a_clean_tree` | `bc2ddb3` |
+| `runner.py` `EXIT_NOTHING_VERIFIED` | The comment named "every result came from the cache" as exit 3; the code and README's table both answer `0`. A wrapper author reading the comment treats `0` as "a gate verified something". | `test_exits.py::test_an_all_cached_run_is_zero_and_the_docstring_says_so` | `a7044ab` |
+
+Two of these were found by a subagent sweep and reproduced by hand before being
+acted on; the rest by reading. The sweep's own framing is worth recording,
+because it is the rule that separates a real finding here from a false one: a
+swallow that makes the tool do *more* work ("run the gate anyway", "do not
+cache") is correct, and a swallow that makes a *report* cleaner is the defect.
+`cache.py`'s two `return None`s are the first kind — an unreadable input means
+the gate runs, which is the safe direction — and were left alone.
+
+What this does not establish: that the list is complete. It is one pass over
+the modules whose output a person reads as a verdict, and the register's own
+lesson applies to it — a row's evidence is a test that the row's claim *holds*,
+not proof the claim is the only one there was to find.
