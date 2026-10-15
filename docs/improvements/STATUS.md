@@ -275,3 +275,42 @@ What this does not establish: that the list is complete. It is one pass over
 the modules whose output a person reads as a verdict, and the register's own
 lesson applies to it — a row's evidence is a test that the row's claim *holds*,
 not proof the claim is the only one there was to find.
+
+## Defects found after the register, second pass (2026-10-15)
+
+The first pass swept the modules that print a *verdict* — a pass, a rate, a
+critical path. This one followed the same organising question into the modules
+that print a *record*: a report, a cost ledger, a notification. Same shape, and
+the same discriminator — a swallow that makes the tool do more work is correct,
+a swallow that makes a report cleaner is the defect.
+
+| Where | What reported clean | Evidence | Commit |
+|---|---|---|---|
+| `trust.py` `load` | `{}` for a `trust.json` that exists and cannot be parsed — which is the fresh-clone answer the CLI acts on by *acknowledging the current config*. Corrupting the record made the config-review gate excuse the very command it exists to stop, run it, and rewrite the record to include it, so the bypass outlived the corruption. | `test_trust.py::test_a_corrupt_record_does_not_execute_the_unreviewed_command` | `e69d5ff` |
+| `discover.py` `scan` | A tracked candidate file that could not be read was skipped. `chmod 000` on the leaking file turned the same tree from exit 2 to exit **0** — the guard was blind in proportion to the operator's permissions. | `test_discover.py::test_an_unreadable_candidate_is_refused_not_skipped` | `220ef10` |
+| `discover.py` `_tracked` | `[]` for any failing `git ls-files`, so a corrupt `.git/index` in a tree full of leaking files scanned as an empty one. | `test_discover.py::test_a_broken_index_is_not_an_empty_tree` | `220ef10` |
+| `report.py` `_gate_rows` | The output block was dropped for a log that exists but cannot be read — a bare `continue` — while the note that mentions unreadability printed for the path that is simply *absent*. Reproduced: readable → 2 rows, absent → 2 rows with a note, unreadable → 1 row and no note. | `test_report.py::test_a_log_that_exists_but_cannot_be_read_is_named_not_dropped` | `e0c9242` |
+| `report.py` `_gate_rows` | `seconds_of(entry) or 0.0` rendered an unreadable duration as `0.00s` — the one value that means "the gate exited instantly". | `test_report.py::test_an_unreadable_duration_is_not_rendered_as_zero` | `e0c9242` |
+| `cost.py` `measure` | The same `or 0.0` *summed* an unmeasured run into the ledger that ranks gates, so a gate whose every duration was unreadable ranked last at `0.0s` and the recommendation read "remove the others". | `test_cost.py::test_an_unreadable_duration_is_excluded_not_priced_at_zero` | `f538ecc` |
+| `notify.py` `payload_for` | Every count was a literal `0` for a manifest that could not be read, so a failed run with a corrupt record — the case a notification matters most for — arrived titled "**0 failed**". A push that contradicts its own exit code is worse than no push. | `test_notify.py::test_an_unreadable_manifest_is_not_pushed_as_zero_failed` | `5dc52b1` |
+| `report.py` `latest` | An unreadable manifest was skipped silently, so `--report` rendered the *second*-newest run and said nothing — and the newest run is usually the one being asked for precisely because it went wrong. | `test_report.py::test_an_unreadable_newest_run_is_not_silently_skipped` | `087cc94` |
+
+Two rules this pass produced that the first did not need:
+
+**Scope the refusal to the jurisdiction, or it becomes a gate people bypass.**
+`discover._tracked` had to keep answering `[]` outside a repository — the CLI
+runs on plain directories, and refusing there is a gate wider than its subject,
+which is how `ALLOW_DIRTY=1` gets invented. The fix asks git `--is-inside-work-tree`
+first, so the empty answer is reserved for the case that genuinely has no tracked
+files and every other failure refuses.
+
+**A canary that is not disjoint is a canary that did not run, and it looks
+exactly like a passing gate.** The first mutation for `cost.py` was
+`+ (duration or 0.0)` against `+ duration` — the same arithmetic, so the total
+never moved and the mutation could not have failed anything. The defect was the
+*labelling*: the row still printed a bare `0.0s` for a gate that ran. The fix
+carries a `+` marker on the row, and the marker is what the canary now tests.
+
+What this does not establish: the same thing the first pass did not. These were
+found by reading the readers, and a reader nobody has questioned is not a reader
+that is correct.
