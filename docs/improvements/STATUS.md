@@ -140,6 +140,18 @@ enough history to compare, which is what `--recheck` and `--mutate` already do
 for the same condition. A hole is still `0`: a finding for a person, like a
 surviving mutant, not a failure of the tree.
 
+**Fixing it found the same defect twice more, in modes where the prose was false
+too.** `--clusters` printed "no failures in the history under X to cluster" and
+`--order` printed "no gate has failed in enough runs" from a run directory
+holding nothing. Both sentences describe a *healthy project*, which is a fact
+about the tree; on a fresh clone the fact was about the absence of data, and an
+operator reading either stops looking. Neither mode had a prose distinction to
+be inconsistent with — the claim itself was false — so this was the `--coverage`
+defect with the last honest part removed. Both now test `recorded_runs == 0`,
+say so, and exit `3`. `--history`, `--cost` and `--metrics` name the absence in
+their own output and were left alone; `--blame`, `--replay` and `--report` exit
+`2` with a truthful message.
+
 ## Phase exit criteria
 
 | Phase | Criterion | Status |

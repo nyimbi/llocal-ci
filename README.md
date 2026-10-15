@@ -149,7 +149,9 @@ the resolved form, and finding them by running costs the whole wall clock.
 failed except in runs where another gate also failed is a gate that may need to
 run after it. It prints the counts the proposal rests on, because correlation
 over a handful of runs is not causation and a shared third cause reads exactly
-the same way.
+the same way. On a run directory with no runs in it, it says so and exits `3`:
+"no gate has failed in enough runs" is a claim about a stable project, and it is
+not one the history supports.
 
 `--timeouts` shows the bound each gate would run under and where the number came
 from. A fixed default is wrong in both directions at once: a gate that takes two
@@ -242,7 +244,9 @@ view can say "this gate failed"; it cannot say whether that is the fortieth time
 the same defect came back or the first time a new one arrived, and those call for
 different responses. Signatures survive what differs between two runs of one
 defect — a timestamp, an absolute temp path, a pid, a duration — so a defect that
-returns is one row and not forty.
+returns is one row and not forty. It distinguishes an empty history from a clean
+one and exits `3` on the first: "no failures in the history" reads as a fact
+about the tree, and on a fresh clone there is no history to be a fact about.
 
 ```bash
 llocal-ci --clusters
@@ -853,13 +857,18 @@ unproven gate exits `2`. The tree is fine and no log exists to read, so `1` woul
 send the operator looking for a failure that is not there; the declaration is the
 finding, and `--falsify` is the fix.
 
-The mode commands — `--recheck`, `--mutate`, `--coverage` — answer questions
-about runs and findings rather than about the tree, so they carry their own
-version of `3`: nothing could be put to the question. `--coverage` on a fresh
-clone has no history to compare and says so in prose; it exits `3` rather than
-`0`, because a wrapper reading `0` would take "no coverage hole" from a run that
-never looked. A hole it *does* find still exits `0` — that is a finding for a
-person, like a surviving mutant, not a failure of the tree.
+The mode commands answer questions about runs and findings rather than about the
+tree, so they carry their own version of `3`: nothing could be put to the
+question. That covers `--recheck`, `--mutate`, `--coverage`, `--clusters` and
+`--order` — every mode whose answer is a claim about history. `--coverage` on a
+fresh clone has no history to compare and says so in prose; it exits `3` rather
+than `0`, because a wrapper reading `0` would take "no coverage hole" from a run
+that never looked. The same reasoning applies to the other two: "no failures in
+the history" and "no gate has failed in enough runs" are claims about a healthy
+project, and an empty run directory supports neither.
+
+A finding still exits `0` — a hole, a survivor, a chronic cause. Those are for a
+person to read, like a linter's report, not failures of the tree.
 
 ## Canary
 
