@@ -249,6 +249,32 @@ def test_a_named_signer_refuses_an_unsigned_manifest(tmp_path):
     assert "carries no signature" in found[0].detail
 
 
+def test_a_signature_block_with_no_value_is_unsigned_in_the_provenance_line(tmp_path):
+    """`signed` and the "signed by …" line come from the verified signature.
+
+    A block carrying a `fingerprint` and an empty `value` is what `sign.verify`
+    calls `UNSIGNED` — there is no signature to check. The provenance line was
+    built from the raw row instead, so this manifest was reported
+    `signed: True, "signed by deadbeefdeadbeef"` while the same record's
+    requirement check had just called it unsigned. Both readings were of one
+    file, in one `Evidence`, and the optimistic one was the one an operator
+    would quote.
+    """
+    other = _repo(tmp_path / "lib", {"a.py": "x = 1\n"})
+    _manifest(
+        other,
+        gates=[{"name": "types", "status": "PASS"}],
+        signature={"alg": "ed25519", "value": "", "fingerprint": "deadbeefdeadbeef"},
+    )
+    found = requires.check(
+        (Requirement(repo="lib", gate="types", sha=_head(other)[:8]),), root=tmp_path
+    )
+    assert found[0].ok, found[0].detail
+    assert not found[0].signed
+    assert "unsigned" in found[0].detail
+    assert "deadbeefdeadbeef" not in found[0].detail
+
+
 def test_a_signed_manifest_satisfies_a_named_signer(tmp_path, monkeypatch):
     if not sign.available():
         pytest.skip("the `cryptography` extra is not installed")

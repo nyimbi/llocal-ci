@@ -132,11 +132,16 @@ def _status_of(row: dict, gate: str) -> str | None:
     return None
 
 
-def _signature(row: dict, requirement: Requirement, path: Path) -> tuple[bool, str]:
+def _signature(
+    row: dict, requirement: Requirement, path: Path
+) -> tuple[bool, str, str]:
     """Whether the manifest's signature satisfies the requirement.
 
-    Returns `(ok, detail)`. The detail is the refusal's wording when it does
-    not, and is unused when it does.
+    Returns `(ok, detail, signer)`. The detail is the refusal's wording when it
+    does not, and is unused when it does; `signer` is the fingerprint of the key
+    the *verified* signature belongs to, or `""` when there is none. The two are
+    returned together because they are the same fact: a caller that recomputes
+    the signer from somewhere else can disagree with the check that just ran.
 
     The document is re-read from `path` rather than verified from `row`, because
     `history._manifests` injects a `_path` key into every row it returns and
@@ -153,12 +158,12 @@ def _signature(row: dict, requirement: Requirement, path: Path) -> tuple[bool, s
             return False, (
                 f"the requirement names signer {requirement.signer} but {path} "
                 "carries no signature, so nothing ties it to that key"
-            )
-        return True, ""
+            ), ""
+        return True, "", ""
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        return False, f"{path} is signed but cannot be re-read to check it: {exc}"
+        return False, f"{path} is signed but cannot be re-read to check it: {exc}", ""
     try:
         verdict, detail = sign.verify(document, None)
     except sign.SignError as exc:
@@ -166,24 +171,24 @@ def _signature(row: dict, requirement: Requirement, path: Path) -> tuple[bool, s
         # checked. Refusing is the only honest answer: accepting it would report
         # provenance that was never verified, which is what `signer` exists to
         # prevent.
-        return False, f"{path} is signed but the signature cannot be checked: {exc}"
+        return False, f"{path} is signed but the signature cannot be checked: {exc}", ""
     if verdict != sign.SIGNED:
-        return False, f"{path} is signed but the signature does not verify: {detail}"
-    if requirement.signer:
-        # The same guarded read as the one below, because `document` is the
-        # *re-parsed* file and this is the only thing standing between a
-        # signature block that is a string and `AttributeError` out of a
-        # provenance check. `verify` returning SIGNED implies a well-formed
-        # block today; the guard is what keeps that an invariant rather than a
-        # fact about the current implementation of `sign`.
-        block = document.get(sign.SIG_FIELD)
-        found = str(block.get("fingerprint") or "") if isinstance(block, dict) else ""
-        if found != requirement.signer:
-            return False, (
-                f"the requirement names signer {requirement.signer} but {path} was "
-                f"signed by {found or 'an unnamed key'}"
-            )
-    return True, ""
+        return False, f"{path} is signed but the signature does not verify: {detail}", ""
+    # Read from `document` — the file that was just verified — never from `row`.
+    # `row` is the *parsed* history row, and the two can disagree: a signature
+    # block that verifies is one `verify` accepted, while `row` may carry a
+    # different `fingerprint`, or none. Taking the provenance line from `row`
+    # printed "signed by deadbeefdeadbeef" for a manifest whose verified
+    # signature was elsewhere, which is a claim about the file that the check
+    # just run does not support.
+    block = document.get(sign.SIG_FIELD)
+    found = str(block.get("fingerprint") or "") if isinstance(block, dict) else ""
+    if requirement.signer and found != requirement.signer:
+        return False, (
+            f"the requirement names signer {requirement.signer} but {path} was "
+            f"signed by {found or 'an unnamed key'}"
+        ), ""
+    return True, "", found
 
 
 def resolve(requirement: Requirement, *, root: Path) -> Evidence:
@@ -235,19 +240,25 @@ def resolve(requirement: Requirement, *, root: Path) -> Evidence:
         if status != SATISFIED:
             seen.add(status)
             continue
-        ok, why = _signature(row, requirement, path)
+        ok, why, signer = _signature(row, requirement, path)
         if not ok:
             return Evidence(requirement, ok=False, detail=why, commit=commit, path=str(path))
-        block = row.get(sign.SIG_FIELD)
-        fingerprint = str(block.get("fingerprint") or "") if isinstance(block, dict) else ""
+        # The provenance line and `signed` both come from the verified
+        # signature, never from the raw row. `Evidence.signed` was
+        # `bool(fingerprint)` computed off `row`'s block, so a manifest carrying
+        # `{"fingerprint": "deadbeef…", "value": ""}` — a block `sign.verify`
+        # reads as UNSIGNED, because it has no signature value — was reported
+        # `signed: True, "signed by deadbeefdeadbeef"`. The requirement check
+        # said unsigned and the provenance line said signed, about one file, in
+        # one record.
         detail = f"{requirement.gate} passed at {commit[:12]}"
-        detail += f", signed by {fingerprint}" if fingerprint else ", unsigned"
+        detail += f", signed by {signer}" if signer else ", unsigned"
         return Evidence(
             requirement,
             ok=True,
             detail=detail,
             commit=commit,
-            signed=bool(fingerprint),
+            signed=bool(signer),
             path=str(path),
         )
     if seen == {"absent"}:
