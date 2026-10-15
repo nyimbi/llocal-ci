@@ -509,7 +509,11 @@ def main(argv: list[str] | None = None) -> int:
     # on a tree whose config this build refuses: a chronic failure and a config
     # this build cannot parse are two findings, and one must not hide the other.
     if args.clusters:
-        from .history import clusters as cluster_failures, recorded_runs
+        from .history import (
+            clusters as cluster_failures,
+            recorded_runs,
+            unreadable_manifests,
+        )
 
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         found = cluster_failures(run_dir, gate=args.only or "")
@@ -521,6 +525,19 @@ def main(argv: list[str] | None = None) -> int:
             # `--coverage`, where the prose distinguished the two and the exit
             # code did not — here neither did, so the claim itself was false.
             if not recorded_runs(run_dir):
+                # A third answer, and the one that made "there are none" false:
+                # a directory of damaged manifests has runs, and none of them
+                # can be read. The exit code is the same 3 — nothing could be
+                # put to the question — but the sentence must not claim the
+                # runs do not exist.
+                damaged = unreadable_manifests(run_dir)
+                if damaged:
+                    print(
+                        f"no readable history under {run_dir} to cluster: "
+                        f"{len(damaged)} manifest(s) are there but damaged "
+                        f"({', '.join(sorted(damaged))})"
+                    )
+                    return 3
                 print(
                     f"no history under {run_dir} to cluster: a cluster is a claim "
                     "about runs, and there are none to make it from."
@@ -785,7 +802,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.order:
-        from .history import propose_dependencies, recorded_runs
+        from .history import propose_dependencies, recorded_runs, unreadable_manifests
 
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         edges = propose_dependencies(run_dir)
@@ -796,6 +813,14 @@ def main(argv: list[str] | None = None) -> int:
             # project whose gates are stable, which is not what an empty run
             # directory shows.
             if not recorded_runs(run_dir):
+                damaged = unreadable_manifests(run_dir)
+                if damaged:
+                    print(
+                        f"no readable history under {run_dir} to propose from: "
+                        f"{len(damaged)} manifest(s) are there but damaged "
+                        f"({', '.join(sorted(damaged))})"
+                    )
+                    return 3
                 print(
                     f"no history under {run_dir} to propose from: co-failure is a "
                     "claim about runs, and there are none to make it from."

@@ -1407,3 +1407,64 @@ def test_an_empty_run_dir_has_nothing_unreadable(tmp_path):
     assert unreadable_manifests(tmp_path / "nothing") == []
     (tmp_path / ".ci-runs").mkdir()
     assert unreadable_manifests(tmp_path / ".ci-runs") == []
+
+
+def test_clusters_says_unreadable_not_absent(tmp_path, capsys):
+    """"There are none to make it from" was false over a directory holding
+    five damaged manifests. The exit code was already right — nothing could be
+    put to the question — but the sentence claimed the runs did not exist."""
+    from llocal_ci.cli import main
+
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        'project = "d"\nschema_version = 12\n'
+        '[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
+        encoding="utf-8",
+    )
+    run_dir = tmp_path / ".ci-runs" / "r1"
+    run_dir.mkdir(parents=True)
+    (run_dir / "manifest.json").write_text("{ truncated", encoding="utf-8")
+
+    code = main(["--config", str(config), "--clusters", "--run-dir", str(run_dir.parent)])
+    out = capsys.readouterr().out
+    assert code == 3
+    assert "no readable history" in out and "r1" in out
+    assert "there are none" not in out
+
+
+def test_order_says_unreadable_not_absent(tmp_path, capsys):
+    from llocal_ci.cli import main
+
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        'project = "d"\nschema_version = 12\n'
+        '[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
+        encoding="utf-8",
+    )
+    run_dir = tmp_path / ".ci-runs" / "r1"
+    run_dir.mkdir(parents=True)
+    (run_dir / "manifest.json").write_text("{ truncated", encoding="utf-8")
+
+    code = main(["--config", str(config), "--order", "--run-dir", str(run_dir.parent)])
+    out = capsys.readouterr().out
+    assert code == 3
+    assert "no readable history" in out and "r1" in out
+    assert "there are none" not in out
+
+
+def test_an_empty_run_dir_still_says_no_history(tmp_path, capsys):
+    """The control: the two absences must stay distinct."""
+    from llocal_ci.cli import main
+
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        'project = "d"\nschema_version = 12\n'
+        '[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
+        encoding="utf-8",
+    )
+    run_dir = tmp_path / ".ci-runs"
+    run_dir.mkdir()
+    assert main(["--config", str(config), "--clusters", "--run-dir", str(run_dir)]) == 3
+    out = capsys.readouterr().out
+    assert "no history under" in out
+    assert "no readable history" not in out
