@@ -250,7 +250,14 @@ def parse_trace(text: str, root: Path) -> tuple[list[str], list[str]]:
     return sorted(reads), sorted(writes)
 
 
-def traced(command: str, root: Path, *, timeout: float, gate: str = "") -> Observation:
+def traced(
+    command: str,
+    root: Path,
+    *,
+    timeout: float,
+    gate: str = "",
+    env: dict[str, str] | None = None,
+) -> Observation:
     """Run `command` under a tracer and report what it opened.
 
     A tracer that cannot attach is a refusal naming the reason, never an empty
@@ -262,6 +269,13 @@ def traced(command: str, root: Path, *, timeout: float, gate: str = "") -> Obser
     tracer handed an argv list would execute a different thing than the runner
     does, and the observation would be of a command nobody wrote.
     """
+    # `env` is the environment an ordinary run would give the gate. `None` is
+    # the old behaviour — inherit the operator's whole environment — and it is
+    # wrong for the same reason the runner filters: `--observe` is the command
+    # an operator runs to *audit* what a gate can reach, so handing the gate
+    # more than the run does makes the audit describe a command nobody runs. It
+    # used to leak every exported credential, including the DSNs the guard
+    # exists to inspect.
     chosen = tracer()
     if chosen is None:
         raise ObserveError(
@@ -287,6 +301,7 @@ def traced(command: str, root: Path, *, timeout: float, gate: str = "") -> Obser
             text=True,
             timeout=timeout,
             check=False,
+            env=env,
         )
     except subprocess.TimeoutExpired:
         raise ObserveError(

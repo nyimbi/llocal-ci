@@ -578,7 +578,7 @@ def test_the_cli_does_not_rerun_a_gate_the_tracer_already_ran(tmp_path, capsys, 
         encoding="utf-8",
     )
 
-    def ran_then_died(command, root, *, timeout, gate=""):
+    def ran_then_died(command, root, *, timeout, gate="", env=None):
         # The command executed; the tracer attached and said nothing.
         (root / "counter.txt").write_text("x", encoding="utf-8")
         raise observe.ObserveError("dtruss produced no trace output.", ran=True)

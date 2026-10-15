@@ -1043,12 +1043,21 @@ def main(argv: list[str] | None = None) -> int:
         for gate in gates:
             command = gate.run
             before = Snapshot.take(root)
+            # The same environment an ordinary run builds, guard included. The
+            # audit and the run must observe the same command, or the audit
+            # describes one the operator never executes.
+            try:
+                obs_env = gate_environment(project, gate)
+            except GuardedRefusal as exc:
+                print(f"cannot observe {gate.name}: {exc}", file=sys.stderr)
+                return 2
             try:
                 seen = traced(
                     command,
                     root,
                     timeout=float(gate.timeout or DEFAULT_TIMEOUT),
                     gate=gate.name,
+                    env=obs_env,
                 )
             except ObserveError as exc:
                 # The fallback is weaker and says so. Reporting the refusal as
@@ -1067,6 +1076,7 @@ def main(argv: list[str] | None = None) -> int:
                             text=True,
                             timeout=float(gate.timeout or DEFAULT_TIMEOUT),
                             check=False,
+                            env=obs_env,
                         )
                     except (subprocess.TimeoutExpired, OSError):
                         pass  # the snapshot below still reports what it saw
