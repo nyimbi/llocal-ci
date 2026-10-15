@@ -943,12 +943,27 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
         found = discrepancies(observations, declared)
-        record(run_dir, observations)
+        # Nothing observed is nothing to record. `record` replaces the file, so
+        # calling it with an empty list *deletes* the traces a previous
+        # `--observe` recorded — and those traces are the only thing that lets a
+        # `cache_on_observed` gate be cached. The next ordinary run then prints
+        # "has no recorded trace … Run `--observe` first", to an operator who
+        # just ran it: the remedy for an unsatisfiable condition unable to
+        # satisfy it, which is the shape `falsify_all`'s default run directory
+        # had. An empty file is a claim that gates were observed and found to
+        # read nothing; that is not what happened.
+        if observations:
+            record(run_dir, observations)
         if args.json:
             print(json.dumps(as_json(observations, found), indent=2, sort_keys=True))
         else:
             print(observe_report(observations, found))
-        return 0
+        # `3` when no gate was observed, matching `--mutate` and `--falsify`:
+        # all three produce evidence, and none of them produced any. `--observe`
+        # runs the gates, so an empty selection means it executed nothing — the
+        # report already says so in prose, and `0` told a wrapper the opposite.
+        # Not `1`: nothing failed.
+        return 0 if observations else 3
 
     if args.attest is not None:
         from .attest import AttestError, export as export_attestation

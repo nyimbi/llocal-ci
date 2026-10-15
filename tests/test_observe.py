@@ -608,11 +608,68 @@ def test_the_cli_json_output_parses(tmp_path, capsys, monkeypatch):
 
 
 def test_the_cli_observes_nothing_when_no_gate_is_selected(tmp_path, capsys, monkeypatch):
+    """An unknown `--only` name is a config error, so it exits `2` before the
+    observation loop is reached. The *empty selection* case is the next test."""
     monkeypatch.setattr(observe.shutil, "which", lambda name: None)
     config = _repo(tmp_path)
     run_dir = tmp_path / ".ci-runs"
     assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
                  "--observe", "--only", "nope"]) == 2
+
+
+def test_observing_an_empty_selection_is_nothing_verified(tmp_path, capsys, monkeypatch):
+    """`3`, matching `--mutate` and `--falsify`.
+
+    All three modes produce evidence, and all three can be handed an empty
+    selection by `--tier e2e` on a project with no e2e gates. `--mutate` and
+    `--falsify` already returned `3`; `--observe` returned `0`, which told a
+    wrapper that a run executing nothing had verified something. Not `1`:
+    nothing failed.
+
+    Canary: restore the bare `return 0` and this fails.
+    """
+    monkeypatch.setattr(observe.shutil, "which", lambda name: None)
+    config = _repo(tmp_path)
+    run_dir = tmp_path / ".ci-runs"
+    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
+                 "--tier", "e2e", "--observe"]) == 3
+    out = capsys.readouterr().out
+    assert "no gate was observed" in out
+    assert not (run_dir / observe.OBSERVATIONS_NAME).exists(), (
+        "an empty observation set is not a recorded observation"
+    )
+
+
+def test_an_empty_selection_does_not_erase_what_was_already_observed(
+    tmp_path, capsys, monkeypatch
+):
+    """The trace file is replaced by each `--observe`, so replacing it with
+    nothing deletes the traces a previous run recorded.
+
+    Those traces are the only thing that lets a `cache_on_observed` gate be
+    cached, so `--observe --tier e2e` — which observes nothing — silently
+    uncached every gate that had opted in, and the next ordinary run told the
+    operator to "Run `--observe` first". They had. That is the same shape as
+    `falsify_all` writing its proofs where no reader looked: the remedy for an
+    unsatisfiable condition unable to satisfy it.
+
+    Canary: call `record` unconditionally again and the trace file comes back
+    as `[]`.
+    """
+    monkeypatch.setattr(observe.shutil, "which", lambda name: None)
+    config = _repo(tmp_path)
+    run_dir = tmp_path / ".ci-runs"
+
+    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
+                 "--observe"]) == 0
+    capsys.readouterr()
+    recorded = (run_dir / observe.OBSERVATIONS_NAME).read_text(encoding="utf-8")
+    assert json.loads(recorded), "the fixture must have recorded something"
+
+    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
+                 "--tier", "e2e", "--observe"]) == 3
+    capsys.readouterr()
+    assert (run_dir / observe.OBSERVATIONS_NAME).read_text(encoding="utf-8") == recorded
 
 
 def test_observe_passes_through_the_trust_check(tmp_path, capsys, monkeypatch):
