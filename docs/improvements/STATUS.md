@@ -433,3 +433,49 @@ that matters is not "the help mentions `--timeouts`" but "no option is filed
 under a bare `options:` heading" — a new flag added without a group is not an
 error in argparse, it silently rejoins the flat wall one option at a time, which
 is exactly how the wall was built in the first place.
+
+### Fifth pass — the tool applied to itself
+
+`ci.toml` did not exist, so nothing in this repo ran the tool. Adding it is the
+first time the claims in this file have had a machine read them, and it found
+three defects immediately — which is the point of the exercise and also the
+finding: a project that does not run its own gates is a project whose gates are
+aspirations.
+
+| Where | What reported clean | Evidence | Commit |
+|---|---|---|---|
+| `config.py` `TOP_KEYS` | Both gates this tool **ships** were unreachable through it. `ratchet` and `secrets` each read their own table out of the same `ci.toml` — `[ratchet]`, `[secrets]` — and `TOP_KEYS` refused both keys, so `uses = "ratchet"` could not be declared at all: `unknown key(s) ratchet`. The only way to run either was `python -m llocal_ci.gates.ratchet`, which skips the runner, the cache, the manifest, the trust check and the exit-code contract — everything the tool is. A gate the tool ships that the tool cannot run is this project's defect class one level up: the control exists and is never applied. | `test_config.py::test_a_shipped_gate_may_declare_its_own_config_table`, `::test_every_shipped_gate_table_is_a_top_level_key`, `::test_every_shipped_gate_table_has_a_schema_version` | `090561a` |
+| `config.py` `GATE_TABLES` (new) | Permitting the keys is half a fix; the other half is that a `uses` gate whose table is absent is now refused **at load, by name**, rather than starting a subprocess that fails on its own defaults — defaults the operator never chose. | `test_config.py::test_a_shipped_gate_without_its_table_is_refused_at_load` | `090561a` |
+| `falsify.py` `falsify_gate` | `--falsify` read **any** non-zero exit as "the mutation was detected". The worktree is copied without `.git`, and the shipped `secrets` gate reads the files git tracks, so it exited 2 — its own config-error code, `not a git repository` — on a tree where the mutation was irrelevant. `--falsify` printed `PROVEN` and wrote a proof into the ledger for a gate that had detected nothing. A false proof is worse than no proof: it is what every reader downstream then trusts. | `test_falsify.py::test_a_gate_that_fails_unmutated_is_not_reported_proven`, `::test_the_worktree_has_the_git_repository_a_gate_may_need` | `cc611a1` |
+| ↑ the same mode | The missing control, stated generally: a gate must **pass on the unmutated copy of the same worktree** before a failure on the mutated copy means anything. Without it, any gate that fails in the scratch tree for any reason — no virtualenv, no build output, no `.git` — reads as falsified. | as above | `cc611a1` |
+| the tree's own lint | `pyproject.toml` has declared `line-length = 100` since the per-gate-env commit and the tree never satisfied it: 95 ruff errors across 60 unformatted files. Nothing ran ruff, so nothing said so — and the repo's own first two gates failed on a clean checkout the moment `ci.toml` existed. A gate that cannot pass is indistinguishable from no gate. | `ci.toml` gates `ruff`, `ruff-format` | `edcccf0` |
+| `runner.py` `run_gates` | A local `def say` shadowed two lines later by `say = _printer(quiet, events)`. The dead copy is the one that did **not** honour `--quiet` and `--events`, so had the two been reordered the machine-readable output would have grown prose. Found by `ruff`'s F811, which nothing had run. | `ci.toml` gate `ruff` | `edcccf0` |
+| six test fixtures, `runner.py` `CANARY_DSN` | Each names the protected `postgres` database, which the tool's own `scan_dsns` refuses — correctly, and it refused the repo's own tests the first time the repo ran itself. Each now carries a reasoned `# ci-dsn-ok:` marker **on the DSN's own line**, which is the line the check reads: a marker on the preceding line does not count, and three needed the DSN bound to a local before the marker would fit. | `ci.toml` gate `secrets` (via `scan_dsns`) | `edcccf0` |
+| the register itself | Its own claim — that every cited test id resolves **and passes** — was checked by hand, in a scratch script, twice. Resolving is not passing, and the register's sentence claims the second. | `scripts/ci_register.py`, run by `ci.toml`'s `register` gate | `fe9d92e` |
+| ↑ and the canary | `--canary` and `--canary-guard` had in-process tests and no test through the CLI, which is the surface a user has. A guard canary that selected nothing printed a clean pass. | `scripts/ci_canary.py`, run by `ci.toml`'s `canary` gate | `fe9d92e` |
+
+What the fifth pass adds:
+
+**A project that does not run its own gates does not know whether they pass.**
+Every defect in this table was invisible until `ci.toml` existed, and the first
+thing it did was fail. The gate count is not the finding; the finding is that a
+green suite and a working tool are different claims, and only one of them was
+being tested.
+
+**A control the tool ships is still a control that can be unreachable.** The
+third pass counted the call sites of `resolve_sensitivity` and found eight paths
+around it. This pass found the same shape one level up: the *gate* was the thing
+that could not be reached, and the thing that made it unreachable was the
+loader's own key set. When you ship a plugin, check that the loader accepts
+what the plugin reads.
+
+**A proof harness needs its own control.** `--falsify` is the mechanism this
+whole project rests on — a gate you have never watched fail is not a gate — and
+it was reporting `PROVEN` for a gate that had detected nothing, because it never
+asked whether the gate could pass *without* the mutation. The lesson is not
+"check the exit code"; it is that a mode whose whole output is a binary verdict
+needs an A/B, or the verdict is a fact about the harness.
+
+**Dogfooding is a gate, and it was the one gate nobody had run.** The tool's
+thesis is that a check you cannot watch run is not a check. It had never watched
+itself.
