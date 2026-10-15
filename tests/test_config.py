@@ -10,6 +10,7 @@ from llocal_ci.config import ConfigError, Gate, Project, load
 
 GOOD = """
 project = "demo"
+schema_version = 13
 
 [env]
 DATABASE_URL = "postgresql+asyncpg://u:p@localhost:5432/demo_test"
@@ -30,6 +31,14 @@ needs = ["db"]
 name = "ratchet"
 uses = "ratchet"
 tier = "fast"
+
+[ratchet]
+baseline = "ci/quality_baseline.json"
+
+[[ratchet.checks]]
+name = "ruff_errors"
+run = "ruff check --output-format json ."
+count = "json-array"
 """
 
 
@@ -171,3 +180,42 @@ def test_an_empty_expression_is_refused():
 def test_a_tier_with_no_gates_is_an_empty_selection_not_an_error():
     """A project with no a11y gates is not misconfigured."""
     assert _proj("fast").tier("a11y") == ()
+
+
+# ── The shipped gates, and the tables they read ─────────────────────────────
+
+
+def test_a_shipped_gate_may_declare_its_own_config_table(tmp_path):
+    """`uses = "ratchet"` reads `[ratchet]` out of the same file, and the loader
+    used to refuse that key. Both shipped gates were unreachable through the
+    tool: the only way to run one was `python -m llocal_ci.gates.ratchet`, which
+    skips the runner, the cache, the manifest and the trust check."""
+    project = load(_write(tmp_path, GOOD))
+    assert [g.name for g in project.gates] == ["lint", "tests", "ratchet"]
+
+
+def test_a_shipped_gate_without_its_table_is_refused_at_load(tmp_path):
+    """The gate cannot start without the table. Refused here rather than in the
+    subprocess, where the error would arrive after the run had begun."""
+    body = 'project = "x"\nschema_version = 13\n[[gates]]\nname = "a"\nuses = "ratchet"\n'
+    with pytest.raises(ConfigError) as exc:
+        load(_write(tmp_path, body))
+    assert "[ratchet]" in str(exc.value)
+
+
+def test_every_shipped_gate_table_is_a_top_level_key():
+    """The defect was these two sets disagreeing. A gate whose table the loader
+    refuses is a gate nobody can declare, and nothing else in the tree says so."""
+    from llocal_ci import config
+
+    missing = sorted(set(config.GATE_TABLES.values()) - config.TOP_KEYS)
+    assert missing == [], f"gate tables the loader refuses: {missing}"
+
+
+def test_every_shipped_gate_table_has_a_schema_version():
+    """A key absent from `FEATURES` is a key the schema check cannot see, so a
+    config declaring an older version is accepted and the table silently read."""
+    from llocal_ci import config, schema
+
+    unseen = sorted(set(config.GATE_TABLES.values()) - set(schema.FEATURES))
+    assert unseen == [], f"keys no schema version names: {unseen}"

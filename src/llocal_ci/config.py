@@ -69,10 +69,25 @@ CONFIG_NAME = "ci.toml"
 
 #: Top-level keys a `ci.toml` may carry. Checked for the same reason gate keys
 #: are: a misspelled `scan_dsns` is a scan that reads as enabled and is not.
+#:
+#: `ratchet` and `secrets` are the config tables of the two gates this tool
+#: ships. They belong here because the gate reads its own table out of the same
+#: file — and for a year they did not, which made both shipped gates
+#: *unreachable*: declaring `uses = "ratchet"` required a `[ratchet]` table that
+#: this set refused, so the only way to run one was to invoke the module by hand,
+#: bypassing the tool entirely. A gate the tool ships and the tool refuses to
+#: configure is a gate that exists and is never applied, which is the defect
+#: class this whole file is about. `GATE_TABLES` below keeps the two in step.
 TOP_KEYS = frozenset(
     {"project", "env", "gates", "scan_dsns", "schema_version", "notify", "cost",
-     "require_falsification"}
+     "require_falsification", "ratchet", "secrets"}
 )
+
+#: The config table each shipped gate reads for its own settings, by the `uses`
+#: name. Declaring a gate without its table is refused at load: the gate would
+#: otherwise fail at run time with its own error, in a mode the operator did not
+#: choose, or — worse — run with defaults they never set.
+GATE_TABLES: dict[str, str] = {"ratchet": "ratchet", "secrets": "secrets"}
 
 #: The resource classes a `[cost] weights` table may price. A class with no
 #: entry is weighted 1.0 and *reported as unweighted* rather than silently
@@ -494,6 +509,24 @@ def load(path: Path) -> Project:
     scan = raw.get("scan_dsns", True)
     if not isinstance(scan, bool):
         raise ConfigError(f"{path}: `scan_dsns` must be true or false.")
+
+    # A shipped gate reads its own table out of this file, so declaring one
+    # without that table is a gate that cannot start. Refused here rather than
+    # at run time, and rather than being allowed to run with defaults the
+    # operator never chose: the gate's own error would arrive in a mode they did
+    # not select, from a subprocess, after the run had already begun.
+    for gate in gates:
+        table = GATE_TABLES.get(gate.uses)
+        if table is None:
+            continue
+        if not isinstance(raw.get(table), dict):
+            raise ConfigError(
+                f"{path} ({gate.name}): `uses = {gate.uses!r}` reads a "
+                f"[{table}] table from this file, and there is none. The gate "
+                "cannot start without it, and running it unconfigured would "
+                "check whatever its defaults happen to be rather than what you "
+                "declared."
+            )
 
     require_falsification = raw.get("require_falsification", False)
     if not isinstance(require_falsification, bool):

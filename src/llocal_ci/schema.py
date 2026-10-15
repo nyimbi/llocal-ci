@@ -24,7 +24,7 @@ from importlib.metadata import PackageNotFoundError, entry_points, version
 #: The config schema this build implements. Bumped whenever a key is added to a
 #: `[[gates]]` entry or to the top level. A config declaring a higher number
 #: than this is refused rather than run.
-SCHEMA = 12
+SCHEMA = 13
 
 #: Config keys, and the schema version that introduced them. A config using a
 #: key introduced after the version it declares is refused by name.
@@ -73,6 +73,13 @@ FEATURES: dict[str, int] = {
     "requires": 11,
     # schema 12 — an unproven gate fails the run rather than being reported
     "require_falsification": 12,
+    # schema 13 — the config tables of the two gates the tool ships. Both were
+    # readable by their own gate and refused by this loader, which made
+    # `uses = "ratchet"` and `uses = "secrets"` impossible to declare: the gate
+    # read a table the config would not accept, so the only way to run either
+    # was to invoke the module directly and skip the tool.
+    "ratchet": 13,
+    "secrets": 13,
     # Signing adds no config key: `--sign` is a flag, and a config at version 9
     # is honoured identically by a build that can sign and one that cannot. A
     # phantom entry here would make this table a list of things rather than a
