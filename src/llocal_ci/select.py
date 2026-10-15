@@ -19,10 +19,10 @@ owns" defect: a green result that is green because nothing was selected.
 from __future__ import annotations
 
 import subprocess
-from fnmatch import fnmatch
 from pathlib import Path
 
 from .config import Gate
+from .globs import matches
 
 
 def changed_files(root: Path, base: str) -> list[str] | None:
@@ -101,11 +101,14 @@ def changed_files(root: Path, base: str) -> list[str] | None:
 def _matches(gate: Gate, changed: list[str]) -> bool:
     if not gate.touches:
         return True
-    return any(
-        fnmatch(path, pattern) or path.startswith(pattern.rstrip("*").rstrip("/") + "/")
-        for path in changed
-        for pattern in gate.touches
-    )
+    # `globs.matches`, not `fnmatch`. The two disagree on `**`: `fnmatch` reads
+    # it as a single `*`, so `src/**/*.py` does not match `src/keep.py`, while
+    # the cache resolves the same pattern with `root.glob` — which reads `**/`
+    # as zero or more directories and does match it. The selector was therefore
+    # blind to a gate that owns the changed file: it printed "1 gate(s)
+    # unaffected", ran the rest, and exited 0. One resolver, or the tool
+    # disagrees with itself about a gate's own jurisdiction.
+    return any(matches(path, gate.touches) for path in changed)
 
 
 def affected(gates: tuple[Gate, ...], root: Path, base: str) -> tuple[Gate, ...]:

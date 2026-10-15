@@ -850,17 +850,20 @@ def predict_failures(
     if not changed:
         return []
 
-    # Which of each gate's globs the current diff matches. `fnmatch` semantics
-    # match `Path.glob`'s closely enough for the `**` and `*` forms a `touches`
-    # line uses, and the alternative — resolving the glob against the tree —
-    # would miss a file the diff *deleted*.
-    from fnmatch import fnmatch
+    # Which of each gate's globs the current diff matches. `globs.matches`, not
+    # `fnmatch`: the two disagree on `**`, and the cache resolves these same
+    # declarations with `root.glob`. This comment used to claim the two agreed
+    # "closely enough" — they do not, and a gate whose `src/**/*.py` matched a
+    # changed `src/keep.py` in its cache key was read here as untouched.
+    from .globs import matches as glob_matches
 
     candidates: dict[str, tuple[str, ...]] = {}
     for gate in gates:
         if not gate.touches:
             continue
-        hit = tuple(sorted({p for p in gate.touches if any(fnmatch(f, p) for f in changed)}))
+        hit = tuple(
+            sorted({p for p in gate.touches if any(glob_matches(f, (p,)) for f in changed)})
+        )
         if hit:
             candidates[gate.name] = hit
     if not candidates:
@@ -887,7 +890,7 @@ def predict_failures(
             if entry.get("status") not in EXECUTED:
                 continue
             globs = candidates[name]
-            if not any(fnmatch(str(f), g) for f in files for g in globs):
+            if not any(glob_matches(str(f), globs) for f in files):
                 continue
             moved_runs[name] = moved_runs.get(name, 0) + 1
             if entry.get("status") == "FAIL":

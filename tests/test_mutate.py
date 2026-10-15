@@ -226,10 +226,34 @@ def test_a_gate_that_checks_nothing_kills_nothing(tmp_path):
     assert len(result.survivors) == len(result.tested)
 
 
-def test_a_gate_that_always_fails_kills_everything(tmp_path):
+def test_a_gate_that_fails_on_the_pristine_tree_is_not_a_perfect_score(tmp_path):
+    """The score is killed over tested, and `killed` is `exit != 0` — so a gate
+    that fails on the *unmutated* copy kills every mutant and scores 100%.
+
+    The scratch copy drops `.venv`, `node_modules` and `.git`, which is exactly
+    what a gate needs to build its environment, so a working gate can fail there
+    for a reason that has nothing to do with the mutation. Without a control run
+    the tool cannot tell "the gate detected the mutation" from "the gate could
+    not run at all", and it reports the second as the strongest possible result.
+    A gate that fails on every input is the one gate whose mutation score means
+    nothing, and it used to read as the best one.
+    """
     result = _campaign(tmp_path, "false")
-    assert result.score == 1.0
-    assert result.survivors == []
+    assert result.reason, "a gate that fails on the pristine tree is unmeasurable"
+    assert "unmutated scratch tree" in result.reason
+    assert result.tested == []
+    assert result.score == 0.0, "unmeasurable is not a perfect score"
+    assert "UNTESTED" in report([result])
+    assert "mutant(s) killed" not in report([result]), "no score line for an unmeasured gate"
+
+
+def test_the_control_run_is_recorded_for_the_operator(tmp_path):
+    """The refusal names a log, and the log has to be there to read."""
+    result = _campaign(tmp_path, "echo 'the gate cannot run here' >&2; exit 127")
+    assert result.reason
+    control = tmp_path / "r" / "control.log"
+    assert control.is_file(), "the control run's output must be readable"
+    assert "the gate cannot run here" in control.read_text(encoding="utf-8")
 
 
 def test_a_gate_that_actually_checks_the_source_discriminates(tmp_path):
@@ -423,7 +447,14 @@ def test_mutate_does_not_demand_a_trusted_config(tmp_path):
 
 def test_a_campaign_is_bounded_by_the_gate_timeout(tmp_path):
     """A mutant that hangs the gate holds the campaign forever, and the report
-    is the deliverable. `_run_gate` bounds it the same way the runner does."""
+    is the deliverable. `_run_gate` bounds it the same way the runner does.
+
+    The gate must pass on the *pristine* tree and hang only on the mutant, or
+    the control run refuses the campaign before any mutant is applied — a gate
+    that hangs on every input is unmeasurable, which is the finding above. This
+    one exits 0 while the source still reads `if value is None:` and sleeps once
+    the first mutant (`is` -> `is not`) has rewritten it.
+    """
     (tmp_path / "a.py").write_text(SOURCE, encoding="utf-8")
     config = tmp_path / "ci.toml"
     config.write_text(
@@ -432,7 +463,11 @@ def test_a_campaign_is_bounded_by_the_gate_timeout(tmp_path):
     project = load(config)
     result = campaign(
         project,
-        _gate(run="sleep 30", touches=("a.py",), timeout=0.5),
+        _gate(
+            run='grep -q \'if value is None:\' a.py && exit 0; sleep 30',
+            touches=("a.py",),
+            timeout=0.5,
+        ),
         tmp_path, tmp_path / "r", budget=1,
     )
     assert result.tested and result.score == 1.0, "a timed-out mutant is a kill"

@@ -346,23 +346,17 @@ def observe_snapshot(before: Snapshot, after: Snapshot, *, gate: str) -> Observa
 def matches(path: str, patterns: tuple[str, ...]) -> bool:
     """Whether a path is covered by a gate's declared globs.
 
-    `Path.match` on each pattern, plus a directory-prefix rule: `src/**` matches
-    `src/a/b.py` but `Path.match` does not match `src/a/b.py` against `src`, so
-    a declaration naming a directory is read as covering what is under it. A
-    checker that reads a declaration more narrowly than the operator means it
-    reports coverage gaps that are not there, which is how a warning gets
-    ignored.
+    Delegates to `globs.matches` so this module, the selector, history and the
+    cache share one answer. It used `Path.match`, which disagrees with the
+    cache's `root.glob` on `**`: `Path.match("src/keep.py", "src/**/*.py")` is
+    False while `root.glob("src/**/*.py")` returns that file. A checker that
+    reads a declaration more narrowly than the operator means it reports
+    coverage gaps that are not there — and, in the selector, skips a gate that
+    owns the changed file.
     """
-    candidate = Path(path)
-    for pattern in patterns:
-        if candidate.match(pattern):
-            return True
-        if pattern.endswith("/**") and path.startswith(pattern[:-3].rstrip("/") + "/"):
-            return True
-        prefix = pattern.rstrip("/*")
-        if prefix and (path == prefix or path.startswith(prefix + "/")):
-            return True
-    return False
+    from .globs import matches as _matches
+
+    return _matches(path, patterns)
 
 
 def discrepancies(

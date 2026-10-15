@@ -354,6 +354,33 @@ def campaign(
             ),
         )
         tree = worktree / "tree"
+        # The control run: the gate on the *unmutated* copy, before any rewrite.
+        # The score is "killed over tested", and `killed` is `exit != 0` — so a
+        # gate that fails on the pristine scratch tree kills every mutant and
+        # scores 100%. The scratch copy drops `.venv`, `node_modules` and
+        # `.git`, and that is exactly the tree a gate needs to build its
+        # environment from, so a perfectly good gate fails there for a reason
+        # that has nothing to do with the mutation. Without this run the tool
+        # cannot tell "the gate detected the mutation" from "the gate could not
+        # run at all", and it reports the second as the strongest possible
+        # result. The campaign is unmeasurable, not perfect.
+        baseline = _run_gate(
+            project, gate, tree, run_dir / "control.log"
+        )
+        # `!= 0`, matching the kill predicate below exactly. `gate.exits` must
+        # not enter here: the runner treats a code *inside* the declared
+        # alphabet as an ordinary FAIL, never a PASS, and `killed` is `code !=
+        # 0` — so a gate that exits 1 on the pristine tree kills every mutant
+        # too, and excusing that here would reopen the hole this run closes.
+        if baseline != 0:
+            return Campaign(
+                gate.name,
+                (),
+                f"the gate does not pass on the unmutated scratch tree "
+                f"(exit {baseline}), so every mutant would be counted as killed. "
+                f"Read {run_dir / 'control.log'}; a gate that cannot run in the "
+                "copy scores 100% and has measured nothing.",
+            )
         outcomes: list[Outcome] = []
         for index, mutant in enumerate(mutants):
             target = tree / mutant.path

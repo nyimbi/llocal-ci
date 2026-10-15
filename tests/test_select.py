@@ -197,3 +197,58 @@ def test_the_skip_count_is_announced(tmp_path, capsys):
     py = Gate(name="py", run="true", tier="fast", touches=("*.py",))
     affected((docs, py), root, _head(root))
     assert "1 gate(s) unaffected" in capsys.readouterr().out
+
+
+# ── the selector and the cache must resolve one glob the same way ───────────
+
+
+def test_a_double_star_directory_glob_selects_the_gate_that_owns_the_file(tmp_path):
+    """`Path.glob("src/**/*.py")` matches `src/keep.py`; `fnmatch` does not.
+
+    The cache resolved `touches` with `root.glob` while the selector used
+    `fnmatch`, so a gate declaring `src/**/*.py` had the changed file's content
+    in its cache key *and* was skipped by the selector when that file changed.
+    The run printed "1 gate(s) unaffected", ran the rest, and exited 0 — a green
+    result for the gate that owns the edited file, which never ran.
+    """
+    root = _repo(tmp_path)
+    base = _head(root)
+    (root / "src").mkdir()
+    (root / "src" / "keep.py").write_text("x\n", encoding="utf-8")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "add src")
+    gate = Gate(name="own", run="true", tier="fast", touches=("src/**/*.py",))
+    assert [g.name for g in affected((gate,), root, base)] == ["own"]
+
+
+def test_a_root_level_double_star_glob_selects_a_root_level_file(tmp_path):
+    """`**/*.py` is the other spelling: `glob` matches a root-level `a.py`,
+    `fnmatch` does not."""
+    root = _repo(tmp_path)
+    (root / "brand_new.py").write_text("x\n", encoding="utf-8")
+    gate = Gate(name="py", run="true", tier="fast", touches=("**/*.py",))
+    assert [g.name for g in affected((gate,), root, _head(root))] == ["py"]
+
+
+def test_the_selector_agrees_with_the_cache_resolver(tmp_path):
+    """One declaration, one answer. The cache resolves a `touches` glob with
+    `root.glob`; the selector must call the same path matched.
+
+    Restricted to patterns whose *intent* is a file glob. A pattern naming a
+    directory (`src/**` where only `src/deep/a.py` exists) deliberately matches
+    more than `glob` returns — the directory-prefix rule, pinned by
+    `test_a_directory_name_covers_what_is_under_it` — so those are excluded here
+    rather than asserted away.
+    """
+    root = _repo(tmp_path)
+    (root / "src").mkdir()
+    (root / "src" / "deep").mkdir()
+    (root / "src" / "deep" / "a.py").write_text("x\n", encoding="utf-8")
+    (root / "src" / "keep.py").write_text("x\n", encoding="utf-8")
+    (root / "a.py").write_text("x\n", encoding="utf-8")
+    from llocal_ci.globs import matches
+
+    for pattern in ("src/**/*.py", "**/*.py", "src/*/*.py", "src/keep.py", "*.py"):
+        resolved = {str(p.relative_to(root)) for p in root.glob(pattern) if p.is_file()}
+        for rel in ("src/deep/a.py", "src/keep.py", "a.py"):
+            assert matches(rel, (pattern,)) == (rel in resolved), (pattern, rel)
