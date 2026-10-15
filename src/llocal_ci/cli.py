@@ -955,8 +955,20 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cost:
         from .cost import measure, report as cost_report
+        from .history import unreadable_manifests
 
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        # The ledger prices what it could read. A damaged manifest is a run
+        # whose cost nobody measured, which is not the same as a cheap one, and
+        # this is the document that decides which gate gets removed.
+        damaged = unreadable_manifests(run_dir)
+        if damaged:
+            print(
+                f"warning: {len(damaged)} manifest(s) under {run_dir} cannot be read "
+                f"({', '.join(sorted(damaged))}), so the totals below cover fewer "
+                "runs than the directory holds",
+                file=sys.stderr,
+            )
         print(cost_report(measure(project, run_dir)))
         return 0
 

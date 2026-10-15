@@ -386,3 +386,18 @@ def test_cost_does_not_require_the_trust_check(tmp_path, capsys):
         encoding="utf-8",
     )
     assert main(["--config", str(config), "--run-dir", str(run_dir), "--cost"]) == 0
+
+
+def test_the_cli_cost_says_how_many_manifests_it_could_not_read(tmp_path, capsys):
+    """The ledger is what decides which gate gets removed, and a damaged
+    manifest is a run whose cost nobody measured — not a cheap one."""
+    config = _config(tmp_path, _gate("a"))
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [_obs("a", 30.0)])
+    bad = run_dir / "r2"
+    bad.mkdir(parents=True)
+    (bad / "manifest.json").write_text("{ truncated", encoding="utf-8")
+
+    assert main(["--config", str(config), "--cost", "--run-dir", str(run_dir)]) == 0
+    err = capsys.readouterr().err
+    assert "r2" in err and "cannot be read" in err
