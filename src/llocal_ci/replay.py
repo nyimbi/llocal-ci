@@ -197,10 +197,16 @@ def compare(recorded: Recorded, run: Run, *, gates: tuple[Gate, ...]) -> list[Co
             )
             continue
         if was not in REPRODUCIBLE:
+            # `observed` is left empty, as it is for GONE and ADDED. It used to
+            # carry the replay's own result, and `line()` renders `recorded ->
+            # observed` whenever it is non-empty — so a cached record printed
+            # `EXCUSED  a  CACHED -> PASS`, a green status the record never
+            # asserted, on the one row whose whole meaning is that nothing was
+            # compared. The status column is where the eye goes.
             rows.append(
                 Comparison(
-                    name, was, observed[name].status if name in observed else "",
-                    EXCUSED, _EXCLUSIONS.get(was, "not a claim about the tree"),
+                    name, was, "", EXCUSED,
+                    _EXCLUSIONS.get(was, "not a claim about the tree"),
                 )
             )
             continue
@@ -292,6 +298,21 @@ def replay(
         return 2
 
     observed_tree = tree_hash(root)
+    if not recorded.tree:
+        # An older manifest, predating the tree field. Refusing would make the
+        # mode unusable on any history but today's, so the comparison goes ahead
+        # — but it is not a replay of a known tree, and the reader is told which
+        # claim they are holding. The tree check below is a refusal to compare
+        # *two* trees; this is the case where there is only one, and silently
+        # treating an absent digest as "matches" is the absent-input-reads-as-
+        # agreement shape. `attest` refuses the same manifest outright, because
+        # an attestation names an artifact and this does not.
+        print(
+            f"note: {recorded.run_id} records no tree digest, so the tree cannot "
+            "be checked. The verdicts below are a comparison against whatever "
+            "tree is checked out now, not a replay of a known one."
+        )
+        print()
     if recorded.tree and recorded.tree != observed_tree and not force:
         # A replay of a different tree is a comparison of two things, not a
         # replay. Refused by name rather than reported as a difference, because

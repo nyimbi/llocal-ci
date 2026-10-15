@@ -137,6 +137,20 @@ def load(run_dir: Path, run_id: str) -> RunFacts:
             "an unnamed tree is a statement with nothing to check, and a consumer "
             "that accepts it has verified nothing."
         )
+    # An absent `exit_code` is refused for the same reason an absent tree is, one
+    # field over. `int(data.get("exit_code") or 0)` read a missing field as `0`,
+    # and `0` is the predicate's word for success: a manifest with a FAIL gate and
+    # no `exit_code` key — a foreign producer, a hand-write, an older format —
+    # emitted `"exitCode": 0` beside `"gates": [{"status": "FAIL"}]`, and a policy
+    # engine reading `exitCode` accepts a run that failed. Manufacturing a
+    # measurement from an absent field is the one thing this module refuses.
+    raw_exit = data.get("exit_code")
+    if isinstance(raw_exit, bool) or not isinstance(raw_exit, int):
+        raise AttestError(
+            f"{path} records no exit code (exit_code={raw_exit!r}). The exit code "
+            "is the predicate's statement of whether the run passed, and an "
+            "attestation that guesses it is a claim the record never made."
+        )
     return RunFacts(
         run_id=run_id,
         project=str(data.get("project") or ""),
@@ -144,7 +158,7 @@ def load(run_dir: Path, run_id: str) -> RunFacts:
         config_sha256=str(data.get("config_sha256") or ""),
         started=str(data.get("started") or ""),
         finished=str(data.get("finished") or ""),
-        exit_code=int(data.get("exit_code") or 0),
+        exit_code=raw_exit,
         gates=gate_rows(data),
     )
 

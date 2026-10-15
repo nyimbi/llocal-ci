@@ -209,13 +209,24 @@ def test_replay_force_compares_anyway(tmp_path, capsys):
     assert "All 2 comparable gate(s) reproduced" in capsys.readouterr().out
 
 
-def test_a_record_with_no_tree_is_compared(tmp_path):
+def test_a_record_with_no_tree_is_compared_and_says_the_check_was_skipped(
+    tmp_path, capsys
+):
     """An older manifest predating the tree field. The tree check is a refusal
     to *compare two trees*; a record that names none is not that case, and
-    refusing it would make the mode unusable on any history but today's."""
+    refusing it would make the mode unusable on any history but today's.
+
+    But an absent digest is not agreement. The comparison goes ahead and the
+    output names the claim the reader is holding: verdicts against whatever tree
+    is checked out now, not a replay of a known one. `attest` refuses the same
+    manifest outright — an attestation names an artifact, and this does not.
+    """
     config = _repo(tmp_path, GATES.format(a="true", b="true"))
     _manifest(tmp_path / ".ci-runs", "r1", [("a", "PASS"), ("b", "PASS")], tree="")
     assert _replay(tmp_path, config, "r1") == 0
+    out = capsys.readouterr().out
+    assert "records no tree digest" in out
+    assert "not a replay of a known one" in out
 
 
 # ── nothing comparable is not success ───────────────────────────────────────
@@ -240,6 +251,23 @@ def test_a_record_of_skipped_gates_excuses_with_the_reason(tmp_path, capsys):
     _manifest(tmp_path / ".ci-runs", "r1", [("a", "SKIP"), ("b", "SKIP")])
     assert _replay(tmp_path, config, "r1") == 3
     assert "a fact about the machine, not about the tree" in capsys.readouterr().out
+
+
+def test_an_excused_row_does_not_print_an_observed_status(tmp_path, capsys):
+    """The status column is where the eye goes, and it said the opposite.
+
+    `Comparison.line()` renders `recorded -> observed` whenever `observed` is
+    non-empty, and the EXCUSED branch filled it with the replay's own result. So
+    a cached record printed `EXCUSED  a  CACHED -> PASS` — a green status the
+    record never asserted, on the row whose entire meaning is that no comparison
+    was made. GONE and ADDED already leave `observed` empty; EXCUSED now does too.
+    """
+    config = _repo(tmp_path, GATES.format(a="true", b="true"))
+    _manifest(tmp_path / ".ci-runs", "r1", [("a", "CACHED"), ("b", "PASS")])
+    _replay(tmp_path, config, "r1")
+    out = capsys.readouterr().out
+    assert "CACHED -> PASS" not in out
+    assert "CACHED" in out and "a claim about an earlier run" in out
 
 
 def test_a_flaky_record_is_excused_not_compared(tmp_path, capsys):

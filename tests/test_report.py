@@ -217,8 +217,31 @@ def test_every_status_is_rendered(tmp_path):
 
 
 def test_a_dirty_tree_is_called_out(tmp_path):
-    """`tree_hash` is the identity, not the commit, and the reader of a report
-    is the one who most needs to know which they are looking at."""
+    """The note describes the *run's* tree, taken from the manifest's record.
+
+    This test used to dirty the working tree *after* the run and assert the
+    note appeared — which is the defect, pinned: it made the note a claim about
+    the renderer's checkout rather than about the run. A run recorded on a dirty
+    tree and rendered after the change was committed printed no note at all, and
+    a run recorded clean and rendered after any later edit printed "This run
+    verified a dirty tree" for a run that verified nothing of the kind. A report
+    is read months later, which is when the two always disagree.
+    """
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [_gate("a", "PASS")], changed=["tracked.txt", "src/x.py"])
+    document = render(run_dir, "r1")
+    assert "dirty tree" in document
+    assert "tracked.txt" in document
+    assert "src/x.py" in document
+
+
+def test_a_run_recorded_clean_is_not_called_dirty_by_a_later_edit(tmp_path):
+    """The inverse, and the one the old code got backwards.
+
+    A clean run rendered after the operator edited a file must not claim the run
+    verified a dirty tree: the edit happened after the run, and the report is
+    about the run.
+    """
     import subprocess
 
     root = tmp_path / "repo"
@@ -230,17 +253,70 @@ def test_a_dirty_tree_is_called_out(tmp_path):
     subprocess.run(["git", "add", "--", "tracked.txt"], cwd=root, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=root, check=True)
     run_dir = _run_dir(root)
-    _manifest(run_dir, "r1", [_gate("a", "PASS")])
+    _manifest(run_dir, "r1", [_gate("a", "PASS")])  # recorded clean: no `changed`
+    (root / "tracked.txt").write_text("edited after the run\n", encoding="utf-8")
     assert "dirty tree" not in render(run_dir, "r1")
-    (root / "tracked.txt").write_text("edited\n", encoding="utf-8")
-    document = render(run_dir, "r1")
-    assert "dirty tree" in document and "tracked.txt" in document
 
 
 def test_a_clean_tree_is_not_called_out(tmp_path):
     run_dir = _run_dir(tmp_path)
     _manifest(run_dir, "r1", [_gate("a", "PASS")])
     assert "dirty tree" not in render(run_dir, "r1")
+
+
+def test_a_gate_log_that_cannot_be_read_is_named_not_dropped(tmp_path):
+    """A report read from an archived run directory has log paths that no longer
+    resolve — the module's own stated use case. Dropping the block left a FAIL
+    row with no output and nothing saying output exists but is missing, so the
+    reader concludes the gate printed nothing.
+    """
+    run_dir = _run_dir(tmp_path)
+    _manifest(
+        run_dir,
+        "r1",
+        [_gate("a", "FAIL", log=str(tmp_path / "gone" / "a.log"))],
+    )
+    document = render(run_dir, "r1")
+    assert "log not found at" in document
+    assert "gone/a.log" in document
+
+
+def test_a_relative_log_path_is_resolved_from_the_run_dirs_parent(tmp_path):
+    """A log is recorded as `str(r.log)`, relative whenever the run was invoked
+    with a relative `--run-dir` — `.ci-runs/r1/a.log`, the natural spelling.
+    Resolving that against `run_dir` doubled the prefix and every gate's output
+    was dropped."""
+    run_dir = _run_dir(tmp_path)
+    log = _log(run_dir, "r1", "a", "the gate output\n")
+    relative = log.relative_to(tmp_path)
+    _manifest(run_dir, "r1", [_gate("a", "FAIL", log=str(relative))])
+    document = render(run_dir, "r1")
+    assert "the gate output" in document
+    assert "log not found at" not in document
+
+
+def test_an_unknown_status_is_not_rendered_as_a_pass(tmp_path):
+    """`_status_class` defaulted to green, so `ERROR`, a typo, or `""` rendered
+    in the same colour as a verified gate."""
+    from llocal_ci.report import _status_class
+
+    assert _status_class("PASS") == "pass"
+    assert _status_class("FAIL") == "fail"
+    for unknown in ("ERROR", "", "typo", "GREEN"):
+        assert _status_class(unknown) == "warn"
+
+
+def test_a_manifest_with_no_counts_says_so_rather_than_printing_zero(tmp_path):
+    """Zero is a measurement. A manifest with no `counts` key rendered
+    "0 passed · 0 failed · 0 skipped" beside a FAIL row."""
+    run_dir = _run_dir(tmp_path)
+    path = _manifest(run_dir, "r1", [_gate("a", "FAIL")])
+    body = json.loads(path.read_text())
+    del body["counts"]
+    path.write_text(json.dumps(body), encoding="utf-8")
+    document = render(run_dir, "r1")
+    assert "passed: not recorded" in document
+    assert "0 passed" not in document
 
 
 # ── the boundaries ──────────────────────────────────────────────────────────

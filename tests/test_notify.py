@@ -206,6 +206,25 @@ def test_the_title_names_the_project_and_the_verdict(endpoint, monkeypatch):
     assert json.loads(RECEIVED[0]["body"])["title"] == "myproject: 7 passed"
 
 
+def test_an_exit_three_run_does_not_push_a_zero_failed_title(endpoint, monkeypatch):
+    """Exit **3** is "nothing failed, nothing verified", so `failed == 0`.
+
+    The title branched on `failed`, and `wanted()` sends a `failure` target for
+    any non-zero code — so the line that reaches a phone for an all-skipped or
+    all-cached run read "0 failed". Prose had no word for "verified nothing"
+    while the exit code did.
+    """
+    monkeypatch.setenv("CI_HOOK", endpoint)
+    send(Target(name="c", kind="ntfy", token_env="CI_HOOK"),
+         Payload("d", "r1", 3, 0, 0, 3, "t"))
+    # The body lists every count and the exit code, which is accurate. The title
+    # is the single line that stands alone, and it is the one that must not read
+    # "0 failed" for a run that verified nothing.
+    assert RECEIVED[0]["headers"]["Title"] == "d: nothing verified"
+    assert Payload("d", "r1", 3, 0, 0, 3, "t").title() == "d: nothing verified"
+    assert "failed" not in Payload("d", "r1", 3, 0, 0, 3, "t").title()
+
+
 def test_the_url_is_read_from_the_environment_at_send_time(monkeypatch, endpoint):
     """The config names the variable, not the URL, so the value is resolved when
     the run happens — which is what lets the same config work on a laptop and on

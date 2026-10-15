@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .history import gate_rows
-from .runner import redact_log
+from .runner import Run, redact_log
 
 #: Kinds, and the body shape each expects. Named rather than inferred from the
 #: URL, because a URL that guesses wrong posts a JSON document into a channel
@@ -88,8 +88,19 @@ class Payload:
     lines: list[str] = field(default_factory=list)
 
     def title(self) -> str:
+        """The one line a phone shows, so it must not contradict the exit code.
+
+        This branched on `failed`, and exit **3** — nothing failed, nothing
+        verified — has `failed == 0`, so an all-skipped or all-cached run pushed
+        a notification reading "0 failed". `wanted()` sends a `failure` target
+        for any non-zero code, so this is the line that actually arrives. Prose
+        had no word for "verified nothing" while the exit code did; now the
+        title branches on the code and says it.
+        """
         if self.exit_code == 0:
             return f"{self.project}: {self.passed} passed"
+        if self.exit_code == Run.EXIT_NOTHING_VERIFIED:
+            return f"{self.project}: nothing verified"
         return f"{self.project}: {self.failed} failed"
 
     def text(self) -> str:
@@ -125,10 +136,17 @@ def _body(target: Target, payload: Payload) -> tuple[bytes, str]:
     }).encode("utf-8"), "application/json"
 
 
-def _headers(target: Target, content_type: str) -> dict[str, str]:
+def _headers(target: Target, content_type: str, payload: Payload) -> dict[str, str]:
+    """Headers for the request, including ntfy's title.
+
+    The title was the constant `"llocal-ci"`, so the one line that says whether
+    the run passed — the line a phone shows first — never reached ntfy at all:
+    every push was titled with the tool's name. The payload carries the verdict
+    and ntfy has a header for it, so the two are now connected.
+    """
     headers = {"Content-Type": content_type, "User-Agent": "llocal-ci"}
     if target.kind == "ntfy":
-        headers["Title"] = "llocal-ci"
+        headers["Title"] = payload.title()
     return headers
 
 
@@ -146,7 +164,7 @@ def send(target: Target, payload: Payload, *, timeout: float = TIMEOUT) -> Outco
         )
     body, content_type = _body(target, payload)
     request = urllib.request.Request(
-        url, data=body, headers=_headers(target, content_type), method="POST",
+        url, data=body, headers=_headers(target, content_type, payload), method="POST",
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:

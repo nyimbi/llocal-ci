@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import html
 import json
-import subprocess
 from pathlib import Path
 
 from .history import gate_rows, seconds_of, stamp_of
@@ -46,6 +45,9 @@ _BAD = frozenset({"FAIL", "UNSTABLE"})
 #: Statuses that are not a pass and not a failure. Rendered in a third colour,
 #: because folding them into either one is the failure this tool exists to catch.
 _NEUTRAL = frozenset({"SKIP", "CACHED", "FLAKY", "QUARANTINED"})
+#: The one status that is a pass. Enumerated so that everything else — including
+#: a status this build has never heard of — falls through to neutral.
+_PASS = frozenset({"PASS"})
 
 _CSS = """
 :root { color-scheme: light dark; --bg:#fff; --fg:#1a1a1a; --muted:#666;
@@ -98,11 +100,44 @@ def _e(value: object) -> str:
 
 
 def _status_class(status: str) -> str:
+    """The CSS class for a status, defaulting to **neutral**, never to pass.
+
+    The default was `pass`, so `ERROR`, a typo, or the empty string rendered in
+    the same green as a verified gate. A status this build does not recognise is
+    the one case where the colour must not assert anything: the whole document
+    exists to separate "verified" from everything else, and an unknown word
+    landing on the green side is that separation failing in the one place a
+    reader scans first.
+    """
     if status in _BAD:
         return "fail"
-    if status in _NEUTRAL:
-        return "warn"
-    return "pass"
+    if status in _PASS:
+        return "pass"
+    return "warn"
+
+
+def _resolve_log(run_dir: Path, log: str) -> Path:
+    """Where a recorded log path points, from a run directory that has moved.
+
+    A log is recorded as `str(r.log)`, which is relative whenever the run was
+    invoked with a relative `--run-dir` — `.ci-runs/r1/a.log`, the natural
+    spelling. Resolving that against `run_dir` doubles the prefix
+    (`.ci-runs/.ci-runs/r1/a.log`) and every gate's output is dropped, which is
+    the report silently missing the line the reader came for.
+
+    So a relative path is tried against the run directory's *parent* first — the
+    directory the run was actually invoked from — then against the run directory
+    itself, then left as-is so the caller reports it missing rather than
+    resolving to something else. Absolute paths, and run directories that have
+    not moved, are unaffected.
+    """
+    path = Path(log)
+    if path.is_absolute():
+        return path
+    for candidate in (run_dir.parent / path, run_dir / path):
+        if candidate.exists():
+            return candidate
+    return run_dir / path
 
 
 def _tail(path: Path, lines: int = TAIL_LINES) -> tuple[str, int, bool]:
@@ -126,27 +161,6 @@ def _tail(path: Path, lines: int = TAIL_LINES) -> tuple[str, int, bool]:
     return "".join(window), total, total > len(window)
 
 
-def _changed_files(root: Path | None) -> list[str]:
-    """The working tree's changed paths, or empty. Names, not a diff.
-
-    A diff of a dirty tree can be megabytes and is not what the report is for;
-    the identity of the tree is `tree_hash` and the list is what says whether
-    the run verified a commit or somebody's afternoon.
-    """
-    if root is None:
-        return []
-    try:
-        proc = subprocess.run(
-            ["git", "status", "--porcelain"],
-            cwd=root, capture_output=True, text=True, check=False,
-        )
-    except OSError:
-        return []
-    if proc.returncode != 0:
-        return []
-    return [line[3:].strip() for line in proc.stdout.splitlines() if line.strip()]
-
-
 def _gate_rows(data: dict, run_dir: Path) -> list[str]:
     rows: list[str] = []
     for entry in gate_rows(data):
@@ -164,10 +178,21 @@ def _gate_rows(data: dict, run_dir: Path) -> list[str]:
         log = entry.get("log")
         if not log:
             continue
-        path = Path(str(log))
-        if not path.is_absolute():
-            path = run_dir / path
+        path = _resolve_log(run_dir, str(log))
         tail, total, cut = _tail(path)
+        if not tail and not path.exists():
+            # The row is kept and the absence named. This module's own use case
+            # is "a CI artifact read years after it was written", and an archived
+            # or copied run directory has absolute log paths that no longer
+            # resolve. Dropping the block left a FAIL row with no output and
+            # nothing saying output exists but is missing — the reader concludes
+            # the gate printed nothing, which is a different and false claim.
+            rows.append(
+                f'<tr><td colspan="4"><details><summary>{_e(entry.get("name", ""))} output'
+                f'</summary><div class="muted">log not found at {_e(log)} — it was '
+                "recorded but is not readable from here</div></details></td></tr>"
+            )
+            continue
         if not tail:
             continue
         shown = redact_log(tail)
@@ -182,6 +207,20 @@ def _gate_rows(data: dict, run_dir: Path) -> list[str]:
             f"</summary>{note}<pre>{_e(shown)}</pre></details></td></tr>"
         )
     return rows
+
+
+def _count(counts: dict, key: str) -> str:
+    """`"3 passed"`, or `"passed: not recorded"` when the manifest has no count.
+
+    A manifest with no `counts` key rendered "0 passed · 0 failed · 0 skipped"
+    beside a FAIL row. Zero is a measurement; the absence of one is not, and
+    printing it as zero is the same substitution this tool refuses everywhere
+    else. A foreign producer or an older format is exactly when this happens.
+    """
+    value = counts.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return f"{key}: not recorded"
+    return f"{value} {key}"
 
 
 def render(run_dir: Path, run_id: str) -> str:
@@ -210,10 +249,18 @@ def render(run_dir: Path, run_id: str) -> str:
             "not an object. Delete the run or re-run it."
         )
 
-    counts = data.get("counts", {})
+    counts = data.get("counts")
+    counts = counts if isinstance(counts, dict) else {}
     gates = data.get("gates", [])
-    root = run_dir.parent if run_dir.name == ".ci-runs" else None
-    changed = _changed_files(root)
+    # The run's own changed-file list, from the manifest. This used to call
+    # `_changed_files(root)` and read the working tree *now*, which is a fact
+    # about the renderer's checkout and not about the run: a run recorded on a
+    # dirty tree rendered after the change was committed printed no note at all,
+    # and a run recorded clean rendered after any later edit printed "This run
+    # verified a dirty tree" for a run that verified nothing of the kind. A
+    # report is read months later, which is exactly when the two diverge.
+    recorded = data.get("changed")
+    changed = [str(f) for f in recorded] if isinstance(recorded, list) else []
 
     parts = [
         "<!doctype html>",
@@ -224,8 +271,8 @@ def render(run_dir: Path, run_id: str) -> str:
         "</head><body>",
         f"<h1>{_e(data.get('project') or 'run')} — {_e(run_id)}</h1>",
         f'<p class="sub">exit {_e(data.get("exit_code", ""))} · '
-        f'{_e(counts.get("passed", 0))} passed · {_e(counts.get("failed", 0))} failed · '
-        f'{_e(counts.get("skipped", 0))} skipped · {_e(len(gates))} gate(s)</p>',
+        f"{_e(_count(counts, 'passed'))} · {_e(_count(counts, 'failed'))} · "
+        f"{_e(_count(counts, 'skipped'))} · {_e(len(gates))} gate(s)</p>",
         "<h2>What produced this</h2>",
         "<dl>",
         f"<dt>tree</dt><dd>{_e(data.get('tree', ''))}</dd>",
@@ -243,8 +290,9 @@ def render(run_dir: Path, run_id: str) -> str:
     if changed:
         parts.append(
             f'<div class="note">This run verified a <strong>dirty tree</strong>: '
-            f"{_e(len(changed))} file(s) differ from {_e(data.get('tree', ''))}'s commit. "
-            "The tree hash above is the identity, not the commit.</div>"
+            f"{_e(len(changed))} file(s) were uncommitted when it ran. The tree "
+            f"hash {_e(data.get('tree', ''))} is the identity of what was "
+            "verified, not a commit.</div>"
         )
         parts.append("<h2>Changed files</h2><pre>" + _e("\n".join(changed)) + "</pre>")
 

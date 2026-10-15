@@ -313,6 +313,25 @@ def test_a_tree_less_run_is_refused(tmp_path):
     assert "no tree digest" in str(exc.value)
 
 
+def test_a_run_with_no_exit_code_is_refused(tmp_path):
+    """`int(data.get("exit_code") or 0)` read an absent field as success.
+
+    A manifest with a FAIL gate and no `exit_code` key — a foreign producer, a
+    hand-write, an older format — emitted `"exitCode": 0` beside the FAIL row,
+    and a policy engine reading `exitCode` accepts a run that failed. Same shape
+    as the tree-less run above, one field over: the record did not make the
+    claim and the attestation must not invent it.
+    """
+    run_dir = tmp_path / ".ci-runs"
+    path = _manifest(run_dir, "r1")
+    body = json.loads(path.read_text())
+    del body["exit_code"]
+    path.write_text(json.dumps(body), encoding="utf-8")
+    with pytest.raises(AttestError) as exc:
+        attest.load(run_dir, "r1")
+    assert "no exit code" in str(exc.value)
+
+
 def test_a_missing_run_is_refused_by_name(tmp_path):
     run_dir = tmp_path / ".ci-runs"
     run_dir.mkdir()
