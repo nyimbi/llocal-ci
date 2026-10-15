@@ -178,5 +178,17 @@ def falsify_all(
             "Each is either mis-declared or detecting nothing.",
         )
         return 1
+    if not verdicts:
+        # "all 0 gate(s) shown to fail" is a universal claim from an empty set,
+        # and it is vacuously true — so it printed a success line and exited 0
+        # for a run that falsified nothing. `--tier e2e` on a project with no
+        # e2e gates is how an operator reaches this, and the sentence reads as
+        # "every gate is proven", which is what `require_falsification` was
+        # added to refuse. `3`, not `1`: nothing failed here.
+        print(
+            "no gate was selected, so nothing was falsified. A proof is a claim "
+            "about gates, and there are none to make it from."
+        )
+        return 3
     print(f"all {len(verdicts)} gate(s) shown to fail on their declared mutation")
     return 0

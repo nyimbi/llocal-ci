@@ -272,3 +272,30 @@ def test_the_key_is_refused_under_an_older_schema(tmp_path):
         load(config)
     message = str(exc.value)
     assert "require_falsification" in message and "schema_version 12" in message
+
+
+def test_falsifying_nothing_is_not_all_gates_proven(tmp_path, capsys):
+    """An empty selection is not a universal claim.
+
+    `--tier e2e` on a project with no e2e gates selects nothing, and the report
+    printed "all 0 gate(s) shown to fail on their declared mutation" — vacuously
+    true, read as "every gate is proven", exiting `0`. That is the reading
+    `require_falsification` exists to refuse, produced by the command whose job
+    is to satisfy it.
+
+    Canary: restore the bare `return 0` before the `verdicts` check.
+    """
+    from llocal_ci.cli import main
+
+    root = _repo(tmp_path)
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        'project = "d"\nschema_version = 12\n'
+        '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n',
+        encoding="utf-8",
+    )
+    assert main(["--config", str(config), "--tier", "e2e", "--falsify"]) == 3
+    out = capsys.readouterr().out
+    assert "nothing was falsified" in out
+    assert "all 0 gate(s)" not in out, "an empty set was reported as all proven"
+    assert (root / "a.py").exists(), "the fixture must be a real repo"
