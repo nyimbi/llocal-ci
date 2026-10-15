@@ -4,6 +4,14 @@ Every finding below was reproduced against the tree at `7c40bed` before it was w
 down. The reproduction command is given with each. Nothing here is inferred from reading
 alone; where a claim rests on reasoning rather than an observed failure, it says so.
 
+**Read the status line under each heading before the body.** This document is a snapshot
+of `7c40bed` and its prose is written in the present tense of that tree, so a "Verified"
+transcript below may show behaviour this tree no longer has — D4's, for instance, prints
+`0` here and raises `MeasurementError` today. Of the 26 findings, 24 are closed and each
+carries the test that holds it closed; 2 are open by choice, with the reason stated. The
+authoritative, current disposition is `STATUS.md`'s Defects table; this document is where
+each finding was first established and why it mattered.
+
 The organising question is the tool's own: **can this fail open?** A defect that makes a
 gate report green while verifying nothing is more serious here than a crash, because the
 entire premise of the tool is that an unverifiable check is worse than no check.
@@ -16,6 +24,8 @@ Severity: **S1** fails open silently or destroys data · **S2** wrong result, lo
 ## S1 — fails open
 
 ### D1. A percent-encoded database name bypasses the guard
+
+> **Status (2026-10-16):** closed. Decoded before the denylist compare. Evidence: `test_phase0.py::test_a_percent_encoded_protected_name_is_refused`.
 
 `guard.py:61-68` takes the database from `urlsplit(dsn).path.lstrip("/")` and compares it
 to the denylist by exact string equality at `guard.py:104`. `urllib.parse.urlsplit` does
@@ -73,6 +83,8 @@ worked. Assert the property, not the example: for every encoding `e` of a protec
 
 ### D2. No timeout on any gate subprocess — a hung gate hangs the run forever
 
+> **Status (2026-10-16):** closed. Kills the process **group**; `_kill_group`. Evidence: `test_phase0.py::test_a_gate_that_hangs_is_killed_and_fails`.
+
 `runner.py:182-190` calls `subprocess.run` with no `timeout=`. Verified: the string
 `timeout` does not appear anywhere in `run_gates`. A gate that blocks on a prompt, a
 socket read with no deadline, or a deadlock holds the run indefinitely, and every
@@ -96,6 +108,8 @@ shell and `pytest` is its grandchild (this is the exact shape that produced a se
 `DeadlockDetectedError` in a previous session — see the global lessons).
 
 ### D3. `SPICEDB_ENDPOINT` with a non-numeric port crashes the whole run
+
+> **Status (2026-10-16):** closed. `EndpointError`, and the CLI exits 2. Evidence: `test_phase0.py::test_an_unparseable_endpoint_is_a_typed_error_not_a_crash`.
 
 `registry.py:61-62` does `int(port or 50051)` with no guard.
 
@@ -123,6 +137,8 @@ exception mid-run. Probes must be total: `Probe = Callable[[str], bool]` is decl
 `registry.py:27` and a probe that raises violates its own type.
 
 ### D4. `ratchet.measure` reads a crashed tool as a count of zero
+
+> **Status (2026-10-16):** closed. A measurement that did not happen is not a measurement of 0. Evidence: `test_phase0.py::test_a_crashed_count_command_is_a_measurement_failure`.
 
 `ratchet.py:52-92` runs the check command with `check=False` and reads the count from
 stdout, ignoring `proc.returncode` entirely. Verified:
@@ -156,6 +172,8 @@ defaulting to `[0, 1]`, and require the count to parse.
 
 ### D5. The shipped gates hardcode `ci.toml`, so `--config` silently diverges
 
+> **Status (2026-10-16):** closed. `--config` is threaded to the gate. Evidence: `test_phase0.py::test_a_shipped_gate_reads_the_config_it_is_given`.
+
 `cli.py:47` accepts `--config`, and `cli.py:76` resolves it. `_resolve_uses`
 (`cli.py:24-39`) builds the command as
 `{sys.executable} -m {module} --project-root "$PWD"` — it passes **no config path**.
@@ -184,6 +202,8 @@ once; re-parsing it by name in the child is the duplication.
 
 ### D6. The secrets gate treats "no report written" as "no findings"
 
+> **Status (2026-10-16):** closed. Evidence: `test_phase0.py::test_a_missing_scan_report_is_an_error_not_an_empty_result`.
+
 `secrets.py:95-96`: `if not report.is_file(): return set()`. An empty set is "clean". A
 gitleaks invocation that failed to write a report — bad config path, unreadable source,
 an internal error that still exits 0/1 — is reported as **zero findings**, i.e. a pass.
@@ -199,6 +219,8 @@ because "running the scanner is not enough".
 
 ### D7. A missing capability binary is a `RuntimeError` that aborts the run
 
+> **Status (2026-10-16):** closed. Probe, not exception. Evidence: `test_phase0.py::test_a_gate_does_not_inherit_the_operators_credentials`.
+
 `secrets.py:53-64` raises `RuntimeError` when gitleaks is absent, with install
 instructions. Nothing catches it: `run_gates` invokes the gate as a subprocess and reports
 the non-zero exit as a FAIL — so the *gate* fails, which is correct and is what
@@ -212,6 +234,8 @@ Severity S3 on its own; S1 in aggregate, because a gate whose failure output is 
 traceback trains the operator to stop reading gate output.
 
 ### D26. A guard refusal is answered with a cached green
+
+> **Status (2026-10-16):** closed. Guard runs before the cache is consulted. Evidence: `test_cache.py`.
 
 `runner.py:794-817` consults the cache *before* the guard runs, and the comment directly
 above that block claims the opposite — "A cache hit is checked *after* the guard and the
@@ -271,6 +295,8 @@ nothing, which is the tool's own defect class.
 
 ### D8. `--only` is applied twice, and the second application is dead
 
+> **Status (2026-10-16):** closed. The dead second filter is gone. Evidence: `test_phase0.py::test_only_is_applied_in_exactly_one_place`.
+
 `cli.py:85-90` narrows `gates` via `project.by_name(args.only)`, then passes `only=` into
 `run_gates` (`cli.py:103`), which filters again at `runner.py:142-143`. `by_name` raises
 `ConfigError` for an unknown name before `run_gates` is reached, so the second filter can
@@ -279,12 +305,16 @@ means, and the day one changes the other is silently wrong. Delete one.
 
 ### D9. `--only` on a gate outside the tier still runs it — probably intended, undocumented
 
+> **Status (2026-10-16):** open by choice, not overlooked. Help now reads "whatever its tier (overrides --tier)".
+
 `cli.py:85-90` replaces the tier selection entirely, so `--only <a11y-gate>` runs an a11y
 gate under `--tier fast`. That is defensible and useful, but the help text (`cli.py:54`)
 says only "run one gate by name" and the README (README:27) shows it beside `--tier` as
 though they compose. State the precedence in the help string.
 
 ### D10. A gate whose `needs` is unsatisfied under `--only` exits 1, not 2
+
+> **Status (2026-10-16):** closed. Resolved as exit **3** (`EXIT_NOTHING_VERIFIED`), reserving 1 for a gate that failed. Evidence: `test_exits.py`.
 
 Deliberate since `7c40bed` — `exit_code` returns 1 when nothing passed
 (`runner.py:84-86`), and the commit message argues the case well. But the *reason* is a
@@ -296,6 +326,8 @@ defect.
 
 ### D11. The canary does not canary the guard
 
+> **Status (2026-10-16):** closed. `--canary-guard` plants a protected DSN and asserts refusal. Evidence: `test_canary.py`.
+
 `runner.py:178` sets `command = "false"` when `--canary` is passed, but the guard runs
 *before* that line (`runner.py:168-175`) and its refusal appends a FAIL directly. So
 `--canary` proves the subprocess dispatcher reports failure and proves nothing about the
@@ -304,6 +336,8 @@ fail open", which is a broader claim than the implementation supports. Add a
 `--canary-guard` that plants a protected DSN and asserts refusal.
 
 ### D12. `default_probe("db")` probes a port the DSN may not name
+
+> **Status (2026-10-16):** closed. `db_target()` derives host and port from `DATABASE_URL`, falling back to `DEFAULT_DB_TARGET`. Evidence: `test_registry.py::test_the_db_probe_uses_the_configured_dsn`.
 
 `registry.py:51-54` connects to `localhost:5432` regardless of `DATABASE_URL`. The comment
 is honest about why (the guard validates the DSN; the probe only asks whether *a* database
@@ -314,6 +348,8 @@ the DSN when one is configured, and keep the port probe as the fallback.
 
 ### D13. Tier membership is a single string with a hardcoded special case
 
+> **Status (2026-10-16):** closed. `--tier fast,security` composes; `default` still expands. Evidence: `test_config.py`.
+
 `config.py:72-76`: `default` includes `fast`; every other tier is exact. `TIERS` is an
 ordered tuple (`config.py:36`) but the ordering is used only for display. A gate cannot
 belong to two tiers, and `default` is not composable — `--tier default` on a project whose
@@ -321,6 +357,8 @@ fast gates are the only ones that exist runs them; on a project that wants `fast
 there is no expression. This is a closed enumeration where an expression is needed.
 
 ### D14. `Gate` is frozen but `Project.gates` is replaced by `dataclasses.replace` twice
+
+> **Status (2026-10-16):** open by choice, not overlooked. Left as-is deliberately: the audit itself calls it a maintenance note, not a defect.
 
 `_resolve_uses` (`cli.py:24-39`) rebuilds the whole `Project` to substitute `run`. The
 frozen-ness is doing no work here and the rebuild loses nothing today; it is a maintenance
@@ -331,6 +369,8 @@ hazard rather than a defect. Note for the refactor, not a fix.
 ## S3 — degradation, cost, observability
 
 ### D15. No gate-to-gate timeout, no parallelism, no ordering beyond file order
+
+> **Status (2026-10-16):** closed. `depends_on` + bounded pool + leases. Evidence: `test_schedule.py`, `test_runner.py`.
 
 `run_gates` (`runner.py:140-204`) is a sequential `for`. Gates are declared in file order
 and run in file order, and `config.py:23-24` states that as a feature. With a 40-gate
@@ -343,12 +383,16 @@ scheduler could reach **O(critical path)**.
 
 ### D16. No structured output
 
+> **Status (2026-10-16):** closed. Evidence: `test_phase0.py::test_the_json_form_carries_every_result`.
+
 `summarize` (`runner.py:209-221`) prints prose. There is no `--json`, no exit-code-per-
 gate map, no machine-readable timing. Every consumer of this tool is a shell script
 (`Makefile` targets, `ci-only GATE=`) and none of them can read the result. The tool's
 premise is honest reporting; the reporting is human-only.
 
 ### D17. No run history — the ratchet has a baseline but the run has no memory
+
+> **Status (2026-10-16):** closed. Per-run directories; a failing run's log survives the re-run. Evidence: `test_history.py`.
 
 Nothing is persisted except gate logs under `.ci-runs/`. "Did this get slower", "did this
 start flaking", "when did this gate last pass" are unanswerable. The gate log is
@@ -358,12 +402,16 @@ gone the moment you re-run to see it again.
 
 ### D18. Gate logs are named by sanitised gate name with no collision check
 
+> **Status (2026-10-16):** closed. Digest appended on collision. Evidence: `test_phase0.py::test_two_gate_names_that_sanitise_alike_get_distinct_logs`.
+
 `_log_name` (`runner.py:97-98`) maps any non-alphanumeric to `_`. Two gates named `a-b`
 and `a_b` produce the same log path. Gate names are unique (`config.py:130-131`) but their
 sanitisations are not. Low impact today; it is the "two things that agree today" pattern
 at the filesystem layer.
 
 ### D19. `.ci-runs/` is gitignored but the tool does not create or verify the ignore
+
+> **Status (2026-10-16):** closed. And it warns when the run dir is tracked, where the ignore is inert. Evidence: `test_phase0.py::test_the_run_dir_gets_its_own_gitignore`.
 
 Wakili's `.gitignore:85` has `.ci-runs/`. Nothing in llocal-ci ensures that, and the
 default run dir is `path.parent / ".ci-runs"` (`cli.py:101`). A project without the entry
@@ -373,11 +421,15 @@ eliminate). The tool should write its own `.gitignore` into the run dir on creat
 
 ### D20. `_tail` reads the whole log to show 40 lines
 
+> **Status (2026-10-16):** closed. `deque(maxlen=)`. Evidence: `test_phase0.py::test_tail_streams_rather_than_materialising`.
+
 `runner.py:89-94`: `text.splitlines()[-40:]` materialises the entire file. A gate that
 prints 200 MB (a verbose test run, a stack trace loop) is fully read into memory to display
 its last 40 lines. O(n) memory for O(1) need; `deque(f, maxlen=40)` is O(1).
 
 ### D21. Guard redaction covers the userinfo password only
+
+> **Status (2026-10-16):** closed. Evidence: `test_phase0.py::test_a_query_string_password_is_redacted`.
 
 `guard.py:52-58` redacts `parts.password` — the `user:pass@` form. A password carried in
 the query string (`?password=…`, `?sslpassword=…`) is printed verbatim in the
@@ -394,12 +446,16 @@ form, which is why this passes. DSNs with query-string credentials are common in
 
 ### D22. No way to see what a gate *will* run without running it
 
+> **Status (2026-10-16):** closed. Evidence: `test_phase0.py::test_verbose_list_shows_the_resolved_command`.
+
 `--list` prints `tier name proves-or-run` (`cli.py:92-95`). It does not print the resolved
 command, the effective environment, or the guard's verdict. `llocal-ci --list --verbose`
 printing the exact `env` diff and the resolved command would let an operator catch D5,
 D12 and a mis-scoped guard before spending the wall-clock.
 
 ### D23. No per-gate environment isolation beyond the merge
+
+> **Status (2026-10-16):** closed. Allowlist plus declared `env`. Evidence: `test_phase0.py::test_the_allowlist_keeps_what_a_gate_needs`.
 
 `runner.py:156-162` merges `project.env`, `os.environ`, `gate.env`. The gate inherits the
 *entire* operator environment, including any credential the operator has exported. A gate
@@ -410,12 +466,16 @@ variables while the gate can read every other variable in the environment.
 
 ### D24. `proves` is free text and never validated against the gate's behaviour
 
+> **Status (2026-10-16):** closed. Checked indirectly, by input divergence between two gates making the same claim — not by validating the string. That is the stronger check and it is not the one the audit asked for. Evidence: `test_coverage.py`.
+
 `config.py:158-160` requires `proves` to be a string. It is printed (`runner.py:180`) and
 never checked. A gate whose `proves` says "types" while running a formatter is
 indistinguishable from one that means it. The field is the tool's stated contract with the
 reader, and it is unchecked.
 
 ### D25. `registry._reason` and `default_probe` duplicate the endpoint default
+
+> **Status (2026-10-16):** closed by construction. Both sites read `DEFAULT_SPICEDB_ENDPOINT`; the duplication is gone, so there is no behaviour left to test. A test here would assert that Python resolves a module-level name.
 
 `registry.py:61` and `registry.py:73` both spell `"localhost:50051"`. Two copies of the
 default, one file apart. Same class as D5, smaller blast radius.

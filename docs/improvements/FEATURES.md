@@ -1,8 +1,12 @@
 # Functional expansion — 50 capabilities for llocal-ci
 
-Current state: ~1,100 lines, five modules, a sequential dispatcher over a declarative gate
-registry, one consumer. The tool answers one question — *did each declared check run, and
-what did it say?* — and answers it honestly. Everything below extends the question.
+This audit was written against `7df3df0`, where the tool was ~1,125 lines across eight
+files. It is not that any more — 14,100 lines across 37 modules as of 2026-10-16 — and
+the anchors below are `7df3df0` line numbers, so treat them as historical. The
+capabilities are the durable part; `STATUS.md` carries which of the 50 have landed.
+
+The tool answers one question — *did each declared check run, and what did it say?* — and
+answers it honestly. Everything below extends the question.
 
 The organising principle is the tool's own thesis, from README:6-10: **a check you cannot
 watch run is not a check**. Each capability below is a way of making more of the

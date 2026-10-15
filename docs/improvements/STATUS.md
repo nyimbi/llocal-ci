@@ -218,14 +218,14 @@ can be wrong about were checked directly rather than trusted.
 
 **Every evidence artefact exists and runs.** All 38 test files named in the
 Evidence column exist, and all 60 named `test_file.py::test_name` ids resolve to a
-function of that name. Running exactly those 38 files gives **938 passed**; the
-whole suite is **950**. A table whose evidence cannot be found is a table that has
+function of that name. Running exactly those 38 files gives **944 passed**; the
+whole suite is **956**. A table whose evidence cannot be found is a table that has
 rotted; this one has not. (The first re-check, before the third pass below,
 counted 35 files and 38 ids; each re-check since has recounted from the table
 rather than incremented by hand, and every count has moved — which is the point
 of recounting. The whole-suite figure is the one number here that is *not*
-derived from the table, so it moves whenever any test is added anywhere; 950 is
-`938` plus the tests in files the register does not cite.
+derived from the table, so it moves whenever any test is added anywhere; 956 is
+`944` plus the tests in files the register does not cite.
 
 The fifth pass made that count mechanical, which is the only way it stays true:
 `scripts/ci_register.py` extracts the ids and the constructs from the table rows
@@ -490,3 +490,43 @@ needs an A/B, or the verdict is a fact about the harness.
 **Dogfooding is a gate, and it was the one gate nobody had run.** The tool's
 thesis is that a check you cannot watch run is not a check. It had never watched
 itself.
+
+### Sixth pass — the audit documents, and the third spelling of a citation
+
+The five passes above all read `STATUS.md`, because that is the document the
+register gate reads. The other three documents in this directory — `DEFECTS.md`,
+`FEATURES.md`, `ROADMAP.md` — carry 95 `file.py:line` citations between them and
+nothing checked a single one. The gate knew two spellings of a citation and
+there was a third.
+
+The three audit documents date themselves (`DEFECTS.md` to `7c40bed`, and one
+finding to `9972be1` where it reproduced against a restored pre-fix file), so
+their line numbers are claims about a pinned tree rather than about the moving
+one. That is a legitimate way to write an audit and it is why they were not
+rotted: 57 of `DEFECTS.md`'s 58 citations resolve exactly at the commit it
+names, and D4's and D21's were re-run by hand against that tree and are correct
+there. What no longer holds is the *reading* — `DEFECTS.md` presents all 26
+findings as live, and 24 of them are closed in this tree with a test each. A
+reader who opens the audit concludes the tool has 26 open defects.
+
+| Where | What reported clean | Evidence | Commit |
+|---|---|---|---|
+| `scripts/ci_register.py` `_check_line_cites` (new) | The register gate checked `STATUS.md` and nothing else. `STATUS.md` names constructs rather than lines — deliberately, since a line number rots the moment the file above it grows — but the three audit documents cite lines throughout, and 95 of them were unverified. A file deleted or shrunk out from under a citation was a failure no run could report. | `test_register.py::test_a_citation_past_the_end_of_its_file_is_a_failure`, `::test_a_citation_to_a_file_that_does_not_exist_is_a_failure`, `::test_the_audits_this_repo_ships_cite_lines_that_exist` | `8c2e54c` |
+| ↑ and its wiring | Every test above calls `_check_line_cites` directly, and a canary that unwired it from `main` left all of them passing — "a control that exists is not a control that is applied", committed inside the file that is about that sentence. `test_main_reports_a_bad_audit_citation` goes through `main` and fails when the wiring goes. | `test_register.py::test_main_reports_a_bad_audit_citation` | `8c2e54c` |
+| ↑ and its empty case | A document whose extraction finds no citations has not passed, it has failed to look. The same guard the register's own three sets carry now covers the audits: an `NO CITATIONS` line is a failure, not a clean run. | `test_register.py::test_an_audit_document_with_no_citations_is_a_broken_extraction` | `8c2e54c` |
+
+What the sixth pass adds:
+
+**A checker is scoped to the set its author had in mind, not to the set the
+claim covers.** The register gate was written for the register and reads the
+register; three sibling documents with the same kind of claim sat outside its
+jurisdiction. The fifth pass found the register's own extraction blind to one of
+two spellings of a test citation. This pass found the same shape at the document
+level: one of four documents. When a gate reads a file by name, ask what else
+makes the same kind of claim.
+
+**A citation in a dated document is a claim about a tree, and the tree moves.**
+`DEFECTS.md` is honest — it dates itself, gives its reproduction command, and
+says where a claim rests on reasoning. It is still misleading, because nothing
+in it marks which of its 26 findings the tool has since closed. The document
+that dates itself needs the closure recorded in the document that does not.

@@ -65,9 +65,9 @@ exits = [0, 1]
 name = "register"
 run = "uv run python scripts/ci_register.py"
 tier = "default"
-falsify = { file = "docs/improvements/STATUS.md", find = 'test_phase0.py::test_a_gate_that_hangs_is_killed_and_fails', replace = 'test_phase0.py::test_this_is_not_real' }
-proves = "every test id and construct named in docs/improvements/STATUS.md resolves"
-touches = ["docs/improvements/STATUS.md", "tests/**/*.py", "src/**/*.py"]
+falsify = { file = "docs/improvements/DEFECTS.md", find = '`ratchet.py:52-92`', replace = '`ratchet.py:99999`' }
+proves = "every test id and construct named in STATUS.md resolves, and every file:line citation in the audit documents is in range"
+touches = ["docs/improvements/STATUS.md", "docs/improvements/DEFECTS.md", "docs/improvements/FEATURES.md", "docs/improvements/ROADMAP.md", "tests/**/*.py", "src/**/*.py", "scripts/**/*.py"]
 exits = [0, 1]
 
 [[gates]]
