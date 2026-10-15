@@ -86,6 +86,10 @@ class Payload:
     skipped: int
     tree: str
     lines: list[str] = field(default_factory=list)
+    #: Whether the manifest could be read at all. `False` means every count
+    #: below is a placeholder zero rather than a measurement, which is the one
+    #: thing the title and the body must not present as a result.
+    recorded: bool = True
 
     def title(self) -> str:
         """The one line a phone shows, so it must not contradict the exit code.
@@ -102,7 +106,15 @@ class Payload:
         titles as "N passed" with N = 0. That reads oddly but it is not this
         branch's case, and listing it here is how the exit-3 docstring in
         `runner.py` came to name a case the code answers the other way.
+
+        A manifest that could not be read is checked *first*. `payload_for`
+        answered every count with a literal `0` for an unreadable record, so a
+        failed run whose manifest was corrupt or missing — the case where the
+        notification matters most — arrived titled "**0 failed**". A push that
+        contradicts its own exit code is worse than no push.
         """
+        if not self.recorded:
+            return f"{self.project}: run {self.run_id} — counts unreadable"
         if self.exit_code == 0:
             return f"{self.project}: {self.passed} passed"
         if self.exit_code == Run.EXIT_NOTHING_VERIFIED:
@@ -110,10 +122,14 @@ class Payload:
         return f"{self.project}: {self.failed} failed"
 
     def text(self) -> str:
+        counts = (
+            f"{self.passed} passed, {self.failed} failed, {self.skipped} skipped"
+            if self.recorded
+            else "counts not recorded: the manifest could not be read"
+        )
         head = (
             f"{self.project} — run {self.run_id} — tree {self.tree}\n"
-            f"{self.passed} passed, {self.failed} failed, {self.skipped} skipped "
-            f"(exit {self.exit_code})"
+            f"{counts} (exit {self.exit_code})"
         )
         return "\n\n".join([head, *self.lines]) if self.lines else head
 
@@ -212,7 +228,7 @@ def payload_for(
     try:
         data = json.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return Payload(project, run_id, exit_code, 0, 0, 0, "")
+        return Payload(project, run_id, exit_code, 0, 0, 0, "", recorded=False)
     # A manifest that parses is not a manifest that is an object, and the
     # fallback above is for a file that could not be *read* — an unreadable
     # record, where "I have no counts" is honest. `[1,2,3]` is readable and
@@ -220,8 +236,12 @@ def payload_for(
     # out of `--notify` as a traceback, and a notification is the last thing
     # that should be able to take a finished run down. Treated as the same
     # absence: a payload with no counts, which the reader can see is empty.
+    #
+    # `recorded=False` is what makes that absence legible. The zeros alone read
+    # as a measurement — "0 passed, 0 failed" — and the title's job is the one
+    # line a phone shows, where "0 failed" beside exit 1 is a contradiction.
     if not isinstance(data, dict):
-        return Payload(project, run_id, exit_code, 0, 0, 0, "")
+        return Payload(project, run_id, exit_code, 0, 0, 0, "", recorded=False)
     counts = data.get("counts", {})
     excerpts: list[str] = []
     for entry in gate_rows(data):

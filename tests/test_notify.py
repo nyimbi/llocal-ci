@@ -225,6 +225,49 @@ def test_an_exit_three_run_does_not_push_a_zero_failed_title(endpoint, monkeypat
     assert "failed" not in Payload("d", "r1", 3, 0, 0, 3, "t").title()
 
 
+def test_an_unreadable_manifest_is_not_pushed_as_zero_failed(tmp_path):
+    """The case where a notification matters most is the one it lied about.
+
+    `payload_for` answered every count with a literal `0` for a manifest it could
+    not read, so a failed run with a corrupt record — the failure notification
+    people actually rely on — arrived titled "**0 failed**". A push that
+    contradicts its own exit code is worse than no push, because the reader acts
+    on the title.
+    """
+    from llocal_ci.notify import payload_for
+
+    run = tmp_path / "r1"
+    run.mkdir()
+    (run / "manifest.json").write_text("{ truncated", encoding="utf-8")
+
+    payload = payload_for(tmp_path, "r1", project="d", exit_code=1)
+    assert payload.failed == 0 and not payload.recorded
+    assert "0 failed" not in payload.title()
+    assert "unreadable" in payload.title()
+    assert "counts not recorded" in payload.text()
+
+    # A manifest that parses to a non-object is the same absence, and was the
+    # `AttributeError` this fallback was widened for.
+    (run / "manifest.json").write_text("[1,2,3]", encoding="utf-8")
+    assert not payload_for(tmp_path, "r1", project="d", exit_code=1).recorded
+
+
+def test_a_readable_manifest_still_reports_its_counts(tmp_path):
+    """The control: the placeholder must not swallow the real record."""
+    from llocal_ci.notify import payload_for
+
+    run = tmp_path / "r1"
+    run.mkdir()
+    (run / "manifest.json").write_text(
+        json.dumps({"counts": {"passed": 3, "failed": 2, "skipped": 1}}),
+        encoding="utf-8",
+    )
+    payload = payload_for(tmp_path, "r1", project="d", exit_code=1)
+    assert payload.recorded
+    assert payload.title() == "d: 2 failed"
+    assert "3 passed, 2 failed, 1 skipped" in payload.text()
+
+
 def test_the_url_is_read_from_the_environment_at_send_time(monkeypatch, endpoint):
     """The config names the variable, not the URL, so the value is resolved when
     the run happens — which is what lets the same config work on a laptop and on
