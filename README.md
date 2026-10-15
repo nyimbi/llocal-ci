@@ -350,6 +350,15 @@ declared inputs is a defect regardless of what it reads: it means two runs of th
 same tree are not the same run, and the second is contaminated by the first.
 That check runs everywhere, today, without a tracer.
 
+**An empty selection exits `3`, and leaves the recorded traces alone.** `--observe`
+with `--tier e2e` on a project that has no e2e gates observes nothing, which is
+`3` — the same code `--mutate` and `--falsify` return for the same empty
+selection, and the same meaning: nothing failed, and nothing was verified. It also
+does not rewrite the trace file. `record()` replaces rather than appends, so
+writing an empty list would delete the traces a previous `--observe` recorded —
+and those are the only thing that lets a `cache_on_observed` gate be cached. The
+next ordinary run would then tell you to "Run `--observe` first" when you had.
+
 **The declaration stays the key.** A gate that opens a fixture only on the branch
 where a test fails will not have read it on a green run, and a cache keyed on the
 observed set would then serve a green result for the tree that fails. So the

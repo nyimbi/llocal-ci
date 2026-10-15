@@ -170,6 +170,20 @@ notification and the document read it, and `as_dict` takes it as an override —
 the manifest still records the run's own verdict, because a fact about the
 config is not a fact about the run.
 
+**`--observe` was the same empty selection, and it did something worse than
+misreport.** `--mutate`, `--falsify` and `--observe` all produce evidence and all
+three can be handed an empty selection by `--tier e2e` on a project with no e2e
+gates; the first two returned `3`, `--observe` returned `0`. It also called
+`record()` unconditionally, and that function *replaces* the trace file rather
+than appending — so an empty selection deleted the traces a previous `--observe`
+had written. Those traces are the only thing that lets a `cache_on_observed` gate
+be cached, so the next ordinary run printed "has no recorded trace … Run
+`--observe` first" to an operator who just had. Third instance of the same shape
+as `falsify_all`'s run directory: the remedy for an unsatisfiable condition unable
+to satisfy it. Nothing observed is now nothing recorded, which is not the same as
+recording an empty observation — an empty file is a claim that gates were watched
+and found to read nothing.
+
 ## Phase exit criteria
 
 | Phase | Criterion | Status |
