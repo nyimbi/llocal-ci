@@ -28,24 +28,24 @@ that was watched failing against the pre-fix code.
 | D6 missing secrets report read as clean | `gates/secrets.py` | `test_phase0.py::test_a_missing_scan_report_is_an_error_not_an_empty_result` | |
 | D7 missing capability binary crashes | `registry.py` | `test_phase0.py::test_a_gate_does_not_inherit_the_operators_credentials` | Probe, not exception. |
 | D8 `--only` applied twice | `cli.py` | `test_phase0.py::test_only_is_applied_in_exactly_one_place` | The dead second filter is gone. |
-| D9 `--only` precedence undocumented | `cli.py:179` | — | Help now reads "whatever its tier (overrides --tier)". |
+| D9 `--only` precedence undocumented | `cli.py` `--only` help | — | Help now reads "whatever its tier (overrides --tier)". |
 | D10 unsatisfied `needs` exits 1 | `runner.py` | `test_exits.py` | Resolved as exit **3** (`EXIT_NOTHING_VERIFIED`), reserving 1 for a gate that failed. |
-| D11 `--canary` does not canary the guard | `runner.py:643` | `test_canary.py` | `--canary-guard` plants a protected DSN and asserts refusal. |
-| D12 `default_probe("db")` ignores the DSN | `registry.py:94` | `test_registry.py::test_the_db_probe_uses_the_configured_dsn` | `db_target()` derives host and port from `DATABASE_URL`, falling back to `DEFAULT_DB_TARGET`. |
-| D13 tier is a closed enumeration | `config.py:210` | `test_config.py` | `--tier fast,security` composes; `default` still expands. |
-| D14 `dataclasses.replace` rebuilds `Project` | `cli.py:54` | — | Left as-is deliberately: the audit itself calls it a maintenance note, not a defect. |
+| D11 `--canary` does not canary the guard | `runner.py` `canary_guard` | `test_canary.py` | `--canary-guard` plants a protected DSN and asserts refusal. |
+| D12 `default_probe("db")` ignores the DSN | `registry.py` `db_target` | `test_registry.py::test_the_db_probe_uses_the_configured_dsn` | `db_target()` derives host and port from `DATABASE_URL`, falling back to `DEFAULT_DB_TARGET`. |
+| D13 tier is a closed enumeration | `config.py` `TIERS` | `test_config.py` | `--tier fast,security` composes; `default` still expands. |
+| D14 `dataclasses.replace` rebuilds `Project` | `cli.py` `_resolve_uses` | — | Left as-is deliberately: the audit itself calls it a maintenance note, not a defect. |
 | D15 no ordering, no parallelism | `schedule.py`, `runner.py` | `test_schedule.py`, `test_runner.py` | `depends_on` + bounded pool + leases. |
 | D16 no structured output | `cli.py` `--json`, `--events` | `test_phase0.py::test_the_json_form_carries_every_result` | |
 | D17 no run history | `history.py`, `runner.py` | `test_history.py` | Per-run directories; a failing run's log survives the re-run. |
-| D18 log name collisions | `runner.py:363` | `test_phase0.py::test_two_gate_names_that_sanitise_alike_get_distinct_logs` | Digest appended on collision. |
-| D19 run dir not self-ignoring | `runner.py:503` | `test_phase0.py::test_the_run_dir_gets_its_own_gitignore` | And it warns when the run dir is tracked, where the ignore is inert. |
-| D20 `_tail` materialises the log | `runner.py:347` | `test_phase0.py::test_tail_streams_rather_than_materialising` | `deque(maxlen=)`. |
-| D21 query-string password not redacted | `guard.py:69` | `test_phase0.py::test_a_query_string_password_is_redacted` | |
+| D18 log name collisions | `runner.py` `_log_name` | `test_phase0.py::test_two_gate_names_that_sanitise_alike_get_distinct_logs` | Digest appended on collision. |
+| D19 run dir not self-ignoring | `runner.py` `prepare_run_dir` | `test_phase0.py::test_the_run_dir_gets_its_own_gitignore` | And it warns when the run dir is tracked, where the ignore is inert. |
+| D20 `_tail` materialises the log | `runner.py` `_tail` | `test_phase0.py::test_tail_streams_rather_than_materialising` | `deque(maxlen=)`. |
+| D21 query-string password not redacted | `guard.py` `_redact` | `test_phase0.py::test_a_query_string_password_is_redacted` | |
 | D22 no way to see what a gate will run | `cli.py --list --verbose` | `test_phase0.py::test_verbose_list_shows_the_resolved_command` | |
 | D23 gate inherits the whole environment | `runner.py` `build_env` | `test_phase0.py::test_the_allowlist_keeps_what_a_gate_needs` | Allowlist plus declared `env`. |
 | D24 `proves` is unchecked free text | `coverage.py` | `test_coverage.py` | Checked indirectly, by input divergence between two gates making the same claim — not by validating the string. That is the stronger check and it is not the one the audit asked for. |
-| D25 duplicated endpoint default | `registry.py:32` | closed by construction | Both sites read `DEFAULT_SPICEDB_ENDPOINT`; the duplication is gone, so there is no behaviour left to test. A test here would assert that Python resolves a module-level name. |
-| D26 guard refusal answered by a cached green | `runner.py:833` | `test_cache.py` | Guard runs before the cache is consulted. |
+| D25 duplicated endpoint default | `registry.py` `DEFAULT_SPICEDB_ENDPOINT` | closed by construction | Both sites read `DEFAULT_SPICEDB_ENDPOINT`; the duplication is gone, so there is no behaviour left to test. A test here would assert that Python resolves a module-level name. |
+| D26 guard refusal answered by a cached green | `runner.py` `gate_environment` | `test_cache.py` | Guard runs before the cache is consulted. |
 
 ## Features
 
@@ -65,7 +65,7 @@ that was watched failing against the pre-fix code.
 | B12 content-hash gate caching | `cache.py` | `test_cache.py` |
 | B13 fail-fast / fail-slow | `runner.py` `--fail-fast` | `test_runner.py` |
 | B14 retries with flake accounting | `runner.py` | `test_repeat.py` |
-| C15 run manifest | `runner.py:1207` | `test_phase0.py::test_a_run_writes_a_manifest_naming_the_tree` |
+| C15 run manifest | `runner.py` `write_manifest` | `test_phase0.py::test_a_run_writes_a_manifest_naming_the_tree` |
 | C16 append-only run history | `history.py` | `test_history.py` |
 | C17 content-addressed logs | `blobs.py` | `test_blobs.py` |
 | C18 signed gate results | `sign.py` | `test_sign.py` |
@@ -84,8 +84,8 @@ that was watched failing against the pre-fix code.
 | E31 DSN normalisation | `guard.py` | `test_guard.py` |
 | E32 discovered DSNs | `discover.py` | `test_discover.py` |
 | E33 sandboxing by declared capability | `sandbox.py` | `test_sandbox.py` |
-| E34 secret containment in logs | `runner.py` `_redact` | `test_phase0.py` |
-| E35 run-dir hygiene | `runner.py:503` | `test_phase0.py` |
+| E34 secret containment in logs | `runner.py` `_redact_env` | `test_phase0.py` |
+| E35 run-dir hygiene | `runner.py` `_harden` | `test_phase0.py` |
 | E36 untrusted-config refusal | `trust.py` | `test_trust.py` |
 | F37 structured JSON output | `cli.py --json` | `test_phase0.py` |
 | F38 live event stream | `cli.py --events` | `test_phase0.py::test_events_are_one_json_object_per_line` |
@@ -241,9 +241,16 @@ naive count of `D` rows in this file reads high. The ID collision is real and
 worth knowing about when grepping either document.)
 
 **The two rows with no evidence command are accurate.** D9's help string reads
-`"run one gate by name, whatever its tier (overrides --tier)"` at `cli.py:179`,
-and D14's `dataclasses.replace` is at `cli.py:54` and `cli.py:56` — two calls, as
-the audit described. Both rows say what the tree says.
+`"run one gate by name, whatever its tier (overrides --tier)"` in the `--only`
+argument's help, and D14's `dataclasses.replace` is called twice in
+`cli._resolve_uses` — once per gate, once for the `Project` — as the audit
+described. Both rows say what the tree says.
+
+Named by construct rather than by line number, because the first version of this
+paragraph gave line numbers and this session's own edits to `cli.py` moved both
+of them. The claim was true when written and false two commits later, which is
+the failure mode of every line number in a document nobody re-runs: it is
+evidence that rots without anything going red.
 
 What this does not establish: that a passing test is the *right* test. The
 session that wrote this section found five defects in readers whose suites were
@@ -267,7 +274,7 @@ audit's specification, reproduced against `7c40bed`; appending to it would make
 
 | Where | What reported clean | Evidence | Commit |
 |---|---|---|---|
-| `coverage.py` `_agree` | Two gates whose digests never moved scored `5 of 5` and the report printed "have watched at least one change together" over a history where nothing changed. The maximally un-exercised pair was the one guaranteed to read clean. | `test_coverage.py::test_a_pair_whose_inputs_never_moved_is_a_hole_not_a_clean_result` | `5512be4` |
+| `coverage.py` `holes` | Two gates whose digests never moved scored `5 of 5` and the report printed "have watched at least one change together" over a history where nothing changed. The maximally un-exercised pair was the one guaranteed to read clean. | `test_coverage.py::test_a_pair_whose_inputs_never_moved_is_a_hole_not_a_clean_result` | `5512be4` |
 | `history.py` `pass_rate` | Denominator was `passes + failures`, not `observed`. Ten passes and ten unstable runs reported a 100% pass rate for a gate that agreed with itself half the time, and `health()` called it healthy. | `test_history.py::test_an_unstable_run_is_in_the_pass_rate_denominator` | `105bbcc` |
 | `history.py` `score` | "passed all 20 runs it executed" for a gate that passed 10 of them, in the branch read as evidence the gate is exercised. | `test_history.py::test_an_unstable_gate_is_not_reported_as_passing_every_run` | `105bbcc` |
 | `history.py` `load` | Durations recorded only on `PASS`, so a gate failing every run got a fabricated `0.00s` median and `--timeouts` denied having ten observed runs for a gate with fifty. | `test_history.py::test_a_failing_gate_still_records_its_durations` | `105bbcc` |
@@ -308,7 +315,7 @@ a swallow that makes a report cleaner is the defect.
 | `report.py` `latest` | An unreadable manifest was skipped silently, so `--report` rendered the *second*-newest run and said nothing — and the newest run is usually the one being asked for precisely because it went wrong. | `test_report.py::test_an_unreadable_newest_run_is_not_silently_skipped` | `087cc94` |
 | `history.py` `_manifests` | A damaged manifest was dropped with a bare `continue`, so every count derived from the reader was a count of the *readable* runs presented as a count of the runs: `llocal_ci_run_runs_total 3` over a directory holding five, `--history` printing `runs 3` and `healthy`, `--health` scoring from three while others sat unreadable. | `test_metrics.py::test_a_damaged_manifest_is_named_in_the_scrape` | `1e13c1b` |
 | `replay.py` `load` / `_timing` | The third `seconds_of(entry) or 0.0` site, and the worst: the record's duration loaded as `0.0`, `_timing` guarded on `before < 0.5`, and a gate replayed **ten times slower** was reported as no timing change at all. The other two sites dropped or mislabelled a number; this one manufactured the silence that hides a real finding — and noticing that the same verdict now costs more is the whole point of a replay. Verified against the real loader: `"12s"` replayed at 120s printed nothing, `12.0` printed `same verdict, 10.0x slower`. | `test_replay.py::test_an_unreadable_recorded_duration_is_named_not_read_as_zero`, `::test_a_readable_recorded_duration_still_reports_the_slowdown` | `a86996a` |
-| `cache.py` `lookup` (left alone) | The remaining `seconds_of(row) or 0.0`. Judged **not** a defect and left with its reasoning: a cache hit is a row where nothing ran, so a zero is the truth rather than a fabrication — `critical.py:88` and `:99` both skip `CACHED`, `GateStat.durations` is `EXECUTED`-gated, and `cost.measure` filters to `EXECUTED` before pricing. No measurement path reads it. | — (no test: there is no behaviour to pin) | — |
+| `cache.py` `lookup` (left alone) | The remaining `seconds_of(row) or 0.0`. Judged **not** a defect and left with its reasoning: a cache hit is a row where nothing ran, so a zero is the truth rather than a fabrication — both of `critical.py`'s duration readers skip `CACHED`, `GateStat.durations` is `EXECUTED`-gated, and `cost.measure` filters to `EXECUTED` before pricing. No measurement path reads it. | — (no test: there is no behaviour to pin) | — |
 | ↑ same reader, eight call sites | The fix above covered three modes and left five more printing a number from the same reader. `--cost` totalled fewer runs than the directory held (`0ad1158`); `--clusters` and `--order` printed "there are none to make it from" over a directory that had five (`83180ad`); `--predict` gave a conditional frequency over a denominator with holes in it (`141cb48`). | `test_cost.py::test_the_cli_cost_says_how_many_manifests_it_could_not_read`, `test_history.py::test_clusters_says_unreadable_not_absent` | `0ad1158`…`141cb48` |
 
 ### Third pass — the controls applied at some sites and not others
@@ -329,7 +336,7 @@ evidence rather than verdicts — exactly where nobody is looking for a verdict.
 | `requires.py` `_signature` | The provenance line and `Evidence.signed` were built from the **raw** row's signature block, not the one just verified. A block with a `fingerprint` and an empty `value` is what `sign.verify` calls `UNSIGNED`; it was reported `signed: True, "signed by deadbeef…"` in the same record whose requirement check said unsigned. | `test_requires.py::test_a_signature_block_with_no_value_is_unsigned_in_the_provenance_line` | `1e7081e` |
 | `attribute.py` `cleared` | `candidates not implicated` **plus** `truncated`, and `truncated` is the files past the budget — which `apply` never touches, so they kept their changed content in every probe. The report said `f3.txt` "made no difference" and "was outside the probe budget and was not searched" in one block. | `test_attribute.py::test_a_file_outside_the_probe_budget_is_not_reported_as_cleared` | `252b5c3` |
 | `attest.py` `load` | The third field of the absent-tree / absent-exit-code family. `gate_rows` returns `[]` for a manifest with no `gates` key, so a foreign producer or older format was attested as `"gates": [], "notVerified": [], "exitCode": 0` — the shape of a clean run that verified nothing. | `test_attest.py::test_a_run_with_no_gate_list_is_refused` | `30a78c4` |
-| `config.py` `NOTIFY_KINDS`/`NOTIFY_EVENTS` | A second copy of `notify.KINDS`/`EVENTS` with no reader on either side — `config.py:572` already imports the real ones. Two definitions of one list agree only until somebody adds a kind, and then the config refuses a kind the notifier supports. | `test_notify.py::test_the_kind_and_event_lists_have_one_definition` | `b7698b3` |
+| `config.py` `NOTIFY_KINDS`/`NOTIFY_EVENTS` (deleted) | A second copy of `notify.KINDS`/`EVENTS` with no reader on either side — `config.py`'s `_notify` already imports the real ones. Two definitions of one list agree only until somebody adds a kind, and then the config refuses a kind the notifier supports. | `test_notify.py::test_the_kind_and_event_lists_have_one_definition` | `b7698b3` |
 
 What the third pass adds to the two rules above:
 
