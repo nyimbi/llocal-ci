@@ -216,11 +216,13 @@ the mark means.
 Every row above was re-read against the tree, and the two things a table like this
 can be wrong about were checked directly rather than trusted.
 
-**Every evidence artefact exists and runs.** All 35 test files named in the
-Evidence column exist, and all 38 named `test_file.py::test_name` ids resolve to a
-function of that name. Running exactly those 35 files gives **847 passed**; the
-whole suite is **907**. A table whose evidence cannot be found is a table that has
-rotted; this one has not.
+**Every evidence artefact exists and runs.** All 36 test files named in the
+Evidence column exist, and all 51 named `test_file.py::test_name` ids resolve to a
+function of that name. Running exactly those 36 files gives **908 passed**; the
+whole suite is **920**. A table whose evidence cannot be found is a table that has
+rotted; this one has not. (The first re-check, before the third pass below,
+counted 35 files and 38 ids; both grew, and both were recounted from the table
+rather than incremented by hand.)
 
 Two ways the command for that is easy to get wrong, both hit while re-running it.
 The extraction has to be scoped to the **table rows** — a bare `grep -oE
@@ -308,6 +310,49 @@ a swallow that makes a report cleaner is the defect.
 | `replay.py` `load` / `_timing` | The third `seconds_of(entry) or 0.0` site, and the worst: the record's duration loaded as `0.0`, `_timing` guarded on `before < 0.5`, and a gate replayed **ten times slower** was reported as no timing change at all. The other two sites dropped or mislabelled a number; this one manufactured the silence that hides a real finding — and noticing that the same verdict now costs more is the whole point of a replay. Verified against the real loader: `"12s"` replayed at 120s printed nothing, `12.0` printed `same verdict, 10.0x slower`. | `test_replay.py::test_an_unreadable_recorded_duration_is_named_not_read_as_zero`, `::test_a_readable_recorded_duration_still_reports_the_slowdown` | `a86996a` |
 | `cache.py` `lookup` (left alone) | The remaining `seconds_of(row) or 0.0`. Judged **not** a defect and left with its reasoning: a cache hit is a row where nothing ran, so a zero is the truth rather than a fabrication — `critical.py:88` and `:99` both skip `CACHED`, `GateStat.durations` is `EXECUTED`-gated, and `cost.measure` filters to `EXECUTED` before pricing. No measurement path reads it. | — (no test: there is no behaviour to pin) | — |
 | ↑ same reader, eight call sites | The fix above covered three modes and left five more printing a number from the same reader. `--cost` totalled fewer runs than the directory held (`0ad1158`); `--clusters` and `--order` printed "there are none to make it from" over a directory that had five (`83180ad`); `--predict` gave a conditional frequency over a denominator with holes in it (`141cb48`). | `test_cost.py::test_the_cli_cost_says_how_many_manifests_it_could_not_read`, `test_history.py::test_clusters_says_unreadable_not_absent` | `0ad1158`…`141cb48` |
+
+### Third pass — the controls applied at some sites and not others
+
+The first two passes followed a *reader* that reported clean. This one followed
+the other half of the same question: a **control** that exists, is correct, and
+is applied at the sites somebody remembered. A guard at two call sites out of
+five is a 40% guard, and the three it misses are the modes that produce
+evidence rather than verdicts — exactly where nobody is looking for a verdict.
+
+| Where | What reported clean | Evidence | Commit |
+|---|---|---|---|
+| `runner.py` `gate_environment` (new) | The datastore guard lived at two sites inside `run_gate`. `--falsify`, `--mutate` and `--attribute` each called `build_env` and `subprocess` directly, so all three **executed a gate the ordinary run refuses outright** — a `DATABASE_URL` naming no database, a protected instance — and `--falsify` then reported `PROVEN` for it, writing the un-redacted DSN to disk on the way. The report was cleaner than the run's, which is this tool's defining defect. | `test_runner.py::test_gate_environment_refuses_a_dsn_the_guard_refuses`, `test_falsify.py::test_falsify_refuses_a_dsn_the_ordinary_run_refuses`, `test_mutate.py::test_mutate_refuses_a_dsn_the_ordinary_run_refuses`, `test_attribute.py::test_attribute_refuses_a_dsn_the_ordinary_run_refuses` | `91ec12d` |
+| ↑ the same three modes | They also ran `gate.run` rather than `sandbox.plan`'s command, so a gate declaring `denies` was measured **unconfined** while being reported on — the same gap in the other control. Both are one shape: the mode reimplemented the runner's launch instead of calling it. | `test_falsify.py::test_falsify_runs_the_sandboxed_command_the_runner_would`, `test_runner.py::test_no_module_builds_a_gate_env_without_the_guard` (structural: no module outside `runner`/`cli` may call `build_env`) | `91ec12d` |
+| `cli.py` `--observe` | The mode exists so an operator can audit what a gate can *reach*, and it launched the gate with the operator's whole inherited environment — including the DSNs the guard inspects. The audit described a command nobody runs. | `test_observe.py::test_observe_gives_the_gate_the_environment_a_run_would` | `418e6df`, `d27948d` |
+| `runner.py` flaky branch | `Result.exit_code` counts FLAKY as a failure deliberately; the branch stored it with `status="PASS"` and a `detail` saying "flaky" that nothing reads back. The next run on the **identical** tree was served a cached green, exit 1 → exit 0, and the tree got cleaner for no reason but repetition. | `test_cache.py::test_a_flaky_observation_is_not_stored_as_a_pass` | `af08805` |
+| `globs.py` `_compile` | `*` and `**` were taught, every other character was `re.escape`d — so `src/[ab]*.py` looked for a filename beginning with a literal `[`. The selector dropped the gate owning the changed file; with any other gate in the config to pass, the run exited **0**. Reproduced both ways: with the fix `1 passed`, without it `1 gate(s) unaffected … 1 passed` and exit 0. | `test_select.py::test_the_selector_agrees_with_the_cache_resolver` (gains `src/[ab]*.py`, `src/k?ep.py`) | `45807ba` |
+| `requires.py` `_signature` | The provenance line and `Evidence.signed` were built from the **raw** row's signature block, not the one just verified. A block with a `fingerprint` and an empty `value` is what `sign.verify` calls `UNSIGNED`; it was reported `signed: True, "signed by deadbeef…"` in the same record whose requirement check said unsigned. | `test_requires.py::test_a_signature_block_with_no_value_is_unsigned_in_the_provenance_line` | `1e7081e` |
+| `attribute.py` `cleared` | `candidates not implicated` **plus** `truncated`, and `truncated` is the files past the budget — which `apply` never touches, so they kept their changed content in every probe. The report said `f3.txt` "made no difference" and "was outside the probe budget and was not searched" in one block. | `test_attribute.py::test_a_file_outside_the_probe_budget_is_not_reported_as_cleared` | `252b5c3` |
+| `attest.py` `load` | The third field of the absent-tree / absent-exit-code family. `gate_rows` returns `[]` for a manifest with no `gates` key, so a foreign producer or older format was attested as `"gates": [], "notVerified": [], "exitCode": 0` — the shape of a clean run that verified nothing. | `test_attest.py::test_a_run_with_no_gate_list_is_refused` | `30a78c4` |
+| `config.py` `NOTIFY_KINDS`/`NOTIFY_EVENTS` | A second copy of `notify.KINDS`/`EVENTS` with no reader on either side — `config.py:572` already imports the real ones. Two definitions of one list agree only until somebody adds a kind, and then the config refuses a kind the notifier supports. | `test_notify.py::test_the_kind_and_event_lists_have_one_definition` | `b7698b3` |
+
+What the third pass adds to the two rules above:
+
+**Count the call sites of a control, not just its correctness.** The guard was
+right, tested, and applied at two of the five places a gate can be executed. The
+three it missed were the modes that *produce evidence*, so their output looked
+more authoritative than an ordinary run's while resting on a command the
+ordinary run declines. `resolve_sensitivity` at 19 of 27 paths is the same
+finding, and the tell is the same: a module that applies the control correctly
+in one function and bypasses it in another.
+
+**A structural test is the only one that stays true as call sites are added.**
+Four behavioural tests prove the guard runs in the three modes that exist today;
+`test_no_module_builds_a_gate_env_without_the_guard` reads the source and fails
+when a *new* module builds an environment the guard never sees. The behavioural
+tests cannot catch the fifth mode, because the fifth mode does not exist yet.
+
+**A canary that does not reach the code under test is not a canary.** The first
+`config.py` canary added a kind to `notify.KINDS` and ran `load` against a
+config missing `[[gates]]`, so it was refused before the kind check and the
+result read as "the canary missed". The input has to get past every earlier
+guard to test the one being canaried; two `ConfigError`s with different messages
+are not the same outcome.
 
 Two rules this pass produced that the first did not need:
 
