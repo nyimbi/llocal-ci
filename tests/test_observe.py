@@ -322,6 +322,29 @@ def test_a_truncated_record_is_an_empty_list(tmp_path):
     assert observe.load_recorded(tmp_path) == []
 
 
+def test_a_reads_field_that_is_a_string_is_not_a_set_of_characters(tmp_path):
+    """`tuple(value or ())` accepted anything iterable, so a `reads` recorded as
+    the string `"src/x.py"` became `('s','r','c',...)` — a read set of
+    single-character paths that silently replaces the real one. Nothing raises:
+    `cache_on_observed` keys the cache over paths that do not exist, so the gate
+    is never cached and the trace the operator recorded to enable caching is
+    discarded without a word.
+    """
+    from llocal_ci.observe import load_recorded
+
+    run_dir = tmp_path / "runs"
+    run_dir.mkdir()
+    (run_dir / "observed.json").write_text(
+        json.dumps([
+            {"gate": "g", "method": "strace", "reads": "src/x.py", "writes": ["a.py", 7]},
+        ]),
+        encoding="utf-8",
+    )
+    (row,) = load_recorded(run_dir)
+    assert row.reads == ()
+    assert row.writes == ("a.py",)
+
+
 def test_a_record_that_is_not_a_list_is_an_empty_list(tmp_path):
     """`null` and `42` parse, and iterating them raised `TypeError`.
 

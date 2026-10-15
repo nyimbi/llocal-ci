@@ -468,6 +468,22 @@ def as_json(observations: list[Observation], found: list[Discrepancy]) -> dict:
     }
 
 
+def _paths(value: object) -> tuple[str, ...]:
+    """A recorded read/write set, or empty when it is not a list of strings.
+
+    `tuple(value or ())` accepted anything iterable, and a `reads` recorded as
+    the *string* `"src/x.py"` became `('s','r','c',...)` — a read set of
+    single-character paths that silently replaces the real one. Nothing raises:
+    `cache_on_observed` then keys the cache over paths that do not exist, so the
+    gate is never cached, and the trace the operator recorded to make caching
+    possible is quietly discarded. A value that is not a list of strings is not
+    a read set, and an unreadable observation is no observation.
+    """
+    if not isinstance(value, list):
+        return ()
+    return tuple(item for item in value if isinstance(item, str))
+
+
 def load_recorded(run_dir: Path) -> list[Observation]:
     """Observations recorded by earlier `--observe` runs, newest first.
 
@@ -497,8 +513,8 @@ def load_recorded(run_dir: Path) -> list[Observation]:
         Observation(
             gate=str(row.get("gate", "")),
             method=str(row.get("method", NONE)),
-            reads=tuple(row.get("reads") or ()),
-            writes=tuple(row.get("writes") or ()),
+            reads=_paths(row.get("reads")),
+            writes=_paths(row.get("writes")),
             why=str(row.get("why", "")),
         )
         for row in rows
