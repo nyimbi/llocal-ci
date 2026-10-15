@@ -1255,7 +1255,12 @@ def main(argv: list[str] | None = None) -> int:
     # the failure at the end. Silent when the history has no rule, which is the
     # common case on a young project and not worth a line saying nothing.
     if changed and not (args.events or args.json or args.ui):
-        from .history import predict_failures, prediction_report, recorded_runs
+        from .history import (
+            predict_failures,
+            prediction_report,
+            recorded_runs,
+            unreadable_manifests,
+        )
 
         # The *selected* gates, not every gate in the project: predicting a
         # failure for a gate this invocation will not run is advice nobody can
@@ -1263,7 +1268,16 @@ def main(argv: list[str] | None = None) -> int:
         # skip — which costs the true ones.
         predictions = predict_failures(run_dir, tuple(gates), changed)
         if predictions:
-            print(prediction_report(predictions, recorded=recorded_runs(run_dir)))
+            # The report prints its sample size — "from the diff and 12 run(s)
+            # of history" — and a damaged manifest makes that number smaller
+            # than the history. A frequency presented over a denominator the
+            # reader cannot see the holes in is the whole defect class.
+            damaged = unreadable_manifests(run_dir)
+            print(
+                prediction_report(
+                    predictions, recorded=recorded_runs(run_dir), unreadable=len(damaged)
+                )
+            )
 
     try:
         if view is not None:

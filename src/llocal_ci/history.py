@@ -995,8 +995,17 @@ def recorded_runs(run_dir: Path) -> int:
     return len(_manifests(run_dir))
 
 
-def prediction_report(predictions: list[Prediction], *, recorded: int) -> str:
-    """The predictions as an operator reads them, with the sample named."""
+def prediction_report(
+    predictions: list[Prediction], *, recorded: int, unreadable: int = 0
+) -> str:
+    """The predictions as an operator reads them, with the sample named.
+
+    `recorded` is the denominator the frequencies were computed over, and
+    `unreadable` is how many manifests in that history could not be read. A
+    conditional frequency is only as good as the sample behind it, and a
+    denominator with holes in it that the reader cannot see is the same false
+    confidence as a count that omits what it dropped.
+    """
     if not predictions:
         return ""
     lines = [f"  LIKELY TO FAIL ({len(predictions)}) — from the diff and {recorded} run(s) of history:"]
@@ -1006,4 +1015,9 @@ def prediction_report(predictions: list[Prediction], *, recorded: int) -> str:
         "    A conditional frequency over a handful of runs is not causation. Run them "
         "deliberately, or re-run when the diff is smaller."
     )
+    if unreadable:
+        lines.append(
+            f"    {unreadable} manifest(s) in that history could not be read, so the "
+            f"denominator is {recorded} readable run(s) of more."
+        )
     return "\n".join(lines)

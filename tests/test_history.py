@@ -1468,3 +1468,19 @@ def test_an_empty_run_dir_still_says_no_history(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "no history under" in out
     assert "no readable history" not in out
+
+
+def test_a_prediction_names_the_holes_in_its_own_denominator():
+    """The report prints "from the diff and N run(s) of history", and a
+    conditional frequency is only as good as the sample behind it. A damaged
+    manifest makes N smaller than the history, and the reader has no other place
+    to learn that."""
+    from llocal_ci.history import Prediction, prediction_report
+
+    prediction = Prediction(gate="a", failed=4, moved=4, reason="its inputs moved")
+    clean = prediction_report([prediction], recorded=4)
+    assert "4 run(s) of history" in clean
+    assert "could not be read" not in clean
+
+    holed = prediction_report([prediction], recorded=4, unreadable=2)
+    assert "2 manifest(s)" in holed and "could not be read" in holed
