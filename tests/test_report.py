@@ -30,19 +30,21 @@ def _manifest(run_dir: Path, run_id: str, gates: list, **extra) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / "manifest.json"
     path.write_text(
-        json.dumps({
-            "run_id": run_id,
-            "project": "d",
-            "started": "2026-01-01T00:00:00Z",
-            "finished": "2026-01-01T00:00:02Z",
-            "exit_code": 1,
-            "tree": "abc12345",
-            "config": "ci.toml",
-            "config_sha256": "deadbeef",
-            "counts": {"passed": 1, "failed": 1, "skipped": 0},
-            "gates": gates,
-            **extra,
-        }),
+        json.dumps(
+            {
+                "run_id": run_id,
+                "project": "d",
+                "started": "2026-01-01T00:00:00Z",
+                "finished": "2026-01-01T00:00:02Z",
+                "exit_code": 1,
+                "tree": "abc12345",
+                "config": "ci.toml",
+                "config_sha256": "deadbeef",
+                "counts": {"passed": 1, "failed": 1, "skipped": 0},
+                "gates": gates,
+                **extra,
+            }
+        ),
         encoding="utf-8",
     )
     return path
@@ -88,10 +90,8 @@ def test_it_reads_the_manifest_not_a_live_run(tmp_path):
     """So it is reproducible for any run in the history, including one whose
     process ended hours ago — which is when somebody wants to look at it."""
     run_dir = _run_dir(tmp_path)
-    _manifest(run_dir, "old", [_gate("alpha-gate", "FAIL")],
-              started="2020-01-01T00:00:00Z")
-    _manifest(run_dir, "new", [_gate("beta-gate", "PASS")],
-              started="2026-01-01T00:00:00Z")
+    _manifest(run_dir, "old", [_gate("alpha-gate", "FAIL")], started="2020-01-01T00:00:00Z")
+    _manifest(run_dir, "new", [_gate("beta-gate", "PASS")], started="2026-01-01T00:00:00Z")
     old = render(run_dir, "old")
     assert "alpha-gate" in old and "beta-gate" not in old
 
@@ -115,7 +115,7 @@ def test_a_script_in_a_gate_name_does_not_execute(tmp_path):
     """The gate name is arbitrary text from a config file, and it reaches the
     document as a heading and a summary label as well as a table cell."""
     run_dir = _run_dir(tmp_path)
-    _manifest(run_dir, "r1", [_gate('<img src=x onerror=alert(1)>', "PASS")])
+    _manifest(run_dir, "r1", [_gate("<img src=x onerror=alert(1)>", "PASS")])
     document = render(run_dir, "r1")
     assert "<img" not in document
     assert "&lt;img" in document
@@ -123,8 +123,12 @@ def test_a_script_in_a_gate_name_does_not_execute(tmp_path):
 
 def test_a_script_in_the_environment_does_not_execute(tmp_path):
     run_dir = _run_dir(tmp_path)
-    _manifest(run_dir, "r1", [_gate("a", "PASS")],
-              env={"DATABASE_URL": "postgresql://u@h/db", "TRICK": "<script>x</script>"})
+    _manifest(
+        run_dir,
+        "r1",
+        [_gate("a", "PASS")],
+        env={"DATABASE_URL": "postgresql://u@h/db", "TRICK": "<script>x</script>"},
+    )
     document = render(run_dir, "r1")
     assert "<script" not in document
     assert "&lt;script&gt;x&lt;/script&gt;" in document
@@ -204,11 +208,19 @@ def test_every_status_is_rendered(tmp_path):
     report that folded them into pass or fail would be the summary that stops
     meaning anything, in a document that outlives the terminal."""
     run_dir = _run_dir(tmp_path)
-    _manifest(run_dir, "r1", [
-        _gate("a", "PASS"), _gate("b", "FAIL"), _gate("c", "SKIP"),
-        _gate("d", "CACHED"), _gate("e", "FLAKY"), _gate("f", "UNSTABLE"),
-        _gate("g", "FAIL", quarantined_until="2026-12-31"),
-    ])
+    _manifest(
+        run_dir,
+        "r1",
+        [
+            _gate("a", "PASS"),
+            _gate("b", "FAIL"),
+            _gate("c", "SKIP"),
+            _gate("d", "CACHED"),
+            _gate("e", "FLAKY"),
+            _gate("f", "UNSTABLE"),
+            _gate("g", "FAIL", quarantined_until="2026-12-31"),
+        ],
+    )
     document = render(run_dir, "r1")
     for status in ("PASS", "FAIL", "SKIP", "CACHED", "FLAKY", "UNSTABLE"):
         assert f">{status}<" in document, status
@@ -393,8 +405,7 @@ def test_a_corrupt_manifest_does_not_crash_latest(tmp_path, capsys):
     bad = run_dir / "r1"
     bad.mkdir()
     (bad / "manifest.json").write_text("{not json", encoding="utf-8")
-    _manifest(run_dir, "r2", [_gate("alpha-gate", "PASS")],
-              started="2026-01-01T00:00:00Z")
+    _manifest(run_dir, "r2", [_gate("alpha-gate", "PASS")], started="2026-01-01T00:00:00Z")
     assert "alpha-gate" in render(run_dir, "latest")
 
 
@@ -423,7 +434,7 @@ def test_an_unreadable_newest_run_is_not_silently_skipped(tmp_path, capsys):
 
 
 def test_a_corrupt_only_history_is_not_reported_as_no_history(tmp_path, capsys):
-    """"No recorded run" and "a run whose record cannot be read" are different
+    """ "No recorded run" and "a run whose record cannot be read" are different
     facts, and only one of them means there is nothing here."""
     run_dir = _run_dir(tmp_path)
     bad = run_dir / "r1"
@@ -508,9 +519,19 @@ def test_the_cli_writes_a_report_file(tmp_path, capsys):
     assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir)]) == 1
     capsys.readouterr()
     out = tmp_path / "report.html"
-    assert main([
-        "--config", str(config), "--run-dir", str(run_dir), "--report", str(out),
-    ]) == 0
+    assert (
+        main(
+            [
+                "--config",
+                str(config),
+                "--run-dir",
+                str(run_dir),
+                "--report",
+                str(out),
+            ]
+        )
+        == 0
+    )
     assert "wrote" in capsys.readouterr().out
     document = out.read_text(encoding="utf-8")
     assert document.startswith("<!doctype html>")
@@ -535,10 +556,21 @@ def test_the_cli_takes_a_run_id(tmp_path, capsys):
     capsys.readouterr()
     run_id = sorted(p.name for p in run_dir.iterdir() if p.is_dir())[0]
     out = tmp_path / "named.html"
-    assert main([
-        "--config", str(config), "--run-dir", str(run_dir),
-        "--run-id", run_id, "--report", str(out),
-    ]) == 0
+    assert (
+        main(
+            [
+                "--config",
+                str(config),
+                "--run-dir",
+                str(run_dir),
+                "--run-id",
+                run_id,
+                "--report",
+                str(out),
+            ]
+        )
+        == 0
+    )
     assert run_id in out.read_text(encoding="utf-8")
 
 

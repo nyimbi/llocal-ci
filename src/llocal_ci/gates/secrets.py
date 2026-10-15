@@ -274,7 +274,9 @@ def run(root: Path, config_rel: str, canaries: list[Canary], paths: list[str]) -
     return 0
 
 
-def _from_config(root: Path, config_path: Path | None = None) -> tuple[str, list[Canary], list[str]]:
+def _from_config(
+    root: Path, config_path: Path | None = None
+) -> tuple[str, list[Canary], list[str]]:
     """Read the `[secrets]` table from the project's config.
 
     `config_path` is the file the CLI loaded, so `--config` does not leave this

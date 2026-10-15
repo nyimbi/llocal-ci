@@ -18,9 +18,9 @@ from __future__ import annotations
 import os
 import shutil
 import socket
-from urllib.parse import urlsplit
 from collections.abc import Callable
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from .config import Gate
 

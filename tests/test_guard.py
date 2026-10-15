@@ -31,7 +31,8 @@ def test_refuses_an_empty_value():
 
 def test_refuses_the_maintenance_database():
     with pytest.raises(GuardError):
-        guard_dsn("DATABASE_URL", "postgresql://localhost:5432/postgres")  # ci-dsn-ok: the refused input
+        dsn = "postgresql://localhost:5432/postgres"  # ci-dsn-ok: the refused input
+        guard_dsn("DATABASE_URL", dsn)
 
 
 def test_refuses_a_dsn_that_names_no_database():
@@ -67,6 +68,7 @@ def test_the_project_name_is_protected_without_env(monkeypatch):
 
 def test_the_error_redacts_the_password():
     with pytest.raises(GuardError) as exc:
-        guard_dsn("DATABASE_URL", "postgresql://user:hunter2@localhost:5432/postgres")  # ci-dsn-ok: redaction input
+        dsn = "postgresql://user:hunter2@localhost:5432/postgres"  # ci-dsn-ok: redaction input
+        guard_dsn("DATABASE_URL", dsn)
     assert "hunter2" not in str(exc.value)
     assert "***" in str(exc.value)

@@ -49,9 +49,7 @@ def test_partial_overlap_is_measured_not_assumed():
 
 
 def test_the_longest_chain_is_the_path():
-    report = analyze(
-        [_r("a", 0.0, 3.0), _r("b", 3.0, 1.0), _r("c", 3.0, 0.5)], wall=4.0
-    )
+    report = analyze([_r("a", 0.0, 3.0), _r("b", 3.0, 1.0), _r("c", 3.0, 0.5)], wall=4.0)
     assert report.path == ("a", "b")
     assert report.path_seconds == 4.0
 
@@ -95,15 +93,20 @@ def _manifest(tmp_path: Path, jobs: int) -> dict:
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     (tmp_path / "ci.toml").write_text(
         'project = "d"\nschema_version = 4\n'
-        + "".join(
-            f'[[gates]]\nname = "{n}"\nrun = "sleep 0.3"\ntier = "fast"\n' for n in "abc"
-        ),
+        + "".join(f'[[gates]]\nname = "{n}"\nrun = "sleep 0.3"\ntier = "fast"\n' for n in "abc"),
         encoding="utf-8",
     )
     run_dir = tmp_path / f"r{jobs}"
     main(
-        ["--config", str(tmp_path / "ci.toml"), "--trust", "--run-dir", str(run_dir),
-         "--jobs", str(jobs)]
+        [
+            "--config",
+            str(tmp_path / "ci.toml"),
+            "--trust",
+            "--run-dir",
+            str(run_dir),
+            "--jobs",
+            str(jobs),
+        ]
     )
     path = sorted(run_dir.glob("*/manifest.json"))[-1]
     return json.loads(path.read_text(encoding="utf-8"))
@@ -134,7 +137,7 @@ def test_a_gate_near_its_timeout_is_flagged(tmp_path, capsys):
     """F46: a gate already at 90% of its bound is one about to start failing
     for a reason unrelated to the change under test."""
     from llocal_ci.config import Gate
-    from llocal_ci.runner import Run, Result, _warn_slow
+    from llocal_ci.runner import Result, Run, _warn_slow
 
     gates = (Gate(name="g", run="true", tier="fast", timeout=1.0),)
     run = Run(results=[Result("g", "PASS", 0.9)], elapsed=0.9)
@@ -144,7 +147,7 @@ def test_a_gate_near_its_timeout_is_flagged(tmp_path, capsys):
 
 def test_a_gate_far_from_its_timeout_is_not_flagged(tmp_path, capsys):
     from llocal_ci.config import Gate
-    from llocal_ci.runner import Run, Result, _warn_slow
+    from llocal_ci.runner import Result, Run, _warn_slow
 
     gates = (Gate(name="g", run="true", tier="fast", timeout=100.0),)
     run = Run(results=[Result("g", "PASS", 1.0)], elapsed=1.0)
@@ -156,7 +159,7 @@ def test_a_fractional_timeout_is_not_rounded_into_a_lie(tmp_path, capsys):
     """`:.0f` renders a 0.6s timeout as "1s", misstating the very number the
     operator is being asked to change."""
     from llocal_ci.config import Gate
-    from llocal_ci.runner import Run, Result, _warn_slow
+    from llocal_ci.runner import Result, Run, _warn_slow
 
     gates = (Gate(name="g", run="true", tier="fast", timeout=0.6),)
     run = Run(results=[Result("g", "PASS", 0.5)], elapsed=0.5)

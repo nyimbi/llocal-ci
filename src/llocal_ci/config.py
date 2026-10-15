@@ -43,9 +43,25 @@ NEEDS = ("db", "redis", "docker", "network", "spicedb")
 #: keys, so a typo fails at load rather than silently dropping the declaration.
 GATE_KEYS = frozenset(
     {
-        "name", "run", "uses", "tier", "proves", "needs", "denies", "env",
-        "timeout", "depends_on", "touches", "falsify", "resource", "retries",
-        "quarantine_until", "exits", "expects", "cache_on_observed", "requires",
+        "name",
+        "run",
+        "uses",
+        "tier",
+        "proves",
+        "needs",
+        "denies",
+        "env",
+        "timeout",
+        "depends_on",
+        "touches",
+        "falsify",
+        "resource",
+        "retries",
+        "quarantine_until",
+        "exits",
+        "expects",
+        "cache_on_observed",
+        "requires",
     }
 )
 
@@ -79,8 +95,18 @@ CONFIG_NAME = "ci.toml"
 #: configure is a gate that exists and is never applied, which is the defect
 #: class this whole file is about. `GATE_TABLES` below keeps the two in step.
 TOP_KEYS = frozenset(
-    {"project", "env", "gates", "scan_dsns", "schema_version", "notify", "cost",
-     "require_falsification", "ratchet", "secrets"}
+    {
+        "project",
+        "env",
+        "gates",
+        "scan_dsns",
+        "schema_version",
+        "notify",
+        "cost",
+        "require_falsification",
+        "ratchet",
+        "secrets",
+    }
 )
 
 #: The config table each shipped gate reads for its own settings, by the `uses`
@@ -298,9 +324,7 @@ def _validate_schema(raw: dict, path: Path) -> None:
 
     declared = raw.get("schema_version", 1)
     if not isinstance(declared, int) or isinstance(declared, bool) or declared < 1:
-        raise ConfigError(
-            f"{path}: `schema_version` must be a positive integer, not {declared!r}."
-        )
+        raise ConfigError(f"{path}: `schema_version` must be a positive integer, not {declared!r}.")
     if declared > SCHEMA:
         raise ConfigError(
             f"{path}: declares schema_version {declared}, but this build implements "
@@ -433,9 +457,7 @@ def load(path: Path) -> Project:
                 ) from None
         retries = entry.get("retries", 0)
         if not isinstance(retries, int) or isinstance(retries, bool) or retries < 0:
-            raise ConfigError(
-                f"{where} ({name}): `retries` must be a non-negative integer."
-            )
+            raise ConfigError(f"{where} ({name}): `retries` must be a non-negative integer.")
         proves = entry.get("proves", "")
         if not isinstance(proves, str):
             raise ConfigError(f"{where} ({name}): `proves` must be a string.")
@@ -463,13 +485,11 @@ def load(path: Path) -> Project:
         ):
             raise ConfigError(
                 f"{where} ({name}): `falsify` must be a table of string values "
-                "(e.g. `{ file = \"x.py\", find = \"...\", replace = \"...\" }`)."
+                '(e.g. `{ file = "x.py", find = "...", replace = "..." }`).'
             )
         cache_on_observed = entry.get("cache_on_observed", False)
         if not isinstance(cache_on_observed, bool):
-            raise ConfigError(
-                f"{where} ({name}): `cache_on_observed` must be true or false."
-            )
+            raise ConfigError(f"{where} ({name}): `cache_on_observed` must be true or false.")
         if cache_on_observed and not touches:
             # A key over an observed read set is still a key over *something*,
             # and a gate declaring no inputs at all has no jurisdiction to be
@@ -561,9 +581,7 @@ def _cost_weights(raw: object, path: Path) -> dict[str, float]:
         raise ConfigError(f"{path}: `cost` must be a table.")
     unknown = sorted(set(raw) - {"weights"})
     if unknown:
-        raise ConfigError(
-            f"{path}: cost: unknown key(s) {', '.join(unknown)}. Known: weights."
-        )
+        raise ConfigError(f"{path}: cost: unknown key(s) {', '.join(unknown)}. Known: weights.")
     weights = raw.get("weights", {})
     if not isinstance(weights, dict):
         raise ConfigError(f"{path}: [cost] weights must be a table of numbers.")
@@ -575,10 +593,8 @@ def _cost_weights(raw: object, path: Path) -> dict[str, float]:
                 f"Known: {', '.join(RESOURCE_CLASSES)}."
             )
         # `bool` is an `int`, so `db = true` would otherwise be a weight of 1.
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ConfigError(
-                f"{path}: [cost] weights {klass} must be a number, not {value!r}."
-            )
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise ConfigError(f"{path}: [cost] weights {klass} must be a number, not {value!r}.")
         if value <= 0:
             raise ConfigError(
                 f"{path}: [cost] weights {klass} must be positive. A lease priced "
@@ -657,8 +673,11 @@ def _notify(entries: object, path: Path, gate_names: set[str]) -> tuple:
             )
         out.append(
             Target(
-                name=name, kind=kind, token_env=token_env,
-                events=events, gates=tuple(only),
+                name=name,
+                kind=kind,
+                token_env=token_env,
+                events=events,
+                gates=tuple(only),
             )
         )
     return tuple(out)
@@ -721,9 +740,7 @@ def _requires(entry: dict, where: str, name: str) -> tuple:
                 "and a requirement must name one."
             )
         out.append(
-            Requirement(
-                repo=repo.strip(), gate=gate.strip(), sha=digest, signer=signer.strip()
-            )
+            Requirement(repo=repo.strip(), gate=gate.strip(), sha=digest, signer=signer.strip())
         )
     return tuple(out)
 
@@ -754,9 +771,7 @@ def _exit_codes(entry: dict, where: str, name: str) -> tuple[int, ...]:
         # `bool` is an `int` in Python, and `exits = [true]` would silently mean
         # `[1]`. The same trap `retries` guards against, one line away.
         if not isinstance(code, int) or isinstance(code, bool):
-            raise ConfigError(
-                f"{where} ({name}): `exits` must contain integers, not {code!r}."
-            )
+            raise ConfigError(f"{where} ({name}): `exits` must contain integers, not {code!r}.")
     if len(set(value)) != len(value):
         raise ConfigError(
             f"{where} ({name}): `exits` repeats a code. A duplicate is not a "
@@ -807,8 +822,7 @@ def _expects(entry: dict, where: str, name: str) -> dict[str, object]:
         # `bool` is an `int`, so `code = true` would silently mean 1.
         if not isinstance(code, int) or isinstance(code, bool) or not 100 <= code <= 599:
             raise ConfigError(
-                f"{where} ({name}): `expects.code` must be an HTTP status integer, "
-                f"not {code!r}."
+                f"{where} ({name}): `expects.code` must be an HTTP status integer, not {code!r}."
             )
         on = value.get("on")
         if not isinstance(on, str):
@@ -822,8 +836,7 @@ def _expects(entry: dict, where: str, name: str) -> dict[str, object]:
             datetime.date.fromisoformat(on)
         except ValueError:
             raise ConfigError(
-                f"{where} ({name}): `expects.on` is not an ISO date (YYYY-MM-DD): "
-                f"{on!r}."
+                f"{where} ({name}): `expects.on` is not an ISO date (YYYY-MM-DD): {on!r}."
             ) from None
     return dict(value)
 

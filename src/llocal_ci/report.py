@@ -182,7 +182,7 @@ def _gate_rows(data: dict, run_dir: Path) -> list[str]:
         detail = entry.get("detail") or entry.get("reason") or ""
         rows.append(
             "<tr>"
-            f'<td>{_e(entry.get("name", ""))}</td>'
+            f"<td>{_e(entry.get('name', ''))}</td>"
             f'<td class="{_status_class(status)}">{_e(status)}</td>'
             f'<td class="num">{_e(_duration(entry))}</td>'
             f"<td>{_e(detail)}</td>"
@@ -207,8 +207,7 @@ def _gate_rows(data: dict, run_dir: Path) -> list[str]:
             # concluded the gate printed nothing, while the message that *does*
             # mention unreadability printed for the file that is simply absent.
             reason = (
-                f"log not found at {_e(log)} — it was recorded but is not readable "
-                "from here"
+                f"log not found at {_e(log)} — it was recorded but is not readable from here"
                 if not path.exists()
                 else f"log at {_e(log)} exists but could not be read — the output is "
                 "recorded and this document cannot show it"

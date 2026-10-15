@@ -104,7 +104,9 @@ def analyze(results: list[Result], wall: float) -> Report:
     for result in timed:
         lo, hi = result.start_offset, result.start_offset + result.seconds
         if any(
-            other is not result and other.start_offset < hi and lo < other.start_offset + other.seconds
+            other is not result
+            and other.start_offset < hi
+            and lo < other.start_offset + other.seconds
             for other in timed
         ):
             overlapped.append(result.name)

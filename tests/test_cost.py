@@ -25,9 +25,7 @@ from llocal_ci.cost import Cost, Ledger, measure, report
 
 def _config(tmp_path: Path, gates: str, extra: str = "") -> Path:
     path = tmp_path / "ci.toml"
-    path.write_text(
-        f'project = "d"\nschema_version = 9\n{gates}{extra}', encoding="utf-8"
-    )
+    path.write_text(f'project = "d"\nschema_version = 9\n{gates}{extra}', encoding="utf-8")
     return path
 
 
@@ -43,10 +41,17 @@ def _manifest(run_dir: Path, run_id: str, gates: list[dict], **extra) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     (run_dir / ".gitignore").write_text("*\n", encoding="utf-8")
     path = directory / "manifest.json"
-    path.write_text(json.dumps({
-        "run_id": run_id, "started": f"2026-01-0{len(list(run_dir.iterdir()))}T00:00:00Z",
-        "gates": gates, **extra,
-    }), encoding="utf-8")
+    path.write_text(
+        json.dumps(
+            {
+                "run_id": run_id,
+                "started": f"2026-01-0{len(list(run_dir.iterdir()))}T00:00:00Z",
+                "gates": gates,
+                **extra,
+            }
+        ),
+        encoding="utf-8",
+    )
     return path
 
 
@@ -236,10 +241,14 @@ def test_an_unreadable_duration_is_excluded_not_priced_at_zero(tmp_path):
     """
     project = _project(tmp_path, _gate("a") + _gate("b"))
     run_dir = _run_dir(tmp_path)
-    _manifest(run_dir, "r1", [
-        _obs("a", 60.0),
-        {"name": "b", "status": "PASS", "seconds": "2m"},
-    ])
+    _manifest(
+        run_dir,
+        "r1",
+        [
+            _obs("a", 60.0),
+            {"name": "b", "status": "PASS", "seconds": "2m"},
+        ],
+    )
     ledger = measure(project, run_dir)
     by_name = {c.gate: c for c in ledger.costs}
     assert by_name["a"].seconds == 60.0 and by_name["a"].unreadable == 0
@@ -381,8 +390,7 @@ def test_cost_does_not_require_the_trust_check(tmp_path, capsys):
     assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir)]) == 0
     capsys.readouterr()
     config.write_text(
-        'project = "d"\nschema_version = 9\n'
-        '[[gates]]\nname = "a"\nrun = "false"\ntier = "fast"\n',
+        'project = "d"\nschema_version = 9\n[[gates]]\nname = "a"\nrun = "false"\ntier = "fast"\n',
         encoding="utf-8",
     )
     assert main(["--config", str(config), "--run-dir", str(run_dir), "--cost"]) == 0

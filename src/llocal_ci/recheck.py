@@ -121,24 +121,35 @@ def check(gate: Gate, *, timeout: float = TIMEOUT, today: date | None = None) ->
     observed, reason = _fetch(url, timeout)
     if observed == 0:
         return Finding(
-            gate.name, UNREACHABLE, url,
+            gate.name,
+            UNREACHABLE,
+            url,
             f"could not reach {url} ({reason}) — this is a fact about the machine, "
             "not about the finding",
-            expected=expected, seen_on=seen_on,
+            expected=expected,
+            seen_on=seen_on,
         )
     if observed == expected:
         return Finding(
-            gate.name, HOLDS, url,
+            gate.name,
+            HOLDS,
+            url,
             f"{url} still answers {observed}, as recorded on {seen_on}",
-            expected=expected, observed=observed, seen_on=seen_on,
+            expected=expected,
+            observed=observed,
+            seen_on=seen_on,
         )
     stamp = (today or date.today()).isoformat()
     return Finding(
-        gate.name, MOVED, url,
+        gate.name,
+        MOVED,
+        url,
         f"recorded {expected} on {seen_on}; {url} answers {observed} today ({stamp}). "
         "One of the two is wrong — and a status that changed to a redirect's target "
         "is the usual way a true finding reads as the opposite of what it says",
-        expected=expected, observed=observed, seen_on=seen_on,
+        expected=expected,
+        observed=observed,
+        seen_on=seen_on,
     )
 
 

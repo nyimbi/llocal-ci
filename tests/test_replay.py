@@ -62,9 +62,7 @@ def _manifest(run_dir: Path, run_id: str, gates: list[tuple[str, str]], **extra)
         "run_id": run_id,
         "started": "2026-01-01T00:00:00Z",
         "finished": "2026-01-01T00:00:01Z",
-        "gates": [
-            {"name": name, "status": status, "seconds": 0.1} for name, status in gates
-        ],
+        "gates": [{"name": name, "status": status, "seconds": 0.1} for name, status in gates],
         **extra,
     }
     path = directory / "manifest.json"
@@ -73,14 +71,19 @@ def _manifest(run_dir: Path, run_id: str, gates: list[tuple[str, str]], **extra)
 
 
 def _replay(tmp_path: Path, config: Path, run_id: str = "latest", *extra: str) -> int:
-    return main([
-        "--config", str(config),
-        "--trust",
-        "--run-dir", str(tmp_path / ".ci-runs"),
-        "--run-id", run_id,
-        "--replay",
-        *extra,
-    ])
+    return main(
+        [
+            "--config",
+            str(config),
+            "--trust",
+            "--run-dir",
+            str(tmp_path / ".ci-runs"),
+            "--run-id",
+            run_id,
+            "--replay",
+            *extra,
+        ]
+    )
 
 
 # ── what reproduces ─────────────────────────────────────────────────────────
@@ -163,15 +166,21 @@ def test_replay_never_serves_a_cache_hit(tmp_path, capsys):
     # proves the cache is live on this gate before the replay is asked about it.
     assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir)]) == 0
     assert main(["--config", str(config), "--run-dir", str(run_dir)]) == 0
-    assert "CACHED a" in capsys.readouterr().out, "the cache must be live for this test to mean anything"
+    assert "CACHED a" in capsys.readouterr().out, (
+        "the cache must be live for this test to mean anything"
+    )
     recorded = run_dir / "r1"
     recorded.mkdir()
     (run_dir / ".gitignore").write_text("*\n", encoding="utf-8")
     (recorded / "manifest.json").write_text(
-        json.dumps({
-            "run_id": "r1", "started": "2026-01-01T00:00:00Z",
-            "tree": _tree(tmp_path), "gates": [{"name": "a", "status": "PASS"}],
-        }),
+        json.dumps(
+            {
+                "run_id": "r1",
+                "started": "2026-01-01T00:00:00Z",
+                "tree": _tree(tmp_path),
+                "gates": [{"name": "a", "status": "PASS"}],
+            }
+        ),
         encoding="utf-8",
     )
     assert _replay(tmp_path, config, "r1") == 0
@@ -193,8 +202,7 @@ def test_a_changed_tree_refuses_rather_than_reports_a_difference(tmp_path, capsy
     """`your gate is flaky` and `you edited the file since` are different
     findings, and the second is not a defect in the gate. Refused by name."""
     config = _repo(tmp_path, GATES.format(a="true", b="true"))
-    _manifest(tmp_path / ".ci-runs", "r1", [("a", "PASS"), ("b", "PASS")],
-              tree="deadbeef")
+    _manifest(tmp_path / ".ci-runs", "r1", [("a", "PASS"), ("b", "PASS")], tree="deadbeef")
     assert _replay(tmp_path, config, "r1") == 2
     out = capsys.readouterr().out
     assert "cannot replay" in out and "deadbeef" in out
@@ -203,15 +211,12 @@ def test_a_changed_tree_refuses_rather_than_reports_a_difference(tmp_path, capsy
 
 def test_replay_force_compares_anyway(tmp_path, capsys):
     config = _repo(tmp_path, GATES.format(a="true", b="true"))
-    _manifest(tmp_path / ".ci-runs", "r1", [("a", "PASS"), ("b", "PASS")],
-              tree="deadbeef")
+    _manifest(tmp_path / ".ci-runs", "r1", [("a", "PASS"), ("b", "PASS")], tree="deadbeef")
     assert _replay(tmp_path, config, "r1", "--replay-force") == 0
     assert "All 2 comparable gate(s) reproduced" in capsys.readouterr().out
 
 
-def test_a_record_with_no_tree_is_compared_and_says_the_check_was_skipped(
-    tmp_path, capsys
-):
+def test_a_record_with_no_tree_is_compared_and_says_the_check_was_skipped(tmp_path, capsys):
     """An older manifest predating the tree field. The tree check is a refusal
     to *compare two trees*; a record that names none is not that case, and
     refusing it would make the mode unusable on any history but today's.
@@ -330,8 +335,7 @@ def test_a_gate_the_config_dropped_is_gone(tmp_path, capsys):
     """The row missing from a comparison is the one the reader never learns was
     missing."""
     config = _repo(tmp_path, GATES.format(a="true", b="true"))
-    _manifest(tmp_path / ".ci-runs", "r1",
-              [("a", "PASS"), ("b", "PASS"), ("gone", "PASS")])
+    _manifest(tmp_path / ".ci-runs", "r1", [("a", "PASS"), ("b", "PASS"), ("gone", "PASS")])
     assert _replay(tmp_path, config, "r1") == 0
     out = capsys.readouterr().out
     assert "GONE" in out and "no longer declares this gate" in out
@@ -387,8 +391,7 @@ def test_an_unnamed_gate_entry_is_refused(tmp_path, capsys):
     config = _repo(tmp_path, GATES.format(a="true", b="true"))
     _manifest(tmp_path / ".ci-runs", "r1", [])
     path = tmp_path / ".ci-runs" / "r1" / "manifest.json"
-    path.write_text(json.dumps({"run_id": "r1", "gates": [{"status": "PASS"}]}),
-                    encoding="utf-8")
+    path.write_text(json.dumps({"run_id": "r1", "gates": [{"status": "PASS"}]}), encoding="utf-8")
     assert _replay(tmp_path, config, "r1") == 2
     assert "gate entry with no name" in capsys.readouterr().out
 
@@ -423,7 +426,7 @@ def test_a_real_run_of_a_nondeterministic_gate_differs(tmp_path, capsys):
     body = (
         'project = "d"\nschema_version = 6\n'
         '[[gates]]\nname = "coin"\n'
-        'run = "test -f %s"\ntier = "fast"\n' % marker
+        f'run = "test -f {marker}"\ntier = "fast"\n'
     )
     root = tmp_path / "repo"
     config = _repo(root, body)
@@ -469,10 +472,17 @@ def test_replay_is_not_exempt_from_the_trust_check(tmp_path, capsys):
     # Same gate name, different command: an unread command is the thing the
     # check exists for, and a rename is not.
     config.write_text(GATES.format(a="false", b="true"), encoding="utf-8")
-    code = main([
-        "--config", str(config), "--run-dir", str(run_dir),
-        "--run-id", run_id, "--replay",
-    ])
+    code = main(
+        [
+            "--config",
+            str(config),
+            "--run-dir",
+            str(run_dir),
+            "--run-id",
+            run_id,
+            "--replay",
+        ]
+    )
     assert code == 2
     assert "re-run with --trust" in capsys.readouterr().err
 
@@ -509,8 +519,13 @@ def test_a_readable_recorded_duration_still_reports_the_slowdown(tmp_path):
         seconds = 120.0
 
     recorded = Recorded(
-        run_id="r1", path=tmp_path, tree="", config_sha256="", started="",
-        statuses={"a": "PASS"}, seconds={"a": 12.0},
+        run_id="r1",
+        path=tmp_path,
+        tree="",
+        config_sha256="",
+        started="",
+        statuses={"a": "PASS"},
+        seconds={"a": 12.0},
     )
     assert _timing(recorded, "a", Now()) == "same verdict, 10.0x slower (12.0s -> 120.0s)"
 

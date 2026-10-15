@@ -63,9 +63,22 @@ NONE = "none"
 #: code, and a snapshot that includes it takes longer than the gate.
 _SKIP = frozenset(
     {
-        ".git", ".venv", "venv", "node_modules", "__pycache__", ".mypy_cache",
-        ".pytest_cache", ".ruff_cache", ".ci-runs", "dist", "build", ".next",
-        ".turbo", "target", ".tox", "site-packages",
+        ".git",
+        ".venv",
+        "venv",
+        "node_modules",
+        "__pycache__",
+        ".mypy_cache",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".ci-runs",
+        "dist",
+        "build",
+        ".next",
+        ".turbo",
+        "target",
+        ".tox",
+        "site-packages",
     }
 )
 
@@ -182,7 +195,9 @@ class Discrepancy:
     note: str = ""
 
     def line(self) -> str:
-        return f"  {self.kind:20} {self.gate:24} {self.path}{' — ' + self.note if self.note else ''}"
+        return (
+            f"  {self.kind:20} {self.gate:24} {self.path}{' — ' + self.note if self.note else ''}"
+        )
 
 
 def _walk(root: Path):
@@ -406,8 +421,7 @@ def discrepancies(
                         observation.gate,
                         "undeclared-write",
                         path,
-                        "written but not declared: two runs of the same tree "
-                        "are not the same run",
+                        "written but not declared: two runs of the same tree are not the same run",
                     )
                 )
         if observation.can_see_reads():

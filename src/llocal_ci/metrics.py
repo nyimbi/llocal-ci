@@ -174,9 +174,7 @@ def render(run_dir: Path) -> str:
     history = load(run_dir)
     lines = _runs(run_dir) + _gauges(history)
     if not history:
-        lines.append(
-            f"# no gate history under {run_dir} yet, so no per-gate series is exported"
-        )
+        lines.append(f"# no gate history under {run_dir} yet, so no per-gate series is exported")
     return "\n".join(lines) + "\n"
 
 

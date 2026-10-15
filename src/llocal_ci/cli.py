@@ -12,8 +12,8 @@ import sys
 from pathlib import Path
 
 from . import config as config_mod
-from .config import TIERS, ConfigError, Project
 from . import schema
+from .config import TIERS, ConfigError, Project
 from .registry import EndpointError, configured_endpoint, decide
 from .runner import (
     DEFAULT_TIMEOUT,
@@ -124,7 +124,9 @@ def _list_verbose(project: Project, gates: tuple) -> int:
         env = build_env(project, gate.env)
         declared = {k: v for k, v in env.items() if k not in inherited}
         if declared:
-            print("  env      (declared and inherited-from-project; inherited operator vars omitted)")
+            print(
+                "  env      (declared and inherited-from-project; inherited operator vars omitted)"
+            )
             for key in sorted(declared):
                 # Redacted on the same rule the guard's own messages use. A
                 # preview that leaks the credential it refused to use is worse
@@ -262,9 +264,7 @@ _NOTES: dict[str, str] = {
         "the p99 *is* the max, and never used above the default, which would loosen "
         "a bound the tool already applies from what may be a record of past hangs."
     ),
-    "--adaptive-timeouts": (
-        "Off by default so two runs of an unchanged tree do the same thing."
-    ),
+    "--adaptive-timeouts": ("Off by default so two runs of an unchanged tree do the same thing."),
     "--cost": (
         "Duration times what the gate monopolises while it runs: a two-minute gate "
         "holding the `db` lease blocks every other database gate, a five-minute one "
@@ -312,9 +312,7 @@ _NOTES: dict[str, str] = {
         "snapshot's empty read set reported as 'this gate reads nothing' is a "
         "confident wrong answer about a gate nobody watched."
     ),
-    "--canary": (
-        "A dispatcher you have never watched fail is not evidence it can fail."
-    ),
+    "--canary": ("A dispatcher you have never watched fail is not evidence it can fail."),
     "--canary-guard": (
         "Plants a DSN naming the maintenance database in every gate's *effective* "
         "environment — including a gate that overrides DATABASE_URL, which is the "
@@ -464,13 +462,18 @@ def _option_rows(parser: argparse.ArgumentParser) -> list[tuple[str, str, str]]:
         for action in getattr(group, "_group_actions", ()):
             if not action.option_strings:
                 continue
-            text = " ".join(filter(None, (action.help or "", _NOTES.get(action.option_strings[0], ""))))
+            text = " ".join(
+                filter(None, (action.help or "", _NOTES.get(action.option_strings[0], "")))
+            )
             rows.append((" ".join(action.option_strings), group.title, text))
     if rows:
         return rows
     return [
-        (" ".join(a.option_strings), "options",
-         " ".join(filter(None, (a.help or "", _NOTES.get(a.option_strings[0], "")))))
+        (
+            " ".join(a.option_strings),
+            "options",
+            " ".join(filter(None, (a.help or "", _NOTES.get(a.option_strings[0], "")))),
+        )
         for a in parser._actions
         if a.option_strings
     ]
@@ -479,13 +482,14 @@ def _option_rows(parser: argparse.ArgumentParser) -> list[tuple[str, str, str]]:
 def _search(parser: argparse.ArgumentParser, term: str) -> str:
     """Every option whose name, help or note contains `term`, by group."""
     needle = term.lower()
-    hits = [row for row in _option_rows(parser) if needle in row[0].lower()
-            or needle in row[2].lower()]
+    hits = [
+        row for row in _option_rows(parser) if needle in row[0].lower() or needle in row[2].lower()
+    ]
     if not hits:
         return ""
     lines = [f"options matching {term!r}:", ""]
     current = ""
-    for flag, group, text in hits:
+    for flag, group, _note in hits:
         if group != current:
             lines.append(f"{group}:")
             current = group
@@ -524,10 +528,8 @@ def _parser() -> argparse.ArgumentParser:
         epilog=_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    groups = {key: parser.add_argument_group(title, blurb)
-              for key, title, blurb in _GROUPS}
-    groups["Run"].add_argument(
-        "--config", default=config_mod.CONFIG_NAME, help="path to ci.toml")
+    groups = {key: parser.add_argument_group(title, blurb) for key, title, blurb in _GROUPS}
+    groups["Run"].add_argument("--config", default=config_mod.CONFIG_NAME, help="path to ci.toml")
     groups["Run"].add_argument(
         "--tier",
         default="default",
@@ -558,8 +560,7 @@ def _parser() -> argparse.ArgumentParser:
             "to refuse it — `--canary` alone proves nothing about the guard"
         ),
     )
-    groups["Inspect"].add_argument(
-        "--list", action="store_true", help="list gates and exit")
+    groups["Inspect"].add_argument("--list", action="store_true", help="list gates and exit")
     groups["Inspect"].add_argument(
         "--verbose",
         action="store_true",
@@ -573,8 +574,7 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="print the config schema this build implements, and the gates it ships",
     )
-    groups["Run"].add_argument(
-        "--run-dir", default=None, help="where gate logs are written")
+    groups["Run"].add_argument("--run-dir", default=None, help="where gate logs are written")
     groups["Run"].add_argument(
         "--jobs",
         type=int,
@@ -682,8 +682,7 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="exit 0 when the only non-passes are gates that passed on retry",
     )
-    groups["Output"].add_argument(
-        "--json", action="store_true", help="emit the run as JSON")
+    groups["Output"].add_argument("--json", action="store_true", help="emit the run as JSON")
     groups["Output"].add_argument(
         "--events",
         action="store_true",
@@ -798,12 +797,14 @@ def _parser() -> argparse.ArgumentParser:
     groups["Diagnose"].add_argument(
         "--observe",
         action="store_true",
-        help="run each gate under a tracer to see what it actually reads, and compare with `touches`",
+        help="run each gate under a tracer to see what it actually reads, and "
+        "compare with `touches`",
     )
     groups["Output"].add_argument(
         "--ui",
         action="store_true",
-        help="draw a live per-gate view on the terminal (needs a tty; the run's record still goes to stdout)",
+        help="draw a live per-gate view on the terminal (needs a tty; the run's "
+        "record still goes to stdout)",
     )
     groups["Help"].add_argument(
         "--help-all",
@@ -909,6 +910,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.clusters:
         from .history import (
             clusters as cluster_failures,
+        )
+        from .history import (
             recorded_runs,
             unreadable_manifests,
         )
@@ -1118,6 +1121,8 @@ def main(argv: list[str] | None = None) -> int:
             DEFAULT_PROBES,
             AttributionError,
             attribute,
+        )
+        from .attribute import (
             report as attribute_report,
         )
 
@@ -1155,7 +1160,8 @@ def main(argv: list[str] | None = None) -> int:
         return _list_verbose(project, gates)
 
     if args.coverage:
-        from .coverage import examined_pairs, holes, report as coverage_report
+        from .coverage import examined_pairs, holes
+        from .coverage import report as coverage_report
 
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         claims = {g.name: g.proves for g in project.gates}
@@ -1174,10 +1180,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.mutate:
-        from .mutate import campaigns, report as mutate_report
+        from .mutate import campaigns
+        from .mutate import report as mutate_report
 
         results = campaigns(
-            project, gates, path.parent,
+            project,
+            gates,
+            path.parent,
             run_dir=Path(args.run_dir) if args.run_dir else None,
             budget=max(1, args.mutants),
         )
@@ -1194,7 +1203,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.recheck:
-        from .recheck import MOVED, UNREACHABLE, recheck, report as recheck_report
+        from .recheck import MOVED, UNREACHABLE, recheck
+        from .recheck import report as recheck_report
 
         findings = recheck(project.gates)
         print(recheck_report(findings, declared=len(project.gates)))
@@ -1255,7 +1265,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.blame:
-        from .blame import latest_log, map_failure, report as blame_report
+        from .blame import latest_log, map_failure
+        from .blame import report as blame_report
 
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         # Defaulted to the failing gates, not to all of them: the flag answers
@@ -1378,8 +1389,10 @@ def main(argv: list[str] | None = None) -> int:
         if slow:
             print("\nSLOWER THAN THEIR OWN p95:")
             for name, stats in sorted(slow.items()):
-                print(f"  {name}: {stats['latest']:.1f}s vs p95 {stats['p95']:.1f}s "
-                      f"({stats['factor']:.1f}x)")
+                print(
+                    f"  {name}: {stats['latest']:.1f}s vs p95 {stats['p95']:.1f}s "
+                    f"({stats['factor']:.1f}x)"
+                )
         return 0
 
     if args.report is not None:
@@ -1390,7 +1403,8 @@ def main(argv: list[str] | None = None) -> int:
         return write_report(run_dir, args.run_id, destination)
 
     if args.cost:
-        from .cost import measure, report as cost_report
+        from .cost import measure
+        from .cost import report as cost_report
         from .history import unreadable_manifests
 
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
@@ -1422,8 +1436,10 @@ def main(argv: list[str] | None = None) -> int:
             discrepancies,
             observe_snapshot,
             record,
-            report as observe_report,
             traced,
+        )
+        from .observe import (
+            report as observe_report,
         )
 
         root = path.parent
@@ -1513,7 +1529,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if observations else 3
 
     if args.attest is not None:
-        from .attest import AttestError, export as export_attestation
+        from .attest import AttestError
+        from .attest import export as export_attestation
 
         destination = None if args.attest == "-" else Path(args.attest)
         try:
@@ -1532,7 +1549,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     if args.verify is not None:
-        from .sign import SIGNED, SignError, UNSIGNED, describe, verify
+        from .sign import SIGNED, UNSIGNED, SignError, describe, verify
 
         manifest = _manifest_path(args.verify, run_dir)
         if manifest is None:
@@ -1543,11 +1560,7 @@ def main(argv: list[str] | None = None) -> int:
         # but the output says so, because verifying against a key that travelled
         # with the thing it vouches for is not the same claim.
         try:
-            key = (
-                Path(args.public_key).read_text(encoding="utf-8")
-                if args.public_key
-                else None
-            )
+            key = Path(args.public_key).read_text(encoding="utf-8") if args.public_key else None
             document = json.loads(manifest.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             print(f"cannot read {manifest}: {exc}", file=sys.stderr)
@@ -1716,7 +1729,7 @@ def main(argv: list[str] | None = None) -> int:
             repeat=max(1, args.repeat),
             observed=observed,
             sink=view.sink if view else None,
-        adaptive=args.adaptive_timeouts,
+            adaptive=args.adaptive_timeouts,
             changed=changed,
         )
     finally:
@@ -1773,7 +1786,8 @@ def main(argv: list[str] | None = None) -> int:
             # to a run that would otherwise report success.
             print(
                 f"\n{len(stale)} gate(s) have no falsification proof and "
-                "`require_falsification` is set: " + ", ".join(stale[:5])
+                "`require_falsification` is set: "
+                + ", ".join(stale[:5])
                 + ("..." if len(stale) > 5 else ""),
                 file=sys.stderr,
             )
@@ -1782,15 +1796,19 @@ def main(argv: list[str] | None = None) -> int:
                 code = 2
 
     if args.notify and project.notify:
-        from .notify import dispatch, report as notify_report
+        from .notify import dispatch
+        from .notify import report as notify_report
 
         # After the manifest, so the notification is built from the record
         # rather than from the live run: the two can then never describe
         # different runs. And never part of the exit code — a webhook that is
         # down is not a defect in the tree.
         outcomes = dispatch(
-            list(project.notify), run_dir, outcome.run_id,
-            project=project.project, exit_code=code,
+            list(project.notify),
+            run_dir,
+            outcome.run_id,
+            project=project.project,
+            exit_code=code,
         )
         if not args.json and not args.events:
             print(notify_report(outcomes))
@@ -1799,7 +1817,11 @@ def main(argv: list[str] | None = None) -> int:
         summarize(outcome, history_dir=run_dir, gates=gates)
 
     if args.json:
-        print(json.dumps(outcome.as_dict(project.project, str(path), code=code), indent=2, sort_keys=True))
+        print(
+            json.dumps(
+                outcome.as_dict(project.project, str(path), code=code), indent=2, sort_keys=True
+            )
+        )
     return code
 
 

@@ -16,8 +16,8 @@ import pytest
 
 from llocal_ci.gates.secrets import (
     _DECLARATION_FILES,
-    _tracked_tree,
     ScanError,
+    _tracked_tree,
     scan,
 )
 
@@ -105,8 +105,7 @@ def test_the_gate_main_reports_it_as_a_config_error(tmp_path, monkeypatch, capsy
 
     config = tmp_path / "ci.toml"
     config.write_text(
-        'project = "d"\nschema_version = 5\n'
-        '[secrets]\ncanaries = []\npaths = ["."]\n',
+        'project = "d"\nschema_version = 5\n[secrets]\ncanaries = []\npaths = ["."]\n',
         encoding="utf-8",
     )
     (tmp_path / ".gitleaks.toml").write_text("", encoding="utf-8")
@@ -129,7 +128,7 @@ def _fake_gitleaks(tmp_path: Path, report_body: str) -> Path:
     fake = tmp_path / "fake-gitleaks"
     fake.write_text(
         "#!/bin/sh\n"
-        'while [ $# -gt 0 ]; do\n'
+        "while [ $# -gt 0 ]; do\n"
         '  if [ "$1" = "--report-path" ]; then shift; out="$1"; fi\n'
         "  shift\n"
         "done\n"
@@ -144,11 +143,11 @@ def _fake_gitleaks(tmp_path: Path, report_body: str) -> Path:
 @pytest.mark.parametrize(
     "body",
     [
-        "[1, 2, 3]",           # an entry that is not an object
-        '[{"RuleID": "x"}]',   # an object with no File
-        '["a.py"]',            # an entry that is a string
-        '[{"File": 5}]',       # a File that is not a path
-        '[{"File": ""}]',      # a File that names nothing
+        "[1, 2, 3]",  # an entry that is not an object
+        '[{"RuleID": "x"}]',  # an object with no File
+        '["a.py"]',  # an entry that is a string
+        '[{"File": 5}]',  # a File that is not a path
+        '[{"File": ""}]',  # a File that names nothing
     ],
 )
 def test_a_finding_that_names_no_file_is_a_scan_error(tmp_path, monkeypatch, body):

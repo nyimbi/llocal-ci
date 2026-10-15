@@ -254,8 +254,7 @@ def statement(
             # that ran would let a consumer read "twelve gates verified" for a
             # run where forty were skipped, and the twelve is the true part.
             "notVerified": [
-                {"name": g.get("name", ""), "status": g.get("status", "")}
-                for g in facts.excluded()
+                {"name": g.get("name", ""), "status": g.get("status", "")} for g in facts.excluded()
             ],
         },
     }
@@ -271,7 +270,16 @@ def pae(payload_type: str, payload: bytes) -> bytes:
     only appears in somebody else's verifier.
     """
     kind = payload_type.encode("utf-8")
-    return b"DSSEv1 " + str(len(kind)).encode() + b" " + kind + b" " + str(len(payload)).encode() + b" " + payload
+    return (
+        b"DSSEv1 "
+        + str(len(kind)).encode()
+        + b" "
+        + kind
+        + b" "
+        + str(len(payload)).encode()
+        + b" "
+        + payload
+    )
 
 
 def envelope(stmt: dict, *, key_path: Path | None = None) -> dict:

@@ -127,15 +127,14 @@ def test_missing_file_is_a_config_error(tmp_path):
 def _proj(*tiers: str) -> Project:
     return Project(
         project="d",
-        gates=tuple(
-            Gate(name=f"g{i}", run="true", tier=t) for i, t in enumerate(tiers)
-        ),
+        gates=tuple(Gate(name=f"g{i}", run="true", tier=t) for i, t in enumerate(tiers)),
     )
 
 
 def test_default_includes_fast():
     assert [g.tier for g in _proj("fast", "default", "e2e").tier("default")] == [
-        "fast", "default",
+        "fast",
+        "default",
     ]
 
 
@@ -147,9 +146,10 @@ def test_tiers_compose_with_a_comma():
     """`--tier fast,security` is the expression the closed enumeration had no way
     to write, so a project wanting both ran two invocations and remembered
     both."""
-    assert [g.tier for g in _proj("fast", "default", "security", "e2e").tier(
-        "fast,security"
-    )] == ["fast", "security"]
+    assert [g.tier for g in _proj("fast", "default", "security", "e2e").tier("fast,security")] == [
+        "fast",
+        "security",
+    ]
 
 
 def test_whitespace_around_a_comma_is_tolerated():
@@ -157,9 +157,11 @@ def test_whitespace_around_a_comma_is_tolerated():
 
 
 def test_a_composed_default_still_expands():
-    assert [g.tier for g in _proj("fast", "default", "security").tier(
-        "default,security"
-    )] == ["fast", "default", "security"]
+    assert [g.tier for g in _proj("fast", "default", "security").tier("default,security")] == [
+        "fast",
+        "default",
+        "security",
+    ]
 
 
 def test_an_unknown_tier_is_a_config_error_naming_the_known_ones():

@@ -32,11 +32,13 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802 — BaseHTTPRequestHandler's spelling
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length)
-        RECEIVED.append({
-            "path": self.path,
-            "headers": dict(self.headers),
-            "body": body.decode("utf-8", "replace"),
-        })
+        RECEIVED.append(
+            {
+                "path": self.path,
+                "headers": dict(self.headers),
+                "body": body.decode("utf-8", "replace"),
+            }
+        )
         if self.path == "/fail":
             self.send_response(500)
             self.end_headers()
@@ -67,7 +69,7 @@ def endpoint():
 def _config(tmp_path: Path, notify: str, gates: str = "") -> Path:
     path = tmp_path / "ci.toml"
     path.write_text(
-        f'project = "d"\nschema_version = 8\n'
+        'project = "d"\nschema_version = 8\n'
         + (gates or '[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n')
         + notify,
         encoding="utf-8",
@@ -80,8 +82,10 @@ def test_a_url_in_the_config_is_refused_by_name(tmp_path):
     integration — so writing one into ci.toml commits a secret to the
     repository. `unknown key` does not explain that, so `url` gets its own
     sentence."""
-    path = _config(tmp_path, '[[notify]]\nname = "chat"\nkind = "slack"\n'
-                            'url = "https://hooks.example/T00/B00/secret"\n')
+    path = _config(
+        tmp_path,
+        '[[notify]]\nname = "chat"\nkind = "slack"\nurl = "https://hooks.example/T00/B00/secret"\n',
+    )
     with pytest.raises(ConfigError) as exc:
         load(path)
     assert "`url` is not accepted" in str(exc.value)
@@ -125,25 +129,28 @@ def test_the_kind_and_event_lists_have_one_definition(tmp_path):
 def test_an_unknown_kind_is_refused(tmp_path):
     """A misspelled kind posts a JSON document into a channel expecting plain
     text, which arrives as noise rather than as a notification."""
-    path = _config(tmp_path, '[[notify]]\nname = "chat"\nkind = "slackk"\n'
-                            'token_env = "X"\n')
+    path = _config(tmp_path, '[[notify]]\nname = "chat"\nkind = "slackk"\ntoken_env = "X"\n')
     with pytest.raises(ConfigError) as exc:
         load(path)
     assert "unknown kind" in str(exc.value)
 
 
 def test_an_unknown_event_is_refused(tmp_path):
-    path = _config(tmp_path, '[[notify]]\nname = "c"\nkind = "webhook"\n'
-                            'token_env = "X"\nevents = "sometimes"\n')
+    path = _config(
+        tmp_path,
+        '[[notify]]\nname = "c"\nkind = "webhook"\ntoken_env = "X"\nevents = "sometimes"\n',
+    )
     with pytest.raises(ConfigError) as exc:
         load(path)
     assert "unknown events" in str(exc.value)
 
 
 def test_a_duplicate_name_is_refused(tmp_path):
-    path = _config(tmp_path,
-                   '[[notify]]\nname = "c"\nkind = "webhook"\ntoken_env = "X"\n'
-                   '[[notify]]\nname = "c"\nkind = "webhook"\ntoken_env = "Y"\n')
+    path = _config(
+        tmp_path,
+        '[[notify]]\nname = "c"\nkind = "webhook"\ntoken_env = "X"\n'
+        '[[notify]]\nname = "c"\nkind = "webhook"\ntoken_env = "Y"\n',
+    )
     with pytest.raises(ConfigError) as exc:
         load(path)
     assert "duplicate notify name" in str(exc.value)
@@ -152,16 +159,18 @@ def test_a_duplicate_name_is_refused(tmp_path):
 def test_a_filter_naming_a_missing_gate_is_refused(tmp_path):
     """A filter naming a gate that does not exist matches nothing, so the
     notification would silently never fire."""
-    path = _config(tmp_path, '[[notify]]\nname = "c"\nkind = "webhook"\n'
-                            'token_env = "X"\ngates = ["nope"]\n')
+    path = _config(
+        tmp_path, '[[notify]]\nname = "c"\nkind = "webhook"\ntoken_env = "X"\ngates = ["nope"]\n'
+    )
     with pytest.raises(ConfigError) as exc:
         load(path)
     assert "not declared" in str(exc.value)
 
 
 def test_an_unknown_notify_key_is_refused(tmp_path):
-    path = _config(tmp_path, '[[notify]]\nname = "c"\nkind = "webhook"\n'
-                            'token_env = "X"\nchannels = ["#x"]\n')
+    path = _config(
+        tmp_path, '[[notify]]\nname = "c"\nkind = "webhook"\ntoken_env = "X"\nchannels = ["#x"]\n'
+    )
     with pytest.raises(ConfigError) as exc:
         load(path)
     assert "unknown key" in str(exc.value)
@@ -208,8 +217,7 @@ def test_a_slack_target_posts_slack_json(endpoint, monkeypatch):
     """Slack takes `{"text": ...}`. A generic JSON document arrives as an
     unrendered blob, which is the notification that gets ignored."""
     monkeypatch.setenv("CI_HOOK", endpoint)
-    send(Target(name="c", kind="slack", token_env="CI_HOOK"),
-         Payload("d", "r1", 1, 1, 1, 0, "t"))
+    send(Target(name="c", kind="slack", token_env="CI_HOOK"), Payload("d", "r1", 1, 1, 1, 0, "t"))
     body = json.loads(RECEIVED[0]["body"])
     assert set(body) == {"text"}, "Slack renders `text`; anything else is a blob"
     assert "1 passed, 1 failed" in body["text"]
@@ -219,8 +227,7 @@ def test_an_ntfy_target_posts_raw_text_with_a_title(endpoint, monkeypatch):
     """ntfy takes the message as the body and the title as a header. A JSON
     document here is posted verbatim into the topic."""
     monkeypatch.setenv("CI_HOOK", endpoint)
-    send(Target(name="c", kind="ntfy", token_env="CI_HOOK"),
-         Payload("d", "r1", 0, 5, 0, 0, "t"))
+    send(Target(name="c", kind="ntfy", token_env="CI_HOOK"), Payload("d", "r1", 0, 5, 0, 0, "t"))
     assert RECEIVED[0]["headers"]["Content-Type"].startswith("text/plain")
     assert "5 passed" in RECEIVED[0]["body"]
     assert not RECEIVED[0]["body"].startswith("{")
@@ -228,8 +235,10 @@ def test_an_ntfy_target_posts_raw_text_with_a_title(endpoint, monkeypatch):
 
 def test_the_title_names_the_project_and_the_verdict(endpoint, monkeypatch):
     monkeypatch.setenv("CI_HOOK", endpoint)
-    send(Target(name="c", kind="webhook", token_env="CI_HOOK"),
-         Payload("myproject", "r1", 0, 7, 0, 0, "t"))
+    send(
+        Target(name="c", kind="webhook", token_env="CI_HOOK"),
+        Payload("myproject", "r1", 0, 7, 0, 0, "t"),
+    )
     assert json.loads(RECEIVED[0]["body"])["title"] == "myproject: 7 passed"
 
 
@@ -242,8 +251,7 @@ def test_an_exit_three_run_does_not_push_a_zero_failed_title(endpoint, monkeypat
     while the exit code did.
     """
     monkeypatch.setenv("CI_HOOK", endpoint)
-    send(Target(name="c", kind="ntfy", token_env="CI_HOOK"),
-         Payload("d", "r1", 3, 0, 0, 3, "t"))
+    send(Target(name="c", kind="ntfy", token_env="CI_HOOK"), Payload("d", "r1", 3, 0, 0, 3, "t"))
     # The body lists every count and the exit code, which is accurate. The title
     # is the single line that stands alone, and it is the one that must not read
     # "0 failed" for a run that verified nothing.
@@ -311,30 +319,37 @@ def test_the_url_is_read_from_the_environment_at_send_time(monkeypatch, endpoint
 
 def test_an_unset_variable_is_reported_not_raised(monkeypatch):
     monkeypatch.delenv("CI_HOOK", raising=False)
-    outcome = send(Target(name="c", kind="webhook", token_env="CI_HOOK"),
-                   Payload("d", "r1", 0, 1, 0, 0, "t"))
+    outcome = send(
+        Target(name="c", kind="webhook", token_env="CI_HOOK"), Payload("d", "r1", 0, 1, 0, 0, "t")
+    )
     assert not outcome.sent and "not set" in outcome.detail
 
 
 def test_an_http_error_is_reported_not_raised(endpoint, monkeypatch):
     """A notifier that raises turns a webhook's outage into the run's failure."""
     monkeypatch.setenv("CI_HOOK", endpoint + "/fail")
-    outcome = send(Target(name="c", kind="webhook", token_env="CI_HOOK"),
-                   Payload("d", "r1", 1, 0, 1, 0, "t"))
+    outcome = send(
+        Target(name="c", kind="webhook", token_env="CI_HOOK"), Payload("d", "r1", 1, 0, 1, 0, "t")
+    )
     assert not outcome.sent and "500" in outcome.detail
 
 
 def test_an_unreachable_host_is_reported_not_raised(monkeypatch):
     monkeypatch.setenv("CI_HOOK", "http://127.0.0.1:1/nope")
-    outcome = send(Target(name="c", kind="webhook", token_env="CI_HOOK"),
-                   Payload("d", "r1", 0, 1, 0, 0, "t"))
+    outcome = send(
+        Target(name="c", kind="webhook", token_env="CI_HOOK"), Payload("d", "r1", 0, 1, 0, 0, "t")
+    )
     assert not outcome.sent and outcome.detail
 
 
 def test_the_report_says_the_verdict_is_unchanged(monkeypatch):
     monkeypatch.delenv("CI_HOOK", raising=False)
-    outcomes = [send(Target(name="c", kind="webhook", token_env="CI_HOOK"),
-                     Payload("d", "r1", 0, 1, 0, 0, "t"))]
+    outcomes = [
+        send(
+            Target(name="c", kind="webhook", token_env="CI_HOOK"),
+            Payload("d", "r1", 0, 1, 0, 0, "t"),
+        )
+    ]
     assert "verdict is unchanged" in report(outcomes)
 
 
@@ -363,10 +378,14 @@ def test_nothing_is_dispatched_when_no_event_matches(tmp_path):
     run_dir = tmp_path / ".ci-runs"
     (run_dir / "r1").mkdir(parents=True)
     (run_dir / "r1" / "manifest.json").write_text(
-        json.dumps({"gates": [], "counts": {}}), encoding="utf-8")
+        json.dumps({"gates": [], "counts": {}}), encoding="utf-8"
+    )
     outcomes = dispatch(
         [Target(name="c", kind="webhook", token_env="X")],
-        run_dir, "r1", project="d", exit_code=0,
+        run_dir,
+        "r1",
+        project="d",
+        exit_code=0,
     )
     assert outcomes == []
     assert "no notification was due" in report(outcomes)
@@ -378,18 +397,27 @@ def test_a_gates_filter_selects_which_output_is_included(tmp_path: Path, endpoin
     monkeypatch.setenv("CI_HOOK", endpoint)
     run_dir = tmp_path / ".ci-runs"
     (run_dir / "r1").mkdir(parents=True)
-    (run_dir / "r1" / "manifest.json").write_text(json.dumps({
-        "tree": "t", "counts": {"passed": 0, "failed": 2, "skipped": 0},
-        "gates": [
-            {"name": "keep", "status": "FAIL", "log": "keep.log"},
-            {"name": "drop", "status": "FAIL", "log": "drop.log"},
-        ],
-    }), encoding="utf-8")
+    (run_dir / "r1" / "manifest.json").write_text(
+        json.dumps(
+            {
+                "tree": "t",
+                "counts": {"passed": 0, "failed": 2, "skipped": 0},
+                "gates": [
+                    {"name": "keep", "status": "FAIL", "log": "keep.log"},
+                    {"name": "drop", "status": "FAIL", "log": "drop.log"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
     (run_dir / "r1" / "keep.log").write_text("KEEP THIS\n", encoding="utf-8")
     (run_dir / "r1" / "drop.log").write_text("DROP THIS\n", encoding="utf-8")
     dispatch(
         [Target(name="c", kind="webhook", token_env="CI_HOOK", gates=("keep",))],
-        run_dir, "r1", project="d", exit_code=1,
+        run_dir,
+        "r1",
+        project="d",
+        exit_code=1,
     )
     body = RECEIVED[0]["body"]
     assert "KEEP THIS" in body and "DROP THIS" not in body
@@ -406,13 +434,25 @@ def test_a_credential_in_a_gate_log_is_masked(tmp_path: Path, endpoint, monkeypa
     run_dir = tmp_path / ".ci-runs"
     (run_dir / "r1").mkdir(parents=True)
     (run_dir / "r1" / "a.log").write_text(
-        "DATABASE_URL=postgresql://u:hunter2@h/db\nboom\n", encoding="utf-8")
-    (run_dir / "r1" / "manifest.json").write_text(json.dumps({
-        "tree": "t", "counts": {"passed": 0, "failed": 1, "skipped": 0},
-        "gates": [{"name": "a", "status": "FAIL", "log": "a.log"}],
-    }), encoding="utf-8")
-    dispatch([Target(name="c", kind="webhook", token_env="CI_HOOK")],
-             run_dir, "r1", project="d", exit_code=1)
+        "DATABASE_URL=postgresql://u:hunter2@h/db\nboom\n", encoding="utf-8"
+    )
+    (run_dir / "r1" / "manifest.json").write_text(
+        json.dumps(
+            {
+                "tree": "t",
+                "counts": {"passed": 0, "failed": 1, "skipped": 0},
+                "gates": [{"name": "a", "status": "FAIL", "log": "a.log"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    dispatch(
+        [Target(name="c", kind="webhook", token_env="CI_HOOK")],
+        run_dir,
+        "r1",
+        project="d",
+        exit_code=1,
+    )
     assert "hunter2" not in RECEIVED[0]["body"]
     assert "u:***@h/db" in RECEIVED[0]["body"]
 
@@ -422,13 +462,25 @@ def test_the_excerpt_is_a_tail_not_the_whole_log(tmp_path: Path, endpoint, monke
     run_dir = tmp_path / ".ci-runs"
     (run_dir / "r1").mkdir(parents=True)
     (run_dir / "r1" / "a.log").write_text(
-        "".join(f"line {n}\n" for n in range(500)), encoding="utf-8")
-    (run_dir / "r1" / "manifest.json").write_text(json.dumps({
-        "tree": "t", "counts": {"passed": 0, "failed": 1, "skipped": 0},
-        "gates": [{"name": "a", "status": "FAIL", "log": "a.log"}],
-    }), encoding="utf-8")
-    dispatch([Target(name="c", kind="webhook", token_env="CI_HOOK")],
-             run_dir, "r1", project="d", exit_code=1)
+        "".join(f"line {n}\n" for n in range(500)), encoding="utf-8"
+    )
+    (run_dir / "r1" / "manifest.json").write_text(
+        json.dumps(
+            {
+                "tree": "t",
+                "counts": {"passed": 0, "failed": 1, "skipped": 0},
+                "gates": [{"name": "a", "status": "FAIL", "log": "a.log"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    dispatch(
+        [Target(name="c", kind="webhook", token_env="CI_HOOK")],
+        run_dir,
+        "r1",
+        project="d",
+        exit_code=1,
+    )
     body = RECEIVED[0]["body"]
     assert "line 499" in body and "line 0\n" not in body
 
@@ -437,7 +489,10 @@ def test_a_missing_manifest_does_not_crash_the_payload(tmp_path: Path):
     from llocal_ci.notify import payload_for
 
     payload = payload_for(
-        tmp_path / ".ci-runs", "nope", project="d", exit_code=1,
+        tmp_path / ".ci-runs",
+        "nope",
+        project="d",
+        exit_code=1,
     )
     assert payload.failed == 0 and payload.tree == ""
 
@@ -460,15 +515,26 @@ def test_the_cli_sends_only_when_asked(tmp_path, capsys, endpoint, monkeypatch):
     """`[[notify]]` declares where to send; `--notify` is the decision to send.
     A config section that posts by itself makes every run announce itself."""
     monkeypatch.setenv("CI_HOOK", endpoint)
-    config = _repo(tmp_path, '[[notify]]\nname = "c"\nkind = "webhook"\n'
-                            'token_env = "CI_HOOK"\nevents = "always"\n')
+    config = _repo(
+        tmp_path,
+        '[[notify]]\nname = "c"\nkind = "webhook"\ntoken_env = "CI_HOOK"\nevents = "always"\n',
+    )
     run_dir = tmp_path / ".ci-runs"
     assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir)]) == 0
     capsys.readouterr()
     assert RECEIVED == [], "no --notify, so nothing is sent"
-    assert main([
-        "--config", str(config), "--run-dir", str(run_dir), "--notify",
-    ]) == 0
+    assert (
+        main(
+            [
+                "--config",
+                str(config),
+                "--run-dir",
+                str(run_dir),
+                "--notify",
+            ]
+        )
+        == 0
+    )
     assert len(RECEIVED) == 1
     assert "SENT" in capsys.readouterr().out
 
@@ -478,25 +544,50 @@ def test_a_failed_notification_does_not_change_the_exit_code(tmp_path, capsys, m
     down, and an operator who learns notifications can flip an exit code learns
     to remove the notifications."""
     monkeypatch.setenv("CI_HOOK", "http://127.0.0.1:1/nope")
-    config = _repo(tmp_path, '[[notify]]\nname = "c"\nkind = "webhook"\n'
-                            'token_env = "CI_HOOK"\nevents = "always"\n')
+    config = _repo(
+        tmp_path,
+        '[[notify]]\nname = "c"\nkind = "webhook"\ntoken_env = "CI_HOOK"\nevents = "always"\n',
+    )
     run_dir = tmp_path / ".ci-runs"
-    assert main([
-        "--config", str(config), "--trust", "--run-dir", str(run_dir), "--notify",
-    ]) == 0
+    assert (
+        main(
+            [
+                "--config",
+                str(config),
+                "--trust",
+                "--run-dir",
+                str(run_dir),
+                "--notify",
+            ]
+        )
+        == 0
+    )
     out = capsys.readouterr().out
     assert "NOT SENT" in out
     assert "verdict is unchanged" in out
 
 
-def test_a_failing_run_still_exits_one_with_notifications_on(tmp_path, capsys, endpoint, monkeypatch):
+def test_a_failing_run_still_exits_one_with_notifications_on(
+    tmp_path, capsys, endpoint, monkeypatch
+):
     monkeypatch.setenv("CI_HOOK", endpoint)
-    config = _repo(tmp_path, '[[notify]]\nname = "c"\nkind = "webhook"\n'
-                            'token_env = "CI_HOOK"\n', run="false")
+    config = _repo(
+        tmp_path, '[[notify]]\nname = "c"\nkind = "webhook"\ntoken_env = "CI_HOOK"\n', run="false"
+    )
     run_dir = tmp_path / ".ci-runs"
-    assert main([
-        "--config", str(config), "--trust", "--run-dir", str(run_dir), "--notify",
-    ]) == 1
+    assert (
+        main(
+            [
+                "--config",
+                str(config),
+                "--trust",
+                "--run-dir",
+                str(run_dir),
+                "--notify",
+            ]
+        )
+        == 1
+    )
     assert len(RECEIVED) == 1, "a failing run is what the default event is for"
     assert "FAIL a" in RECEIVED[0]["body"]
 
@@ -505,12 +596,24 @@ def test_the_notification_describes_the_recorded_run(tmp_path, capsys, endpoint,
     """Built from the manifest, so the notification and the record can never
     describe different runs."""
     monkeypatch.setenv("CI_HOOK", endpoint)
-    config = _repo(tmp_path, '[[notify]]\nname = "c"\nkind = "webhook"\n'
-                            'token_env = "CI_HOOK"\nevents = "always"\n')
+    config = _repo(
+        tmp_path,
+        '[[notify]]\nname = "c"\nkind = "webhook"\ntoken_env = "CI_HOOK"\nevents = "always"\n',
+    )
     run_dir = tmp_path / ".ci-runs"
-    assert main([
-        "--config", str(config), "--trust", "--run-dir", str(run_dir), "--notify",
-    ]) == 0
+    assert (
+        main(
+            [
+                "--config",
+                str(config),
+                "--trust",
+                "--run-dir",
+                str(run_dir),
+                "--notify",
+            ]
+        )
+        == 0
+    )
     capsys.readouterr()
     body = json.loads(RECEIVED[0]["body"])
     run_id = sorted(p.name for p in run_dir.iterdir() if p.is_dir())[0]
@@ -520,7 +623,17 @@ def test_the_notification_describes_the_recorded_run(tmp_path, capsys, endpoint,
 def test_an_outcome_with_no_targets_says_so(tmp_path, capsys):
     config = _repo(tmp_path, "")
     run_dir = tmp_path / ".ci-runs"
-    assert main([
-        "--config", str(config), "--trust", "--run-dir", str(run_dir), "--notify",
-    ]) == 0
+    assert (
+        main(
+            [
+                "--config",
+                str(config),
+                "--trust",
+                "--run-dir",
+                str(run_dir),
+                "--notify",
+            ]
+        )
+        == 0
+    )
     assert "RUN   a" in capsys.readouterr().out, "the run still happened"

@@ -204,8 +204,9 @@ def test_a_timeout_is_a_failure_for_the_purpose_of_the_search(tmp_path):
         ["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True
     ).stdout.strip()
     (root / "bad.py").write_text("BAD\n", encoding="utf-8")
-    gate = Gate(name="check", run="grep -q BAD bad.py && sleep 30 || exit 0", tier="fast",
-                timeout=1)
+    gate = Gate(
+        name="check", run="grep -q BAD bad.py && sleep 30 || exit 0", tier="fast", timeout=1
+    )
     result = attribute(_project(root, gate), gate, root, tmp_path / "runs", base=base)
     assert result.implicated == ("bad.py",)
     assert result.probes[1].detail == "timed out"
@@ -279,9 +280,7 @@ def test_a_file_outside_the_probe_budget_is_not_reported_as_cleared(tmp_path):
     (root / "f2.txt").write_text("X\n", encoding="utf-8")
     (root / "f3.txt").write_text("Y\n", encoding="utf-8")
     gate = Gate(name="check", run="grep -q BAD f1.txt && exit 1 || exit 0", tier="fast")
-    result = attribute(
-        _project(root, gate), gate, root, tmp_path / "runs", base=base, budget=1
-    )
+    result = attribute(_project(root, gate), gate, root, tmp_path / "runs", base=base, budget=1)
     assert result.implicated == ("f1.txt",)
     assert "f2.txt" in result.cleared, "f2 was probed alone and passed"
     assert "f3.txt" not in result.cleared, "f3 was never applied in any probe"
@@ -303,11 +302,24 @@ def test_the_cli_returns_two_when_nothing_could_be_attributed(tmp_path, capsys):
     root = _repo(tmp_path, {"bad.py": "OK\n"})
     (root / "ci.toml").write_text(
         'project = "d"\nschema_version = 11\n'
-        '[[gates]]\nname = "check"\nrun = "grep -q BAD bad.py && exit 1 || exit 0"\ntier = "fast"\n',
+        '[[gates]]\nname = "check"\n'
+        'run = "grep -q BAD bad.py && exit 1 || exit 0"\ntier = "fast"\n',
         encoding="utf-8",
     )
-    assert main(["--config", str(root / "ci.toml"), "--trust",
-                 "--attribute", "HEAD", "--run-dir", str(tmp_path / "runs")]) == 2
+    assert (
+        main(
+            [
+                "--config",
+                str(root / "ci.toml"),
+                "--trust",
+                "--attribute",
+                "HEAD",
+                "--run-dir",
+                str(tmp_path / "runs"),
+            ]
+        )
+        == 2
+    )
     assert "NOT ATTRIBUTED" in capsys.readouterr().out
 
 
@@ -322,13 +334,26 @@ def test_the_cli_attributes_a_real_regression(tmp_path, capsys):
     (root / "other.py").write_text("x\n", encoding="utf-8")
     (root / "ci.toml").write_text(
         'project = "d"\nschema_version = 11\n'
-        '[[gates]]\nname = "check"\nrun = "grep -q BAD bad.py && exit 1 || exit 0"\ntier = "fast"\n',
+        '[[gates]]\nname = "check"\n'
+        'run = "grep -q BAD bad.py && exit 1 || exit 0"\ntier = "fast"\n',
         encoding="utf-8",
     )
     _git(root, "add", "-A")
     _git(root, "commit", "-qm", "config")
-    assert main(["--config", str(root / "ci.toml"), "--trust",
-                 "--attribute", base, "--run-dir", str(tmp_path / "runs")]) == 0
+    assert (
+        main(
+            [
+                "--config",
+                str(root / "ci.toml"),
+                "--trust",
+                "--attribute",
+                base,
+                "--run-dir",
+                str(tmp_path / "runs"),
+            ]
+        )
+        == 0
+    )
     assert "fails iff bad.py" in capsys.readouterr().out
 
 

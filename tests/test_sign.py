@@ -357,8 +357,7 @@ def _repo(tmp_path: Path) -> Path:
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     config = tmp_path / "ci.toml"
     config.write_text(
-        'project = "d"\nschema_version = 9\n'
-        '[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
+        'project = "d"\nschema_version = 9\n[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
         encoding="utf-8",
     )
     return config
@@ -480,8 +479,7 @@ def test_signing_does_not_change_the_exit_code_of_a_failing_run(tmp_path, capsys
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     config = tmp_path / "ci.toml"
     config.write_text(
-        'project = "d"\nschema_version = 9\n'
-        '[[gates]]\nname = "a"\nrun = "false"\ntier = "fast"\n',
+        'project = "d"\nschema_version = 9\n[[gates]]\nname = "a"\nrun = "false"\ntier = "fast"\n',
         encoding="utf-8",
     )
     run_dir = tmp_path / ".ci-runs"

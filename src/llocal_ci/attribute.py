@@ -34,12 +34,12 @@ import shutil
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
-from .config import Gate, Project
 from . import sandbox
+from .config import Gate, Project
 from .runner import DEFAULT_TIMEOUT, GuardedRefusal, _kill_group, gate_environment
 from .select import changed_files
 
@@ -178,8 +178,10 @@ def attribute(
     changed = changed_files(root, base)
     if changed is None:
         return Attribution(
-            gate.name, base, reason=f"cannot compute a diff against {base!r}: not a repository, "
-            "or the revision is unknown"
+            gate.name,
+            base,
+            reason=f"cannot compute a diff against {base!r}: not a repository, "
+            "or the revision is unknown",
         )
     # A file deleted by the change cannot be "applied" onto the base tree. Left
     # out of the search and named in the reason, because silently dropping it
@@ -312,7 +314,9 @@ def attribute(
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def _search(probe: Callable[[tuple[str, ...]], bool], candidates: tuple[str, ...]) -> tuple[tuple[str, ...], str]:
+def _search(
+    probe: Callable[[tuple[str, ...]], bool], candidates: tuple[str, ...]
+) -> tuple[tuple[str, ...], str]:
     """Halve the candidate set until one file, or until neither half reproduces.
 
     The recursion's invariant is that `candidates` fails. Each step splits it

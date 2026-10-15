@@ -119,12 +119,7 @@ def test_an_acknowledgement_does_not_cover_the_next_line(tmp_path):
     """
     root = _repo(
         tmp_path,
-        {
-            "t.py": (
-                f'OLD = "{PROD}"  # ci-dsn-ok: refused input\n'
-                f'NEW = "{PROD}"\n'
-            )
-        },
+        {"t.py": (f'OLD = "{PROD}"  # ci-dsn-ok: refused input\nNEW = "{PROD}"\n')},
     )
     findings = scan(root, project="wakili")
     assert [f.line for f in findings] == [2]

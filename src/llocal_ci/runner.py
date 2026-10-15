@@ -28,20 +28,20 @@ import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import UTC
 from pathlib import Path
 from threading import Lock
 
 from . import cache, requires, sandbox
+from .config import Gate, Project
+from .guard import GuardError, guard_dsn
+from .registry import Decision
 from .schedule import schedule
 
 #: Guards the log-name allocator, which two concurrent gates can otherwise
 #: interleave: both sanitise to the same name, both see it free, one log
 #: overwrites the other.
 _log_lock = Lock()
-
-from .config import Gate, Project
-from .guard import GuardError, guard_dsn
-from .registry import Decision
 
 #: Variables the runner exports, and which must pass the guard. A project may
 #: add more through `[env]`, but these are the ones a schema-mutating gate
@@ -461,9 +461,7 @@ def build_env(project: Project, gate_env: dict[str, str]) -> dict[str, str]:
     prefix step.
     """
     inherited = {
-        key: os.environ[key]
-        for key in (*ENV_ALLOWLIST, *LOADER_VARS)
-        if key in os.environ
+        key: os.environ[key] for key in (*ENV_ALLOWLIST, *LOADER_VARS) if key in os.environ
     }
     merged = {**inherited, **project.env, **gate_env}
     merged.setdefault("ENVIRONMENT", "test")
@@ -569,12 +567,6 @@ def run_gates(
     status is `UNSTABLE` for any fraction below 1, and it fails the run, because
     a gate whose verdict is a coin flip is not evidence either way.
     """
-    def say(line: str) -> None:
-        # `events` implies quiet: one JSON object per line is not a format that
-        # tolerates prose interleaved with it, and a consumer that has to skip
-        # human lines to parse the stream is a consumer that will get it wrong.
-        if not quiet and not events:
-            print(line)
     prepare_run_dir(run_dir)
 
     root = project.source.parent if project.source else None
@@ -594,10 +586,12 @@ def run_gates(
     for decision in gates:
         if not decision.run:
             say(f"  SKIP  {decision.gate.name}: {decision.reason}")
-            outcome.results.append(
-                Result(decision.gate.name, "SKIP", 0.0, reason=decision.reason)
+            outcome.results.append(Result(decision.gate.name, "SKIP", 0.0, reason=decision.reason))
+            _emit(
+                events,
+                {"event": "skip", "gate": decision.gate.name, "reason": decision.reason},
+                sink=sink,
             )
-            _emit(events, {"event": "skip", "gate": decision.gate.name, "reason": decision.reason}, sink=sink)
 
     # Sequential is the default: it is deterministic, its output is readable,
     # and the resource leases below make concurrency safe rather than making it
@@ -627,11 +621,22 @@ def run_gates(
             continue
         if len(wave) == 1:
             result = _execute(
-                project, wave[0], repeat=repeat, logs_dir=logs_dir, taken=taken_logs,
-                say=say, events=events, canary=canary, sink=sink,
-                cache_dir=cache_dir, root=root, use_cache=use_cache,
-                run_clock=run_clock, observed=observed,
-                history_dir=run_dir, adaptive=adaptive,
+                project,
+                wave[0],
+                repeat=repeat,
+                logs_dir=logs_dir,
+                taken=taken_logs,
+                say=say,
+                events=events,
+                canary=canary,
+                sink=sink,
+                cache_dir=cache_dir,
+                root=root,
+                use_cache=use_cache,
+                run_clock=run_clock,
+                observed=observed,
+                history_dir=run_dir,
+                adaptive=adaptive,
             )
             outcome.results.append(result)
             stop = fail_fast and result.status == "FAIL"
@@ -639,11 +644,23 @@ def run_gates(
         with ThreadPoolExecutor(max_workers=len(wave)) as pool:
             futures = {
                 pool.submit(
-                    _execute, project, d, repeat=repeat, logs_dir=logs_dir,
-                    taken=taken_logs, say=say, events=events, canary=canary, sink=sink,
-                    cache_dir=cache_dir, root=root, use_cache=use_cache,
-                    run_clock=run_clock, observed=observed,
-                    history_dir=run_dir, adaptive=adaptive,
+                    _execute,
+                    project,
+                    d,
+                    repeat=repeat,
+                    logs_dir=logs_dir,
+                    taken=taken_logs,
+                    say=say,
+                    events=events,
+                    canary=canary,
+                    sink=sink,
+                    cache_dir=cache_dir,
+                    root=root,
+                    use_cache=use_cache,
+                    run_clock=run_clock,
+                    observed=observed,
+                    history_dir=run_dir,
+                    adaptive=adaptive,
                 ): d
                 for d in wave
             }
@@ -700,9 +717,11 @@ def _printer(quiet: bool, events: bool):
     interleaved with it, and a consumer that has to skip human lines to parse
     the stream is a consumer that will get it wrong.
     """
+
     def say(line: str) -> None:
         if not quiet and not events:
             print(line, flush=True)
+
     return say
 
 
@@ -710,7 +729,7 @@ def _printer(quiet: bool, events: bool):
 #: `guard.ALWAYS_PROTECTED` refuses unconditionally — so the canary does not
 #: depend on the project's denylist being configured, and a project that sets
 #: `CI_PROTECTED_DATABASES` to something narrow cannot make it pass by accident.
-CANARY_DSN = "postgresql://canary:canary@127.0.0.1:1/postgres"
+CANARY_DSN = "postgresql://canary:canary@127.0.0.1:1/postgres"  # ci-dsn-ok: never connected
 
 
 def canary_guard(project: Project, decisions: list[Decision]) -> list[Result]:
@@ -745,14 +764,18 @@ def canary_guard(project: Project, decisions: list[Decision]) -> list[Result]:
         except GuardError:
             results.append(
                 Result(
-                    gate.name, "PASS", 0.0,
+                    gate.name,
+                    "PASS",
+                    0.0,
                     detail="guard refused the planted protected DSN",
                 )
             )
             continue
         results.append(
             Result(
-                gate.name, "FAIL", 0.0,
+                gate.name,
+                "FAIL",
+                0.0,
                 detail=(
                     "guard did NOT refuse a DSN naming the protected database — the "
                     "guard is not applied on this gate's path"
@@ -808,11 +831,21 @@ def _execute(
     """
     if repeat <= 1:
         return execute_gate(
-            project, decision, logs_dir=logs_dir, taken=taken,
-            say=say, events=events, canary=canary,
-            cache_dir=cache_dir, root=root, use_cache=use_cache,
-            run_clock=run_clock, observed=observed, sink=sink,
-            history_dir=history_dir, adaptive=adaptive,
+            project,
+            decision,
+            logs_dir=logs_dir,
+            taken=taken,
+            say=say,
+            events=events,
+            canary=canary,
+            cache_dir=cache_dir,
+            root=root,
+            use_cache=use_cache,
+            run_clock=run_clock,
+            observed=observed,
+            sink=sink,
+            history_dir=history_dir,
+            adaptive=adaptive,
         )
 
     gate = decision.gate
@@ -822,11 +855,22 @@ def _execute(
     # question is about the distribution of *this* tree's outcomes.
     runs = [
         execute_gate(
-            project, decision, logs_dir=logs_dir, taken=taken,
-            say=say, events=events, canary=canary,
-            cache_dir=cache_dir, root=root, use_cache=False,
-            run_clock=run_clock, label=f".r{i + 1}", observed=observed, sink=sink,
-            history_dir=history_dir, adaptive=adaptive,
+            project,
+            decision,
+            logs_dir=logs_dir,
+            taken=taken,
+            say=say,
+            events=events,
+            canary=canary,
+            cache_dir=cache_dir,
+            root=root,
+            use_cache=False,
+            run_clock=run_clock,
+            label=f".r{i + 1}",
+            observed=observed,
+            sink=sink,
+            history_dir=history_dir,
+            adaptive=adaptive,
         )
         for i in range(repeat)
     ]
@@ -840,18 +884,46 @@ def _execute(
     detail = f"{passed}/{repeat} runs passed (stability {stability:.2f})"
     if stability == 1.0:
         say(f"  PASS  {gate.name} — stable: {detail}")
-        _emit(events, {"event": "pass", "gate": gate.name, "seconds": round(seconds, 3),
-                       "repeat": repeat, "stability": 1.0}, sink=sink)
+        _emit(
+            events,
+            {
+                "event": "pass",
+                "gate": gate.name,
+                "seconds": round(seconds, 3),
+                "repeat": repeat,
+                "stability": 1.0,
+            },
+            sink=sink,
+        )
         return Result(
-            gate.name, "PASS", seconds, log=runs[0].log, attempts=repeat,
-            detail=detail, inputs=runs[0].inputs,
+            gate.name,
+            "PASS",
+            seconds,
+            log=runs[0].log,
+            attempts=repeat,
+            detail=detail,
+            inputs=runs[0].inputs,
         )
     say(f"  UNSTABLE {gate.name} — {detail}")
-    _emit(events, {"event": "unstable", "gate": gate.name, "seconds": round(seconds, 3),
-                   "repeat": repeat, "stability": stability}, sink=sink)
+    _emit(
+        events,
+        {
+            "event": "unstable",
+            "gate": gate.name,
+            "seconds": round(seconds, 3),
+            "repeat": repeat,
+            "stability": stability,
+        },
+        sink=sink,
+    )
     return Result(
-        gate.name, "UNSTABLE", seconds, log=failing.log if failing else None,
-        attempts=repeat, detail=detail, inputs=runs[0].inputs,
+        gate.name,
+        "UNSTABLE",
+        seconds,
+        log=failing.log if failing else None,
+        attempts=repeat,
+        detail=detail,
+        inputs=runs[0].inputs,
     )
 
 
@@ -949,7 +1021,11 @@ def execute_gate(
                 },
             )
             return Result(
-                gate.name, "FAIL", 0.0, detail=detail, inputs=inputs,
+                gate.name,
+                "FAIL",
+                0.0,
+                detail=detail,
+                inputs=inputs,
                 requirements=resolved,
             )
 
@@ -959,17 +1035,10 @@ def execute_gate(
     # The sandbox plan is deliberately *not* hoisted above this — a plan is
     # recomputed on every execution anyway, and hoisting it would run the
     # platform probe on a gate that is about to be served from the cache.
-    if (
-        use_cache
-        and not canary
-        and cache_dir is not None
-        and root is not None
-    ):
+    if use_cache and not canary and cache_dir is not None and root is not None:
         hit = cache.lookup(cache_dir, root, gate, reads, gate_env)
         if hit is not None:
-            say(
-                f"  CACHED {gate.name} — unchanged inputs, {hit.status} in a previous run"
-            )
+            say(f"  CACHED {gate.name} — unchanged inputs, {hit.status} in a previous run")
             _emit(
                 events,
                 {"event": "cached", "gate": gate.name, "status": hit.status, "from": hit.when},
@@ -1006,7 +1075,11 @@ def execute_gate(
         if origin != "default":
             say(f"        timeout {timeout:g}s — {origin}")
     say(f"  RUN   {gate.name} — {gate.proves or gate.run}")
-    _emit(events, {"event": "start", "gate": gate.name, "command": command, "timeout": timeout}, sink=sink)
+    _emit(
+        events,
+        {"event": "start", "gate": gate.name, "command": command, "timeout": timeout},
+        sink=sink,
+    )
     started = time.monotonic()
     offset = started - run_clock if run_clock else 0.0
     attempts = 0
@@ -1044,29 +1117,62 @@ def execute_gate(
             # the tree had not changed — so the second run was *cleaner* than
             # the first for no reason but repetition.
             cache.store(
-                cache_dir, root, gate,
-                cache.Entry("", gate.name, "FLAKY", f"flaky (passed on attempt {attempts})",
-                            elapsed, _utcnow()),
-                reads, gate_env,
+                cache_dir,
+                root,
+                gate,
+                cache.Entry(
+                    "",
+                    gate.name,
+                    "FLAKY",
+                    f"flaky (passed on attempt {attempts})",
+                    elapsed,
+                    _utcnow(),
+                ),
+                reads,
+                gate_env,
             )
         return Result(
-            gate.name, "FLAKY", elapsed, log=log, attempts=attempts,
+            gate.name,
+            "FLAKY",
+            elapsed,
+            log=log,
+            attempts=attempts,
             detail=f"failed ({first_failure}) then passed on attempt {attempts}",
-            start_offset=offset, inputs=inputs, requirements=resolved,
+            start_offset=offset,
+            inputs=inputs,
+            requirements=resolved,
         )
     if timed_out:
         excused = _quarantine(gate)
         say(
-            f"  QUARANTINED {gate.name} (timeout after {timeout:.0f}s, excused until "
-            f"{excused})" if excused else f"  FAIL  {gate.name} (timeout after {timeout:.0f}s)"
+            f"  QUARANTINED {gate.name} (timeout after {timeout:.0f}s, excused until {excused})"
+            if excused
+            else f"  FAIL  {gate.name} (timeout after {timeout:.0f}s)"
         )
         say(f"        log: {log}")
-        _emit(events, {"event": "fail", "gate": gate.name, "seconds": elapsed, "timed_out": True,
-                       "quarantined_until": excused, "tail": redact_log(_tail(log))}, sink=sink)
+        _emit(
+            events,
+            {
+                "event": "fail",
+                "gate": gate.name,
+                "seconds": elapsed,
+                "timed_out": True,
+                "quarantined_until": excused,
+                "tail": redact_log(_tail(log)),
+            },
+            sink=sink,
+        )
         return Result(
-            gate.name, "FAIL", elapsed, log=log, attempts=attempts,
-            detail=f"timeout after {timeout:.0f}s", timed_out=True,
-            start_offset=offset, quarantined_until=excused, inputs=inputs,
+            gate.name,
+            "FAIL",
+            elapsed,
+            log=log,
+            attempts=attempts,
+            detail=f"timeout after {timeout:.0f}s",
+            timed_out=True,
+            start_offset=offset,
+            quarantined_until=excused,
+            inputs=inputs,
             requirements=resolved,
         )
     if returncode == 0:
@@ -1074,13 +1180,22 @@ def execute_gate(
         _emit(events, {"event": "pass", "gate": gate.name, "seconds": round(elapsed, 3)}, sink=sink)
         if cache_dir is not None and root is not None:
             cache.store(
-                cache_dir, root, gate,
+                cache_dir,
+                root,
+                gate,
                 cache.Entry("", gate.name, "PASS", "", elapsed, _utcnow()),
-                reads, gate_env,
+                reads,
+                gate_env,
             )
         return Result(
-            gate.name, "PASS", elapsed, log=log, attempts=attempts,
-            start_offset=offset, inputs=inputs, requirements=resolved,
+            gate.name,
+            "PASS",
+            elapsed,
+            log=log,
+            attempts=attempts,
+            start_offset=offset,
+            inputs=inputs,
+            requirements=resolved,
         )
 
     # A breach is a fact about the gate's behaviour, not about the tree, and it
@@ -1110,17 +1225,35 @@ def execute_gate(
     tail = redact_log(_tail(log))
     if tail:
         say("        " + "\n        ".join(tail.splitlines()))
-    _emit(events, {"event": "fail", "gate": gate.name, "seconds": round(elapsed, 3),
-                   "exit": returncode, "quarantined_until": excused,
-                   "contract_breach": breach, "tail": tail}, sink=sink)
+    _emit(
+        events,
+        {
+            "event": "fail",
+            "gate": gate.name,
+            "seconds": round(elapsed, 3),
+            "exit": returncode,
+            "quarantined_until": excused,
+            "contract_breach": breach,
+            "tail": tail,
+        },
+        sink=sink,
+    )
     return Result(
-        gate.name, "FAIL", elapsed, log=log, attempts=attempts,
+        gate.name,
+        "FAIL",
+        elapsed,
+        log=log,
+        attempts=attempts,
         detail=(
             f"exit {returncode} outside declared exits {list(gate.exits)}"
-            if breach else f"exit {returncode}"
+            if breach
+            else f"exit {returncode}"
         ),
-        start_offset=offset, quarantined_until=excused, contract_breach=breach,
-        inputs=inputs, requirements=resolved,
+        start_offset=offset,
+        quarantined_until=excused,
+        contract_breach=breach,
+        inputs=inputs,
+        requirements=resolved,
     )
 
 
@@ -1161,9 +1294,9 @@ def _attempt(
 
 
 def _utcnow() -> str:
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _new_run_id(root: Path | None) -> str:
@@ -1172,9 +1305,9 @@ def _new_run_id(root: Path | None) -> str:
     The tree hash — not the commit — is the identity of what was verified: a
     run on a dirty tree verified something no commit describes.
     """
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
     return f"{stamp}-{tree_hash(root)}"
 
 
@@ -1385,10 +1518,7 @@ def summarize(run: Run, history_dir: Path | None = None, gates: tuple = ()) -> N
     print()
     print("=" * 60)
     unexcused = [r for r in run.failed if not r.quarantined_until]
-    line = (
-        f"  {len(run.passed)} passed, {len(unexcused)} failed, "
-        f"{len(run.skipped)} skipped"
-    )
+    line = f"  {len(run.passed)} passed, {len(unexcused)} failed, {len(run.skipped)} skipped"
     if run.quarantined:
         line += f", {len(run.quarantined)} quarantined"
     if run.cached:
@@ -1478,8 +1608,10 @@ def _warn_slow(history_dir: Path, run: Run, gates: tuple = ()) -> None:
     if slow:
         print(f"  SLOWER THAN USUAL ({len(slow)}):")
         for name, stats in sorted(slow.items()):
-            print(f"    - {name}: {stats['latest']:.1f}s vs p95 {stats['p95']:.1f}s "
-                  f"({stats['factor']:.1f}x)")
+            print(
+                f"    - {name}: {stats['latest']:.1f}s vs p95 {stats['p95']:.1f}s "
+                f"({stats['factor']:.1f}x)"
+            )
 
     # F46, the predictive half: what the current numbers imply for the next run
     # against a declared bound. A gate already at 90% of its timeout is one

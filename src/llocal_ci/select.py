@@ -65,12 +65,15 @@ def changed_files(root: Path, base: str) -> list[str] | None:
     the revision is resolved before anything is diffed and an unresolvable one
     returns `None` with no command run.
     """
-    if subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"],
-        cwd=root,
-        capture_output=True,
-        check=False,
-    ).returncode != 0:
+    if (
+        subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"],
+            cwd=root,
+            capture_output=True,
+            check=False,
+        ).returncode
+        != 0
+    ):
         return None
     answered = False
     found: set[str] = set()

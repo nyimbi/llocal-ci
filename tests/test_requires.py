@@ -98,9 +98,7 @@ def test_a_requires_entry_parses(tmp_path):
         encoding="utf-8",
     )
     project = load(tmp_path / "ci.toml")
-    assert project.gates[0].requires == (
-        Requirement(repo="../lib", gate="types", sha="a1b2c3d"),
-    )
+    assert project.gates[0].requires == (Requirement(repo="../lib", gate="types", sha="a1b2c3d"),)
 
 
 def test_requires_needs_schema_11(tmp_path):
@@ -184,9 +182,7 @@ def test_the_wrong_commit_does_not_satisfy(tmp_path):
     _manifest(other, gates=[{"name": "types", "status": "PASS"}])
     stale = _head(other)
     # Pin a commit that is not the one the manifest records.
-    found = requires.check(
-        (Requirement(repo="lib", gate="types", sha="0" * 40),), root=tmp_path
-    )
+    found = requires.check((Requirement(repo="lib", gate="types", sha="0" * 40),), root=tmp_path)
     assert not found[0].ok
     assert stale[:12] in found[0].detail  # names what it does have
 
@@ -213,9 +209,7 @@ def test_a_run_recording_no_commit_says_so(tmp_path):
     """Manifests written before commit recording existed have no `commit`."""
     other = _repo(tmp_path / "lib", {"a.py": "x = 1\n"})
     _manifest(other, gates=[{"name": "types", "status": "PASS"}], commit="")
-    found = requires.check(
-        (Requirement(repo="lib", gate="types", sha="a1b2c3d"),), root=tmp_path
-    )
+    found = requires.check((Requirement(repo="lib", gate="types", sha="a1b2c3d"),), root=tmp_path)
     assert not found[0].ok
     assert "no commit at all" in found[0].detail
 
@@ -238,11 +232,7 @@ def test_a_named_signer_refuses_an_unsigned_manifest(tmp_path):
     other = _repo(tmp_path / "lib", {"a.py": "x = 1\n"})
     _manifest(other, gates=[{"name": "types", "status": "PASS"}])
     found = requires.check(
-        (
-            Requirement(
-                repo="lib", gate="types", sha=_head(other)[:8], signer="deadbeef"
-            ),
-        ),
+        (Requirement(repo="lib", gate="types", sha=_head(other)[:8], signer="deadbeef"),),
         root=tmp_path,
     )
     assert not found[0].ok
@@ -288,11 +278,7 @@ def test_a_signed_manifest_satisfies_a_named_signer(tmp_path, monkeypatch):
     path.write_text(json.dumps(sign.sign(document), indent=2), encoding="utf-8")
 
     found = requires.check(
-        (
-            Requirement(
-                repo="lib", gate="types", sha=_head(other)[:8], signer=fingerprint
-            ),
-        ),
+        (Requirement(repo="lib", gate="types", sha=_head(other)[:8], signer=fingerprint),),
         root=tmp_path,
     )
     assert found[0].ok, found[0].detail
@@ -333,9 +319,7 @@ def test_an_unmet_requirement_fails_the_gate_and_runs_nothing(tmp_path):
         requires=(Requirement(repo="../nowhere", gate="types", sha="a1b2c3d"),),
     )
     project = _project(tmp_path, (gate,))
-    run = run_gates(
-        project, decide((gate,), probe=lambda _: True), run_dir=tmp_path / "runs"
-    )
+    run = run_gates(project, decide((gate,), probe=lambda _: True), run_dir=tmp_path / "runs")
     assert run.exit_code() == 1
     assert [r.status for r in run.results] == ["FAIL"]
     assert not marker.exists(), "the command ran despite an unmet requirement"
@@ -351,9 +335,7 @@ def test_a_met_requirement_lets_the_gate_run(tmp_path):
         requires=(Requirement(repo="lib", gate="types", sha=_head(other)[:8]),),
     )
     project = _project(tmp_path, (gate,))
-    run = run_gates(
-        project, decide((gate,), probe=lambda _: True), run_dir=tmp_path / "runs"
-    )
+    run = run_gates(project, decide((gate,), probe=lambda _: True), run_dir=tmp_path / "runs")
     assert run.exit_code() == 0, [r.detail for r in run.results]
     assert marker.exists()
     # The evidence is recorded on the result, so a manifest says which commit of

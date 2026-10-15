@@ -8,3 +8,7 @@ build/
 
 # Run history: logs, manifests, the cache. Evidence about a machine, not source.
 .ci-runs/
+
+# A code-search index built over this working tree. Local to whoever built it,
+# and it holds a copy of every source file in a format nothing here reads.
+.zvec-grep/

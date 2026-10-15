@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
@@ -102,7 +101,7 @@ def test_a_misspelled_key_is_refused(tmp_path):
     path = tmp_path / "ci.toml"
     path.write_text(
         'project = "d"\n[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n'
-        'denies_network = true\n',
+        "denies_network = true\n",
         encoding="utf-8",
     )
     with pytest.raises(ConfigError) as exc:

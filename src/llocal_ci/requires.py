@@ -115,7 +115,8 @@ class Evidence:
 
     def line(self) -> str:
         mark = "ok  " if self.ok else "MISS"
-        return f"  {mark} {self.requirement.repo}:{self.requirement.gate}@{self.requirement.sha} — {self.detail}"
+        req = self.requirement
+        return f"  {mark} {req.repo}:{req.gate}@{req.sha} — {self.detail}"
 
 
 def _short(commits: list[str]) -> str:
@@ -132,9 +133,7 @@ def _status_of(row: dict, gate: str) -> str | None:
     return None
 
 
-def _signature(
-    row: dict, requirement: Requirement, path: Path
-) -> tuple[bool, str, str]:
+def _signature(row: dict, requirement: Requirement, path: Path) -> tuple[bool, str, str]:
     """Whether the manifest's signature satisfies the requirement.
 
     Returns `(ok, detail, signer)`. The detail is the refusal's wording when it
@@ -155,10 +154,14 @@ def _signature(
     signed = isinstance(block, dict) and bool(block.get("value"))
     if not signed:
         if requirement.signer:
-            return False, (
-                f"the requirement names signer {requirement.signer} but {path} "
-                "carries no signature, so nothing ties it to that key"
-            ), ""
+            return (
+                False,
+                (
+                    f"the requirement names signer {requirement.signer} but {path} "
+                    "carries no signature, so nothing ties it to that key"
+                ),
+                "",
+            )
         return True, "", ""
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
@@ -184,10 +187,14 @@ def _signature(
     block = document.get(sign.SIG_FIELD)
     found = str(block.get("fingerprint") or "") if isinstance(block, dict) else ""
     if requirement.signer and found != requirement.signer:
-        return False, (
-            f"the requirement names signer {requirement.signer} but {path} was "
-            f"signed by {found or 'an unnamed key'}"
-        ), ""
+        return (
+            False,
+            (
+                f"the requirement names signer {requirement.signer} but {path} was "
+                f"signed by {found or 'an unnamed key'}"
+            ),
+            "",
+        )
     return True, "", found
 
 
@@ -206,9 +213,7 @@ def resolve(requirement: Requirement, *, root: Path) -> Evidence:
         )
     rows = _manifests(run_dir)
     if not rows:
-        return Evidence(
-            requirement, ok=False, detail=f"{requirement.repo} has no recorded run"
-        )
+        return Evidence(requirement, ok=False, detail=f"{requirement.repo} has no recorded run")
     recorded = [str(r.get("commit") or "") for r in rows]
     pinned = [r for r in rows if str(r.get("commit") or "").startswith(requirement.sha)]
     if not pinned:

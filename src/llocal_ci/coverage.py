@@ -160,7 +160,7 @@ def _window(left: list[tuple[str, str]], right: list[tuple[str, str]]) -> Window
     right_by_run = dict(right)
     shared = sorted(set(left_by_run) & set(right_by_run))
     transitions = moved = together = 0
-    for previous, current in zip(shared, shared[1:]):
+    for previous, current in zip(shared, shared[1:], strict=False):
         transitions += 1
         moved_left = left_by_run[current] != left_by_run[previous]
         moved_right = right_by_run[current] != right_by_run[previous]
@@ -240,9 +240,7 @@ def holes(
     return out
 
 
-def examined_pairs(
-    run_dir: Path, claims: dict[str, str], *, min_support: int = MIN_SUPPORT
-) -> int:
+def examined_pairs(run_dir: Path, claims: dict[str, str], *, min_support: int = MIN_SUPPORT) -> int:
     """How many same-claim pairs had enough shared history to be compared.
 
     The denominator for `report`, and the reason a quiet report is readable: a
@@ -297,8 +295,7 @@ def report(found: list[Hole], *, examined: int = 0) -> str:
             "the same jurisdiction have watched at least one change together."
         )
     lines = [
-        "COVERAGE HOLES — gates claiming the same jurisdiction, never watching "
-        "the same change:",
+        "COVERAGE HOLES — gates claiming the same jurisdiction, never watching the same change:",
         "",
     ]
     for hole in found:

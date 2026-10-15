@@ -355,7 +355,9 @@ def map_failure(
         )
         return result
 
-    ordered = sorted(by_file.items(), key=lambda item: (len(found) and _first_index(found, item[0]), item[0]))
+    ordered = sorted(
+        by_file.items(), key=lambda item: (len(found) and _first_index(found, item[0]), item[0])
+    )
     kept, over = ordered[:max_files], ordered[max_files:]
     result.dropped = [name for name, _ in over]
     for name, lines in kept:
@@ -439,5 +441,7 @@ def report(mapping: Mapping) -> str:
             f"were not blamed: {'; '.join(mapping.ambiguous[:3])}"
         )
     if mapping.dropped:
-        lines.append(f"  {len(mapping.dropped)} file(s) past the {MAX_FILES}-file cap were not blamed")
+        lines.append(
+            f"  {len(mapping.dropped)} file(s) past the {MAX_FILES}-file cap were not blamed"
+        )
     return "\n".join(lines)

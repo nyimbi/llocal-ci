@@ -267,7 +267,7 @@ def test_a_gate_that_actually_checks_the_source_discriminates(tmp_path):
     is a true finding about an import-only gate, not a defect in the campaign.
     """
     result = _campaign(
-        tmp_path, 'python3 -c "import a; assert a.classify(11) == \'big\'"', budget=8
+        tmp_path, "python3 -c \"import a; assert a.classify(11) == 'big'\"", budget=8
     )
     assert len(result.tested) == len(_candidates(SOURCE, "a.py")[:8])
     assert 0.0 < result.score < 1.0, result.score
@@ -285,9 +285,7 @@ def test_mutations_do_not_compound(tmp_path):
         HEAD + '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n', encoding="utf-8"
     )
     project = load(config)
-    campaign(
-        project, _gate(run="true", touches=("a.py",)), tmp_path, tmp_path / "r", budget=4
-    )
+    campaign(project, _gate(run="true", touches=("a.py",)), tmp_path, tmp_path / "r", budget=4)
     assert (tmp_path / "a.py").read_text(encoding="utf-8") == SOURCE
 
 
@@ -299,9 +297,7 @@ def test_a_mutant_the_interpreter_cannot_parse_is_not_a_kill(tmp_path):
     original = module._candidates
 
     def broken(source, path):
-        return [
-            (Mutant("compare", path, 1, 0, "==", "!="), "def f(:\n")
-        ]
+        return [(Mutant("compare", path, 1, 0, "==", "!="), "def f(:\n")]
 
     module._candidates = broken
     try:
@@ -356,9 +352,7 @@ def test_the_report_prints_the_surviving_site_and_its_rewrite():
     rather than by re-running anything."""
     result = Campaign(
         "g",
-        (
-            module_outcome(),
-        ),
+        (module_outcome(),),
     )
     text = report([result])
     assert "SURVIVED" in text
@@ -419,7 +413,9 @@ def test_the_cli_exits_zero_when_a_campaign_measured_something(tmp_path, capsys)
     code = _cli(
         tmp_path,
         HEAD + '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\ntouches = ["a.py"]\n',
-        "--mutate", "--mutants", "2",
+        "--mutate",
+        "--mutants",
+        "2",
     )
     assert code == 0
     out = capsys.readouterr().out
@@ -438,11 +434,16 @@ def test_mutate_does_not_demand_a_trusted_config(tmp_path):
     """It runs the gate, but as a read-only mode it reports before the trust
     gate would refuse, so an operator can find out what a gate misses."""
     (tmp_path / "a.py").write_text(SOURCE, encoding="utf-8")
-    assert _cli(
-        tmp_path,
-        HEAD + '[[gates]]\nname = "g"\nrun = "echo hi"\ntier = "fast"\ntouches = ["a.py"]\n',
-        "--mutate", "--mutants", "1",
-    ) == 0
+    assert (
+        _cli(
+            tmp_path,
+            HEAD + '[[gates]]\nname = "g"\nrun = "echo hi"\ntier = "fast"\ntouches = ["a.py"]\n',
+            "--mutate",
+            "--mutants",
+            "1",
+        )
+        == 0
+    )
 
 
 def test_a_campaign_is_bounded_by_the_gate_timeout(tmp_path):
@@ -464,11 +465,13 @@ def test_a_campaign_is_bounded_by_the_gate_timeout(tmp_path):
     result = campaign(
         project,
         _gate(
-            run='grep -q \'if value is None:\' a.py && exit 0; sleep 30',
+            run="grep -q 'if value is None:' a.py && exit 0; sleep 30",
             touches=("a.py",),
             timeout=0.5,
         ),
-        tmp_path, tmp_path / "r", budget=1,
+        tmp_path,
+        tmp_path / "r",
+        budget=1,
     )
     assert result.tested and result.score == 1.0, "a timed-out mutant is a kill"
 
@@ -509,9 +512,7 @@ def test_mutate_refuses_a_dsn_the_ordinary_run_refuses(tmp_path):
     (root / "ci.toml").write_text("", encoding="utf-8")
     (root / "m.py").write_text("def f(a, b):\n    return a == b\n", encoding="utf-8")
     marker = tmp_path / "ran.txt"
-    gate = Gate(
-        name="g", run=f"printf leaked > {marker}", tier="fast", touches=("m.py",)
-    )
+    gate = Gate(name="g", run=f"printf leaked > {marker}", tier="fast", touches=("m.py",))
     project = Project(
         project="demo",
         gates=(gate,),

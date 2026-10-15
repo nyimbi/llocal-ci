@@ -30,9 +30,7 @@ def _run(tmp_path: Path, body: str, *flags: str) -> int:
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     config = tmp_path / "ci.toml"
     config.write_text(body, encoding="utf-8")
-    return main(
-        ["--config", str(config), "--trust", "--run-dir", str(tmp_path / "r"), *flags]
-    )
+    return main(["--config", str(config), "--trust", "--run-dir", str(tmp_path / "r"), *flags])
 
 
 def _manifest(tmp_path: Path) -> dict:
@@ -54,8 +52,7 @@ def test_a_gate_that_always_passes_is_stable(tmp_path, capsys):
 def test_a_gate_that_sometimes_passes_is_unstable(tmp_path, capsys):
     """The finding the flag exists for. Three of four is not a pass."""
     body = (
-        HEAD
-        + '[[gates]]\nname = "g"\nrun = "echo x >> n.txt; test $(wc -l < n.txt) -le 3"\n'
+        HEAD + '[[gates]]\nname = "g"\nrun = "echo x >> n.txt; test $(wc -l < n.txt) -le 3"\n'
         'tier = "fast"\n'
     )
     code = _run(tmp_path, body, "--repeat", "4")
@@ -68,8 +65,7 @@ def test_an_unstable_gate_is_not_counted_as_a_pass(tmp_path, capsys):
     """The whole point. Folding it into the pass line is the retry-folded-into-
     green failure, with the evidence sitting right there."""
     body = (
-        HEAD
-        + '[[gates]]\nname = "g"\nrun = "echo x >> n.txt; test $(wc -l < n.txt) -le 2"\n'
+        HEAD + '[[gates]]\nname = "g"\nrun = "echo x >> n.txt; test $(wc -l < n.txt) -le 2"\n'
         'tier = "fast"\n'
     )
     _run(tmp_path, body, "--repeat", "4")
@@ -81,8 +77,7 @@ def test_an_unstable_gate_is_not_counted_as_a_pass(tmp_path, capsys):
 
 def test_the_manifest_carries_the_stability(tmp_path):
     body = (
-        HEAD
-        + '[[gates]]\nname = "g"\nrun = "echo x >> n.txt; test $(wc -l < n.txt) -le 3"\n'
+        HEAD + '[[gates]]\nname = "g"\nrun = "echo x >> n.txt; test $(wc -l < n.txt) -le 3"\n'
         'tier = "fast"\n'
     )
     _run(tmp_path, body, "--repeat", "4")
@@ -100,9 +95,7 @@ def test_every_repetition_actually_runs(tmp_path):
     """Caching would make the fraction meaningless: one execution and N cache
     hits is a stability of 1.0 that measures nothing."""
     body = (
-        HEAD
-        + '[[gates]]\nname = "g"\nrun = "echo x >> n.txt"\ntier = "fast"\n'
-        'touches = ["a.py"]\n'
+        HEAD + '[[gates]]\nname = "g"\nrun = "echo x >> n.txt"\ntier = "fast"\ntouches = ["a.py"]\n'
     )
     _run(tmp_path, body, "--repeat", "3")
     assert (tmp_path / "n.txt").read_text(encoding="utf-8").count("x") == 3
@@ -112,8 +105,8 @@ def test_each_repetition_keeps_its_own_log(tmp_path):
     """An overwritten log destroys exactly the evidence the repetition exists
     to produce: the output of the run that behaved differently."""
     body = (
-        HEAD
-        + '[[gates]]\nname = "g"\nrun = "echo x >> n.txt; echo run-$(wc -l < n.txt | tr -d \' \')"\n'
+        HEAD + '[[gates]]\nname = "g"\n'
+        "run = \"echo x >> n.txt; echo run-$(wc -l < n.txt | tr -d ' ')\"\n"
         'tier = "fast"\n'
     )
     _run(tmp_path, body, "--repeat", "3")
@@ -127,8 +120,7 @@ def test_the_failing_log_is_the_one_recorded(tmp_path):
     """A gate failing two of five has two interesting logs, and pointing at the
     last run would show whichever happened to be last rather than a failure."""
     body = (
-        HEAD
-        + '[[gates]]\nname = "g"\nrun = "echo x >> n.txt; '
+        HEAD + '[[gates]]\nname = "g"\nrun = "echo x >> n.txt; '
         "echo run-$(wc -l < n.txt | tr -d ' '); test $(wc -l < n.txt) -ge 3\"\n"
         'tier = "fast"\n'
     )
@@ -197,8 +189,7 @@ def test_an_unstable_result_enters_the_history_denominator(tmp_path):
     from llocal_ci.history import load
 
     body = (
-        HEAD
-        + '[[gates]]\nname = "g"\nrun = "echo x >> n.txt; test $(wc -l < n.txt) -le 3"\n'
+        HEAD + '[[gates]]\nname = "g"\nrun = "echo x >> n.txt; test $(wc -l < n.txt) -le 3"\n'
         'tier = "fast"\n'
     )
     _run(tmp_path, body, "--repeat", "4")

@@ -29,7 +29,9 @@ HEAD = 'project = "d"\nschema_version = 7\n'
 
 def _gate(**expects) -> Gate:
     return Gate(
-        name="g", run="true", tier="fast",
+        name="g",
+        run="true",
+        tier="fast",
         expects={"kind": "status", "on": "2026-01-01", **expects},
     )
 
@@ -90,6 +92,7 @@ def test_a_redirect_is_not_followed():
     would let a following implementation pass, because `urlopen` raises the
     final code as an `HTTPError` either way.
     """
+
     def handler(h):
         if h.path == "/x":
             h.send_response(302)
@@ -181,63 +184,77 @@ def test_an_expectation_needs_the_date_it_was_observed():
 
 def test_an_unparseable_date_is_refused():
     with pytest.raises(ConfigError, match="ISO date"):
-        load(_write(
-            'expects = { kind = "status", url = "https://x/", code = 404, on = "yesterday" }'
-        ))
+        load(
+            _write(
+                'expects = { kind = "status", url = "https://x/", code = 404, on = "yesterday" }'
+            )
+        )
 
 
 def test_a_non_url_is_refused():
     with pytest.raises(ConfigError, match="expects.url"):
-        load(_write(
-            'expects = { kind = "status", url = "x/pricing/", code = 404, on = "2026-01-01" }'
-        ))
+        load(
+            _write(
+                'expects = { kind = "status", url = "x/pricing/", code = 404, on = "2026-01-01" }'
+            )
+        )
 
 
 def test_a_boolean_code_is_refused():
     """`bool` is an `int`, so `code = true` would silently mean 1."""
     with pytest.raises(ConfigError, match="HTTP status integer"):
-        load(_write(
-            'expects = { kind = "status", url = "https://x/", code = true, on = "2026-01-01" }'
-        ))
+        load(
+            _write(
+                'expects = { kind = "status", url = "https://x/", code = true, on = "2026-01-01" }'
+            )
+        )
 
 
 def test_a_status_outside_http_is_refused():
     with pytest.raises(ConfigError, match="HTTP status integer"):
-        load(_write(
-            'expects = { kind = "status", url = "https://x/", code = 99, on = "2026-01-01" }'
-        ))
+        load(
+            _write(
+                'expects = { kind = "status", url = "https://x/", code = 99, on = "2026-01-01" }'
+            )
+        )
 
 
 def test_an_unknown_kind_is_refused_by_name():
     """An expectation the tool cannot re-derive is one it reports as holding."""
     with pytest.raises(ConfigError, match="expects.kind"):
-        load(_write(
-            'expects = { kind = "regex", url = "https://x/", code = 404, on = "2026-01-01" }'
-        ))
+        load(
+            _write(
+                'expects = { kind = "regex", url = "https://x/", code = 404, on = "2026-01-01" }'
+            )
+        )
 
 
 def test_a_misspelled_expects_key_is_refused():
     """A misspelled key is a field the recheck silently does not read."""
     with pytest.raises(ConfigError, match="unknown `expects` key"):
-        load(_write(
-            'expects = { kind = "status", ur1 = "https://x/", code = 404, on = "2026-01-01" }'
-        ))
+        load(
+            _write(
+                'expects = { kind = "status", ur1 = "https://x/", code = 404, on = "2026-01-01" }'
+            )
+        )
 
 
 def test_expects_needs_a_schema_version_that_declares_it():
     """The tool is installed editable and shared, so an old build reading this
     key would run the gate and never re-derive the fact."""
     with pytest.raises(ConfigError, match="`expects`, which needs schema_version 7"):
-        load(_write(
-            'expects = { kind = "status", url = "https://x/", code = 404, on = "2026-01-01" }',
-            schema=6,
-        ))
+        load(
+            _write(
+                'expects = { kind = "status", url = "https://x/", code = 404, on = "2026-01-01" }',
+                schema=6,
+            )
+        )
 
 
 def test_an_expectation_round_trips_through_load():
-    project = load(_write(
-        'expects = { kind = "status", url = "https://x/", code = 404, on = "2026-01-01" }'
-    ))
+    project = load(
+        _write('expects = { kind = "status", url = "https://x/", code = 404, on = "2026-01-01" }')
+    )
     assert project.gates[0].expects["code"] == 404
 
 
@@ -318,9 +335,12 @@ def test_recheck_does_not_demand_a_trusted_config(tmp_path):
     """It runs no gate. A read-only mode that refuses before it can report is
     one an operator cannot use to find out what has rotted."""
     url = _serve(_answers(404))
-    assert _cli(
-        tmp_path,
-        HEAD
-        + '[[gates]]\nname = "g"\nrun = "echo hi"\ntier = "fast"\n'
-        + f'expects = {{ kind = "status", url = "{url}", code = 404, on = "2026-01-01" }}\n',
-    ) == 0
+    assert (
+        _cli(
+            tmp_path,
+            HEAD
+            + '[[gates]]\nname = "g"\nrun = "echo hi"\ntier = "fast"\n'
+            + f'expects = {{ kind = "status", url = "{url}", code = 404, on = "2026-01-01" }}\n',
+        )
+        == 0
+    )

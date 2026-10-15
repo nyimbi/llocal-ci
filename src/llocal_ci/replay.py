@@ -161,8 +161,7 @@ def load(run_dir: Path, run_id: str) -> Recorded:
     # `ReplayError`, like the unreadable case one line up.
     if not isinstance(data, dict):
         raise ReplayError(
-            f"{path} is not a manifest: it parses as {type(data).__name__}, not "
-            "an object."
+            f"{path} is not a manifest: it parses as {type(data).__name__}, not an object."
         )
     gates = data.get("gates")
     if not isinstance(gates, list) or not gates:
@@ -197,9 +196,7 @@ def compare(recorded: Recorded, run: Run, *, gates: tuple[Gate, ...]) -> list[Co
     rows: list[Comparison] = []
     for name, was in recorded.statuses.items():
         if name not in declared:
-            rows.append(
-                Comparison(name, was, "", GONE, "the config no longer declares this gate")
-            )
+            rows.append(Comparison(name, was, "", GONE, "the config no longer declares this gate"))
             continue
         if was not in REPRODUCIBLE:
             # `observed` is left empty, as it is for GONE and ADDED. It used to
@@ -210,7 +207,10 @@ def compare(recorded: Recorded, run: Run, *, gates: tuple[Gate, ...]) -> list[Co
             # compared. The status column is where the eye goes.
             rows.append(
                 Comparison(
-                    name, was, "", EXCUSED,
+                    name,
+                    was,
+                    "",
+                    EXCUSED,
                     _EXCLUSIONS.get(was, "not a claim about the tree"),
                 )
             )
@@ -220,20 +220,19 @@ def compare(recorded: Recorded, run: Run, *, gates: tuple[Gate, ...]) -> list[Co
             rows.append(Comparison(name, was, "", GONE, "the replay produced no result"))
             continue
         if now.status == was:
-            rows.append(
-                Comparison(name, was, now.status, SAME, _timing(recorded, name, now))
-            )
+            rows.append(Comparison(name, was, now.status, SAME, _timing(recorded, name, now)))
             continue
         rows.append(
             Comparison(
-                name, was, now.status, DIFFERED,
+                name,
+                was,
+                now.status,
+                DIFFERED,
                 f"same tree, different verdict — {name} is not deterministic",
             )
         )
     for name in sorted(declared - set(recorded.statuses)):
-        rows.append(
-            Comparison(name, "", "", ADDED, "not in the record, so not compared")
-        )
+        rows.append(Comparison(name, "", "", ADDED, "not in the record, so not compared"))
     return rows
 
 
@@ -284,9 +283,7 @@ def report(rows: list[Comparison], recorded: Recorded) -> str:
     differed = [r for r in rows if r.verdict == DIFFERED]
     lines.append("")
     if not same and not differed:
-        lines.append(
-            "Nothing was comparable — which is not the same as everything reproducing."
-        )
+        lines.append("Nothing was comparable — which is not the same as everything reproducing.")
     elif differed:
         lines.append(
             f"{len(differed)} gate(s) differed on an identical tree: "

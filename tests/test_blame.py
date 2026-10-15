@@ -254,9 +254,7 @@ def test_files_past_the_file_cap_are_named_as_dropped(tmp_path):
 def test_a_blame_failure_on_one_file_does_not_lose_the_others(tmp_path):
     root = _repo(tmp_path)
     _commit(root, {"good.py": "x\n"}, "one")
-    mapping = map_failure(
-        _gate(), root, _log(tmp_path, "good.py:1: a\nignored.py:1: b\n")
-    )
+    mapping = map_failure(_gate(), root, _log(tmp_path, "good.py:1: a\nignored.py:1: b\n"))
     assert any(b.resolved for b in mapping.blames)
 
 

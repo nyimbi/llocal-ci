@@ -38,9 +38,7 @@ def _run(tmp_path: Path, body: str, *flags: str) -> int:
 
     config = tmp_path / "ci.toml"
     config.write_text(body, encoding="utf-8")
-    return main(
-        ["--config", str(config), "--trust", "--run-dir", str(tmp_path / "r"), *flags]
-    )
+    return main(["--config", str(config), "--trust", "--run-dir", str(tmp_path / "r"), *flags])
 
 
 def _days(offset: int) -> str:
@@ -152,7 +150,8 @@ def test_the_gate_still_ran(tmp_path):
     produced a log for it, with the gate's own output in it."""
     root = _repo(tmp_path)
     body = (
-        HEAD + GOOD
+        HEAD
+        + GOOD
         + '[[gates]]\nname = "broken"\nrun = "echo evidence; false"\ntier = "fast"\n'
         + f'quarantine_until = "{_days(7)}"\n'
     )
@@ -215,7 +214,9 @@ def test_quarantine_does_not_excuse_a_guard_refusal(tmp_path):
     one declaration in the file that must never be deferrable."""
     body = (
         HEAD
-        + '[env]\nDATABASE_URL = "postgresql://u:p@localhost/postgres"\n'
+        # A fixture string written into a generated ci.toml and never connected
+        # to; the assertion is about the refusal, not about reaching a database.
+        + '[env]\nDATABASE_URL = "postgresql://u:p@localhost/postgres"\n'  # ci-dsn-ok: fixture
         + '[[gates]]\nname = "risky"\nrun = "true"\ntier = "fast"\n'
         + f'quarantine_until = "{_days(7)}"\n'
     )

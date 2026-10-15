@@ -28,7 +28,7 @@ def _manifest(run_dir: Path, run_id: str, gates: list[dict]) -> None:
 
 def _pair(run_dir: Path, left: list[str], right: list[str]) -> None:
     """Interleave two gates' series into shared manifests, oldest first."""
-    for i, (a, b) in enumerate(zip(left, right)):
+    for i, (a, b) in enumerate(zip(left, right, strict=False)):
         _manifest(
             run_dir,
             f"2026010{i + 1}T000000-abc",
@@ -292,13 +292,15 @@ def test_a_shifted_pair_is_not_hidden_by_index_alignment(tmp_path):
     # `a` observes runs 0-6 and changes every run.
     for i in range(7):
         _manifest(
-            run_dir, f"2026010{i + 1}T000000-abc",
+            run_dir,
+            f"2026010{i + 1}T000000-abc",
             [{"name": "a", "status": "PASS", "inputs": f"A{i}"}]
             + ([{"name": "b", "status": "PASS", "inputs": "B1"}] if i >= 1 else []),
         )
     # `b` observes runs 1-7: constant across 1-6, changed at 7.
     _manifest(
-        run_dir, "20260108T000000-abc",
+        run_dir,
+        "20260108T000000-abc",
         [{"name": "b", "status": "PASS", "inputs": "B2"}],
     )
     found = holes(run_dir, CLAIM)
@@ -325,18 +327,23 @@ def test_the_examined_count_uses_the_same_interval_as_the_hole_check(tmp_path):
     # proves nothing: below it, both spellings agree and the canary misses.
     for i in range(1, 9):
         _manifest(
-            run_dir, f"2026010{i}T000000-abc",
+            run_dir,
+            f"2026010{i}T000000-abc",
             [{"name": "a", "status": "PASS", "inputs": f"A{i}"}],
         )
         _manifest(
-            run_dir, f"2026020{i}T000000-abc",
+            run_dir,
+            f"2026020{i}T000000-abc",
             [{"name": "b", "status": "PASS", "inputs": f"B{i}"}],
         )
     for i in range(1, 4):
         _manifest(
-            run_dir, f"2026030{i}T000000-abc",
-            [{"name": "a", "status": "PASS", "inputs": f"S{i}"},
-             {"name": "b", "status": "PASS", "inputs": f"S{i}"}],
+            run_dir,
+            f"2026030{i}T000000-abc",
+            [
+                {"name": "a", "status": "PASS", "inputs": f"S{i}"},
+                {"name": "b", "status": "PASS", "inputs": f"S{i}"},
+            ],
         )
     # Three shared runs, so 2 transitions — below MIN_SUPPORT (5). The old
     # denominator said 10 and counted the pair.

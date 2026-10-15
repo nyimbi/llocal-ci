@@ -202,9 +202,7 @@ def test_a_run_that_verified_nothing_exits_non_zero(tmp_path):
     """
     gate = Gate(name="dockerish", run="true", tier="fast", needs=("docker",))
     project = _project(tmp_path, (gate,))
-    run = run_gates(
-        project, decide((gate,), probe=lambda _: False), run_dir=tmp_path / "runs"
-    )
+    run = run_gates(project, decide((gate,), probe=lambda _: False), run_dir=tmp_path / "runs")
     assert run.passed == []
     # `3`, not `1`: no gate failed. The tree may be fine; the machine has no
     # database. A wrapper script reading `$?` needs to tell those apart, because
@@ -236,12 +234,14 @@ def test_a_failed_gate_and_an_unverified_run_are_distinguishable(tmp_path):
     database that was not running."""
     boom = Gate(name="boom", run="false", tier="fast")
     failed = run_gates(
-        _project(tmp_path, (boom,)), decide((boom,), probe=lambda _: True),
+        _project(tmp_path, (boom,)),
+        decide((boom,), probe=lambda _: True),
         run_dir=tmp_path / "r1",
     )
     skip = Gate(name="s", run="true", tier="fast", needs=("docker",))
     unverified = run_gates(
-        _project(tmp_path, (skip,)), decide((skip,), probe=lambda _: False),
+        _project(tmp_path, (skip,)),
+        decide((skip,), probe=lambda _: False),
         run_dir=tmp_path / "r2",
     )
     assert failed.exit_code() == Run.EXIT_FAILED == 1

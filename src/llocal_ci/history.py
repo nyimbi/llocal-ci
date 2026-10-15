@@ -322,7 +322,7 @@ def seconds_of(entry: dict) -> float | None:
     value = entry.get("seconds")
     if isinstance(value, bool):  # `True` is an `int`; it is not a duration
         return None
-    if isinstance(value, (int, float)):
+    if isinstance(value, int | float):
         return float(value)
     if isinstance(value, str):
         try:
@@ -492,7 +492,7 @@ def load(run_dir: Path) -> dict[str, GateHistory]:
             elif status == "FAIL":
                 gate.failures += 1
                 gate.last_fail = when
-                sig = signature(f"{entry.get('detail','')} {entry.get('log','')}")
+                sig = signature(f"{entry.get('detail', '')} {entry.get('log', '')}")
                 gate.signatures.append(sig)
             elif status == "FLAKY":
                 gate.flakes += 1
@@ -524,7 +524,7 @@ def seen_before(run_dir: Path, gate: str, detail: str, *, exclude_run: str = "")
             continue
         for entry in gate_rows(manifest):
             if entry.get("name") == gate and entry.get("status") == "FAIL":
-                if signature(f"{entry.get('detail','')} {entry.get('log','')}") == sig:
+                if signature(f"{entry.get('detail', '')} {entry.get('log', '')}") == sig:
                     return True
     return False
 
@@ -622,7 +622,7 @@ def clusters(run_dir: Path, *, gate: str = "") -> list[Cluster]:
                 observed.setdefault(name, set()).add(run_id)
             if entry.get("status") != "FAIL":
                 continue
-            rendered = f"{entry.get('detail','')} {entry.get('log','')}".strip()
+            rendered = f"{entry.get('detail', '')} {entry.get('log', '')}".strip()
             grouped.setdefault((name, signature(rendered)), []).append((run_id, when, rendered))
 
     out: list[Cluster] = []
@@ -779,9 +779,7 @@ class Edge:
     reason: str
 
 
-def propose_dependencies(
-    run_dir: Path, *, min_support: int = MIN_SUPPORT
-) -> list[Edge]:
+def propose_dependencies(run_dir: Path, *, min_support: int = MIN_SUPPORT) -> list[Edge]:
     """Propose `depends_on` edges from observed co-failures (D28).
 
     The inference is asymmetric on purpose. An edge `B depends_on A` is proposed
@@ -995,9 +993,7 @@ def recorded_runs(run_dir: Path) -> int:
     return len(_manifests(run_dir))
 
 
-def prediction_report(
-    predictions: list[Prediction], *, recorded: int, unreadable: int = 0
-) -> str:
+def prediction_report(predictions: list[Prediction], *, recorded: int, unreadable: int = 0) -> str:
     """The predictions as an operator reads them, with the sample named.
 
     `recorded` is the denominator the frequencies were computed over, and
@@ -1008,7 +1004,9 @@ def prediction_report(
     """
     if not predictions:
         return ""
-    lines = [f"  LIKELY TO FAIL ({len(predictions)}) — from the diff and {recorded} run(s) of history:"]
+    lines = [
+        f"  LIKELY TO FAIL ({len(predictions)}) — from the diff and {recorded} run(s) of history:"
+    ]
     for item in predictions:
         lines.append(f"    - {item.gate}: {item.reason} ({item.rate * 100:.0f}%)")
     lines.append(

@@ -30,9 +30,12 @@ BASE = 'project = "d"\n[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n'
 
 def test_a_schema_3_key_under_a_schema_1_declaration_is_refused(tmp_path):
     """The declaration would be dropped without saying so."""
-    path = _write(tmp_path, 'project = "d"\nschema_version = 1\n'
-                            '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n'
-                            'denies = ["network"]\n')
+    path = _write(
+        tmp_path,
+        'project = "d"\nschema_version = 1\n'
+        '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n'
+        'denies = ["network"]\n',
+    )
     with pytest.raises(ConfigError) as exc:
         load(path)
     assert "denies" in str(exc.value)
@@ -45,9 +48,12 @@ def test_the_refusal_names_the_key_not_just_a_number(tmp_path):
     The operator needs to know *which* declaration was dropped, or the fix is a
     guess between bumping a number and deleting the thing they wrote.
     """
-    path = _write(tmp_path, 'project = "d"\nschema_version = 2\n'
-                            '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n'
-                            'falsify = { file = "f.py" }\n')
+    path = _write(
+        tmp_path,
+        'project = "d"\nschema_version = 2\n'
+        '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n'
+        'falsify = { file = "f.py" }\n',
+    )
     with pytest.raises(ConfigError) as exc:
         load(path)
     message = str(exc.value)
@@ -55,8 +61,11 @@ def test_the_refusal_names_the_key_not_just_a_number(tmp_path):
 
 
 def test_a_config_declaring_a_future_schema_is_refused(tmp_path):
-    path = _write(tmp_path, f'project = "d"\nschema_version = {schema.SCHEMA + 1}\n'
-                            '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n')
+    path = _write(
+        tmp_path,
+        f'project = "d"\nschema_version = {schema.SCHEMA + 1}\n'
+        '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n',
+    )
     with pytest.raises(ConfigError) as exc:
         load(path)
     assert "Update llocal-ci" in str(exc.value)
@@ -64,8 +73,13 @@ def test_a_config_declaring_a_future_schema_is_refused(tmp_path):
 
 def test_a_schema_1_config_still_loads(tmp_path):
     """The check must not break the configs that already exist."""
-    project = load(_write(tmp_path, 'project = "d"\nschema_version = 1\n'
-                                    '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n'))
+    project = load(
+        _write(
+            tmp_path,
+            'project = "d"\nschema_version = 1\n'
+            '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n',
+        )
+    )
     assert project.gates[0].name == "g"
 
 
@@ -76,8 +90,11 @@ def test_no_declaration_means_the_oldest_schema(tmp_path):
 
 
 def test_a_bad_declaration_is_refused(tmp_path):
-    path = _write(tmp_path, 'project = "d"\nschema_version = "three"\n'
-                            '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n')
+    path = _write(
+        tmp_path,
+        'project = "d"\nschema_version = "three"\n'
+        '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n',
+    )
     with pytest.raises(ConfigError) as exc:
         load(path)
     assert "positive integer" in str(exc.value)
@@ -104,8 +121,7 @@ def test_every_key_the_loader_accepts_is_in_the_feature_table():
     from llocal_ci import config
 
     assert config.GATE_KEYS <= set(schema.FEATURES), (
-        "gate keys missing from schema.FEATURES: "
-        f"{sorted(config.GATE_KEYS - set(schema.FEATURES))}"
+        f"gate keys missing from schema.FEATURES: {sorted(config.GATE_KEYS - set(schema.FEATURES))}"
     )
     assert config.TOP_KEYS <= set(schema.FEATURES), (
         "top-level keys missing from schema.FEATURES: "
@@ -141,8 +157,7 @@ def test_an_unknown_uses_names_what_is_available(tmp_path):
     """
     from llocal_ci.cli import _resolve_uses
 
-    path = _write(tmp_path, 'project = "d"\n[[gates]]\nname = "g"\n'
-                            'uses = "nope"\ntier = "fast"\n')
+    path = _write(tmp_path, 'project = "d"\n[[gates]]\nname = "g"\nuses = "nope"\ntier = "fast"\n')
     with pytest.raises(ConfigError) as exc:
         _resolve_uses(load(path), path)
     assert "nope" in str(exc.value)

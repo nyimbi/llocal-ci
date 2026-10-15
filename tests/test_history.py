@@ -25,7 +25,6 @@ from llocal_ci.history import (
     seen_before,
     signature,
     slow_gates,
-    unreadable_manifests,
 )
 from llocal_ci.ledger import Proof, declaration_hash, latest, record, unproven
 
@@ -178,10 +177,7 @@ def test_a_manifest_whose_stamp_is_not_a_string_does_not_break_the_order(tmp_pat
     assert load(run_dir)["g"].runs == 2
     assert stamp_of({"started": 20260102}) == ""
     assert stamp_of({"started": "2026-01-01T00:00:00Z"}) == "2026-01-01T00:00:00Z"
-    assert (
-        stamp_of({"started": "", "finished": "2026-01-02T00:00:00Z"})
-        == "2026-01-02T00:00:00Z"
-    )
+    assert stamp_of({"started": "", "finished": "2026-01-02T00:00:00Z"}) == "2026-01-02T00:00:00Z"
 
 
 def test_a_gate_entry_that_is_not_an_object_is_dropped(tmp_path):
@@ -405,12 +401,16 @@ def test_the_latest_sample_is_the_latest_by_time_not_by_name(tmp_path):
     run_dir = tmp_path / "runs"
     for i in range(9):
         _manifest(
-            run_dir, f"aaa{i}", [{"name": "g", "status": "PASS", "seconds": 0.05}],
+            run_dir,
+            f"aaa{i}",
+            [{"name": "g", "status": "PASS", "seconds": 0.05}],
             when=f"2026-01-0{i + 1}T00:00:00Z",
         )
     # Named to sort *before* the seeds, but stamped after them.
     _manifest(
-        run_dir, "zzz", [{"name": "g", "status": "PASS", "seconds": 0.5}],
+        run_dir,
+        "zzz",
+        [{"name": "g", "status": "PASS", "seconds": 0.5}],
         when="2026-02-01T00:00:00Z",
     )
     assert load(run_dir)["g"].durations[-1] == 0.5
@@ -420,12 +420,18 @@ def test_the_latest_sample_is_the_latest_by_time_not_by_name(tmp_path):
 def test_a_manifest_with_no_clock_sorts_as_oldest(tmp_path):
     """Unknown age is not recent, so it must not become the baseline."""
     run_dir = tmp_path / "runs"
-    _manifest(run_dir, "stamped", [{"name": "g", "status": "PASS", "seconds": 1.0}],
-              when="2026-05-01T00:00:00Z")
+    _manifest(
+        run_dir,
+        "stamped",
+        [{"name": "g", "status": "PASS", "seconds": 1.0}],
+        when="2026-05-01T00:00:00Z",
+    )
     d = run_dir / "undated"
     d.mkdir(parents=True)
     (d / "manifest.json").write_text(
-        json.dumps({"run_id": "undated", "gates": [{"name": "g", "status": "PASS", "seconds": 9.0}]})
+        json.dumps(
+            {"run_id": "undated", "gates": [{"name": "g", "status": "PASS", "seconds": 9.0}]}
+        )
     )
     assert load(run_dir)["g"].durations == [9.0, 1.0]
 
@@ -522,7 +528,8 @@ def test_a_quarantined_failure_counts_as_both(tmp_path):
     needed."""
     run_dir = tmp_path / "runs"
     _manifest(
-        run_dir, "r1",
+        run_dir,
+        "r1",
         [{"name": "g", "status": "FAIL", "detail": "exit 1", "quarantined_until": "2026-12-01"}],
     )
     gate = load(run_dir)["g"]
@@ -537,11 +544,15 @@ def test_an_edge_is_proposed_when_one_failure_implies_the_other(tmp_path):
     Every subset relation with a strictly larger superset is an edge."""
     run_dir = tmp_path / "runs"
     for i in range(8):
-        _manifest(run_dir, f"r{i}", [
-            {"name": "a", "status": "FAIL" if i < 7 else "PASS"},
-            {"name": "b", "status": "FAIL" if i < 6 else "PASS"},
-            {"name": "c", "status": "FAIL" if i < 5 else "PASS"},
-        ])
+        _manifest(
+            run_dir,
+            f"r{i}",
+            [
+                {"name": "a", "status": "FAIL" if i < 7 else "PASS"},
+                {"name": "b", "status": "FAIL" if i < 6 else "PASS"},
+                {"name": "c", "status": "FAIL" if i < 5 else "PASS"},
+            ],
+        )
     edges = {(e.gate, e.depends_on) for e in propose_dependencies(run_dir)}
     assert edges == {("c", "a"), ("c", "b"), ("b", "a")}
 
@@ -552,10 +563,14 @@ def test_a_gate_that_fails_alone_is_not_given_an_edge(tmp_path):
     behind a gate that has nothing to do with it."""
     run_dir = tmp_path / "runs"
     for i in range(10):
-        _manifest(run_dir, f"r{i}", [
-            {"name": "a", "status": "FAIL" if i < 5 else "PASS"},
-            {"name": "b", "status": "FAIL" if i >= 5 else "PASS"},
-        ])
+        _manifest(
+            run_dir,
+            f"r{i}",
+            [
+                {"name": "a", "status": "FAIL" if i < 5 else "PASS"},
+                {"name": "b", "status": "FAIL" if i >= 5 else "PASS"},
+            ],
+        )
     assert propose_dependencies(run_dir) == []
 
 
@@ -566,7 +581,9 @@ def test_the_direction_is_decided_by_the_asymmetry(tmp_path):
     run_dir = tmp_path / "runs"
     for i in range(6):
         status = "FAIL" if i < 5 else "PASS"
-        _manifest(run_dir, f"r{i}", [{"name": "a", "status": status}, {"name": "b", "status": status}])
+        _manifest(
+            run_dir, f"r{i}", [{"name": "a", "status": status}, {"name": "b", "status": status}]
+        )
     assert propose_dependencies(run_dir) == []
 
 
@@ -575,10 +592,14 @@ def test_four_coincidental_failures_are_not_enough(tmp_path):
     which costs the true ones too."""
     run_dir = tmp_path / "runs"
     for i in range(6):
-        _manifest(run_dir, f"r{i}", [
-            {"name": "a", "status": "FAIL" if i < 6 else "PASS"},
-            {"name": "b", "status": "FAIL" if i < 4 else "PASS"},
-        ])
+        _manifest(
+            run_dir,
+            f"r{i}",
+            [
+                {"name": "a", "status": "FAIL" if i < 6 else "PASS"},
+                {"name": "b", "status": "FAIL" if i < 4 else "PASS"},
+            ],
+        )
     assert propose_dependencies(run_dir) == []
 
 
@@ -587,10 +608,14 @@ def test_the_evidence_is_stated_with_the_edge(tmp_path):
     what lets the operator judge the claim rather than accept it."""
     run_dir = tmp_path / "runs"
     for i in range(8):
-        _manifest(run_dir, f"r{i}", [
-            {"name": "a", "status": "FAIL" if i < 7 else "PASS"},
-            {"name": "b", "status": "FAIL" if i < 5 else "PASS"},
-        ])
+        _manifest(
+            run_dir,
+            f"r{i}",
+            [
+                {"name": "a", "status": "FAIL" if i < 7 else "PASS"},
+                {"name": "b", "status": "FAIL" if i < 5 else "PASS"},
+            ],
+        )
     edge = propose_dependencies(run_dir)[0]
     assert edge.gate == "b" and edge.depends_on == "a"
     assert edge.support == 5 and edge.total == 7
@@ -605,7 +630,9 @@ def test_no_history_proposes_nothing(tmp_path):
 
 
 def _fail(run_dir: Path, run_id: str, gate: str, detail: str, when: str):
-    _manifest(run_dir, run_id, [{"name": gate, "status": "FAIL", "detail": detail, "log": ""}], when)
+    _manifest(
+        run_dir, run_id, [{"name": gate, "status": "FAIL", "detail": detail, "log": ""}], when
+    )
 
 
 def test_the_same_defect_in_five_runs_is_one_cluster_not_five(tmp_path):
@@ -614,8 +641,13 @@ def test_the_same_defect_in_five_runs_is_one_cluster_not_five(tmp_path):
     reading the list."""
     run_dir = tmp_path / "runs"
     for i in range(5):
-        _fail(run_dir, f"r{i}", "lint", f"FAILED t.py:{i} at 2026-01-0{i+1}T00:00:00Z (0.{i}2s)",
-              f"2026-01-0{i + 1}T00:00:00Z")
+        _fail(
+            run_dir,
+            f"r{i}",
+            "lint",
+            f"FAILED t.py:{i} at 2026-01-0{i + 1}T00:00:00Z (0.{i}2s)",
+            f"2026-01-0{i + 1}T00:00:00Z",
+        )
     found = clusters(run_dir)
     assert len(found) == 1, [c.causes for c in found]
     assert found[0].count == 5
@@ -669,8 +701,12 @@ def test_a_cause_is_recurring_not_chronic_when_some_runs_were_clean(tmp_path):
     for i in range(3):
         _fail(run_dir, f"r{i}", "g", "same", f"2026-01-0{i + 1}T00:00:00Z")
     for i in range(3, 5):
-        _manifest(run_dir, f"r{i}", [{"name": "g", "status": "PASS", "seconds": 1.0}],
-                  f"2026-01-0{i + 1}T00:00:00Z")
+        _manifest(
+            run_dir,
+            f"r{i}",
+            [{"name": "g", "status": "PASS", "seconds": 1.0}],
+            f"2026-01-0{i + 1}T00:00:00Z",
+        )
     cluster = clusters(run_dir)[0]
     assert cluster.count == 3 and len(cluster.runs) == 3
     assert cluster.observed == 5, "the two clean runs are the denominator"
@@ -693,10 +729,14 @@ def test_one_run_failing_the_same_way_twice_counts_once_in_runs(tmp_path):
     intermittent — the wrong way round, and the direction that loses the
     finding."""
     run_dir = tmp_path / "runs"
-    _manifest(run_dir, "r1", [
-        {"name": "g", "status": "FAIL", "detail": "same", "log": ""},
-        {"name": "g", "status": "FAIL", "detail": "same", "log": ""},
-    ])
+    _manifest(
+        run_dir,
+        "r1",
+        [
+            {"name": "g", "status": "FAIL", "detail": "same", "log": ""},
+            {"name": "g", "status": "FAIL", "detail": "same", "log": ""},
+        ],
+    )
     cluster = clusters(run_dir)[0]
     assert cluster.count == 2 and len(cluster.runs) == 1
     assert cluster.observed == 1
@@ -760,8 +800,9 @@ def test_clusters_are_reported_with_their_count_and_cause(tmp_path, capsys):
     run_dir = tmp_path / ".ci-runs"
     for i in range(3):
         _fail(run_dir, f"r{i}", "lint", "AssertionError: 3 != 4", f"2026-01-0{i + 1}T00:00:00Z")
-    assert main(["--config", str(tmp_path / "ci.toml"), "--clusters",
-                 "--run-dir", str(run_dir)]) == 0
+    assert (
+        main(["--config", str(tmp_path / "ci.toml"), "--clusters", "--run-dir", str(run_dir)]) == 0
+    )
     out = capsys.readouterr().out
     assert "lint" in out
     assert "3" in out
@@ -781,8 +822,9 @@ def test_clusters_are_answered_before_the_config_is_read(tmp_path, capsys):
     (tmp_path / "ci.toml").write_text(
         'project = "d"\nschema_version = 11\nnotakey = 1\n', encoding="utf-8"
     )
-    assert main(["--config", str(tmp_path / "ci.toml"), "--clusters",
-                 "--run-dir", str(run_dir)]) == 0
+    assert (
+        main(["--config", str(tmp_path / "ci.toml"), "--clusters", "--run-dir", str(run_dir)]) == 0
+    )
     assert "boom" in capsys.readouterr().out
 
 
@@ -792,8 +834,9 @@ def test_a_chronic_cause_is_called_out_as_one(tmp_path, capsys):
     run_dir = tmp_path / ".ci-runs"
     for i in range(3):
         _fail(run_dir, f"r{i}", "lint", "same", f"2026-01-0{i + 1}T00:00:00Z")
-    assert main(["--config", str(tmp_path / "ci.toml"), "--clusters",
-                 "--run-dir", str(run_dir)]) == 0
+    assert (
+        main(["--config", str(tmp_path / "ci.toml"), "--clusters", "--run-dir", str(run_dir)]) == 0
+    )
     assert "chronic" in capsys.readouterr().out
 
 
@@ -804,8 +847,9 @@ def test_no_failures_says_so_rather_than_printing_an_empty_table(tmp_path, capsy
 
     run_dir = tmp_path / ".ci-runs"
     _manifest(run_dir, "r1", [{"name": "a", "status": "PASS"}])
-    assert main(["--config", str(tmp_path / "ci.toml"), "--clusters",
-                 "--run-dir", str(run_dir)]) == 0
+    assert (
+        main(["--config", str(tmp_path / "ci.toml"), "--clusters", "--run-dir", str(run_dir)]) == 0
+    )
     out = capsys.readouterr().out
     assert "no failures" in out
     assert "gate" not in out, "an empty table was printed"
@@ -825,8 +869,9 @@ def test_no_history_to_cluster_exits_3_rather_than_calling_it_clean(tmp_path, ca
     from llocal_ci.cli import main
 
     run_dir = tmp_path / ".ci-runs"
-    assert main(["--config", str(tmp_path / "ci.toml"), "--clusters",
-                 "--run-dir", str(run_dir)]) == 3
+    assert (
+        main(["--config", str(tmp_path / "ci.toml"), "--clusters", "--run-dir", str(run_dir)]) == 3
+    )
     out = capsys.readouterr().out
     assert "no history" in out
     assert "no failures" not in out, "an absent history was reported as a clean one"
@@ -840,13 +885,11 @@ def test_no_history_to_propose_from_exits_3(tmp_path, capsys):
     # Unlike `--clusters`, `--order` reads the config: it compares the proposed
     # edges against the declared `depends_on`, so it needs the gate set.
     (tmp_path / "ci.toml").write_text(
-        'project = "d"\nschema_version = 2\n'
-        '[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
+        'project = "d"\nschema_version = 2\n[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
         encoding="utf-8",
     )
     run_dir = tmp_path / ".ci-runs"
-    assert main(["--config", str(tmp_path / "ci.toml"), "--order",
-                 "--run-dir", str(run_dir)]) == 3
+    assert main(["--config", str(tmp_path / "ci.toml"), "--order", "--run-dir", str(run_dir)]) == 3
     out = capsys.readouterr().out
     assert "no history" in out
     assert "enough runs" not in out, "an absent history was read as a stable project"
@@ -858,8 +901,20 @@ def test_the_gate_filter_reaches_the_cli(tmp_path, capsys):
     run_dir = tmp_path / ".ci-runs"
     _fail(run_dir, "r1", "unit", "boom", "2026-01-01T00:00:00Z")
     _fail(run_dir, "r2", "e2e", "bang", "2026-01-02T00:00:00Z")
-    assert main(["--config", str(tmp_path / "ci.toml"), "--clusters", "--only", "e2e",
-                 "--run-dir", str(run_dir)]) == 0
+    assert (
+        main(
+            [
+                "--config",
+                str(tmp_path / "ci.toml"),
+                "--clusters",
+                "--only",
+                "e2e",
+                "--run-dir",
+                str(run_dir),
+            ]
+        )
+        == 0
+    )
     out = capsys.readouterr().out
     assert "bang" in out and "boom" not in out
 
@@ -1058,9 +1113,10 @@ def test_a_gate_whose_inputs_never_moved_is_not_predicted(tmp_path):
             [{"name": "auth", "status": "FAIL", "detail": "x"}],
             f"2026-01-0{i + 1}T00:00:00Z",
         )
-    assert predict_failures(
-        run_dir, (_touching("auth", "services/auth/**"),), ["docs/readme.md"]
-    ) == []
+    assert (
+        predict_failures(run_dir, (_touching("auth", "services/auth/**"),), ["docs/readme.md"])
+        == []
+    )
 
 
 def test_the_current_diff_is_what_selects_the_candidates(tmp_path):
@@ -1076,9 +1132,9 @@ def test_the_current_diff_is_what_selects_the_candidates(tmp_path):
             f"2026-01-0{i + 1}T00:00:00Z",
         )
     assert predict_failures(run_dir, (_touching("auth", "services/auth/**"),), []) == []
-    assert predict_failures(
-        run_dir, (_touching("auth", "services/auth/**"),), ["unrelated.py"]
-    ) == []
+    assert (
+        predict_failures(run_dir, (_touching("auth", "services/auth/**"),), ["unrelated.py"]) == []
+    )
 
 
 def test_too_little_evidence_is_not_a_prediction(tmp_path):
@@ -1092,9 +1148,12 @@ def test_too_little_evidence_is_not_a_prediction(tmp_path):
             [{"name": "auth", "status": "FAIL", "detail": "x"}],
             f"2026-01-0{i + 1}T00:00:00Z",
         )
-    assert predict_failures(
-        run_dir, (_touching("auth", "services/auth/**"),), ["services/auth/login.py"]
-    ) == []
+    assert (
+        predict_failures(
+            run_dir, (_touching("auth", "services/auth/**"),), ["services/auth/login.py"]
+        )
+        == []
+    )
 
 
 def test_a_gate_that_usually_passes_when_its_inputs_move_is_not_predicted(tmp_path):
@@ -1122,9 +1181,12 @@ def test_a_gate_that_usually_passes_when_its_inputs_move_is_not_predicted(tmp_pa
             [{"name": "auth", "status": "PASS", "seconds": 1.0}],
             f"2026-02-{i + 1:02d}T00:00:00Z",
         )
-    assert predict_failures(
-        run_dir, (_touching("auth", "services/auth/**"),), ["services/auth/login.py"]
-    ) == []
+    assert (
+        predict_failures(
+            run_dir, (_touching("auth", "services/auth/**"),), ["services/auth/login.py"]
+        )
+        == []
+    )
 
 
 def test_a_gate_declaring_no_touches_has_no_rule(tmp_path):
@@ -1180,9 +1242,12 @@ def test_a_manifest_with_no_recorded_diff_is_skipped(tmp_path):
             [{"name": "auth", "status": "FAIL", "detail": "x"}],
             f"2026-01-0{i + 1}T00:00:00Z",
         )
-    assert predict_failures(
-        run_dir, (_touching("auth", "services/auth/**"),), ["services/auth/login.py"]
-    ) == []
+    assert (
+        predict_failures(
+            run_dir, (_touching("auth", "services/auth/**"),), ["services/auth/login.py"]
+        )
+        == []
+    )
 
 
 def test_a_deleted_file_still_matches_its_glob(tmp_path):
@@ -1283,9 +1348,7 @@ def test_an_unstable_gate_is_not_reported_as_passing_every_run(tmp_path):
         status = "UNSTABLE" if i >= 10 else "PASS"
         _manifest(run_dir, f"r{i:02d}", [{"name": "g", "status": status, "seconds": 1.0}])
     history = load(run_dir)["g"]
-    reasons = score(
-        Gate(name="g", run="pytest", tier="fast"), history, proven=False
-    ).reasons
+    reasons = score(Gate(name="g", run="pytest", tier="fast"), history, proven=False).reasons
     joined = " ".join(reasons)
     assert "passed all 20" not in joined, joined
     assert "unstable" in joined
@@ -1301,9 +1364,7 @@ def test_a_gate_that_really_did_pass_every_run_still_says_so(tmp_path):
         _manifest(run_dir, f"r{i:02d}", [{"name": "g", "status": "PASS", "seconds": 1.0}])
     history = load(run_dir)["g"]
     assert history.pass_rate == 1.0
-    reasons = score(
-        Gate(name="g", run="pytest", tier="fast"), history, proven=False
-    ).reasons
+    reasons = score(Gate(name="g", run="pytest", tier="fast"), history, proven=False).reasons
     assert any("passed all 20 runs" in r for r in reasons), reasons
 
 
@@ -1318,7 +1379,8 @@ def test_a_failing_gate_still_records_its_durations(tmp_path):
     run_dir = tmp_path / "runs"
     for i in range(50):
         _manifest(
-            run_dir, f"r{i:02d}",
+            run_dir,
+            f"r{i:02d}",
             [{"name": "g", "status": "FAIL", "seconds": 42.0, "detail": "x"}],
         )
     gate = load(run_dir)["g"]
@@ -1348,7 +1410,8 @@ def test_a_failing_gate_gets_a_suggested_timeout(tmp_path):
     run_dir = tmp_path / "runs"
     for i in range(50):
         _manifest(
-            run_dir, f"r{i:02d}",
+            run_dir,
+            f"r{i:02d}",
             [{"name": "g", "status": "FAIL", "seconds": 42.0, "detail": "x"}],
         )
     stats = suggested_timeouts(run_dir)
@@ -1410,15 +1473,14 @@ def test_an_empty_run_dir_has_nothing_unreadable(tmp_path):
 
 
 def test_clusters_says_unreadable_not_absent(tmp_path, capsys):
-    """"There are none to make it from" was false over a directory holding
+    """ "There are none to make it from" was false over a directory holding
     five damaged manifests. The exit code was already right — nothing could be
     put to the question — but the sentence claimed the runs did not exist."""
     from llocal_ci.cli import main
 
     config = tmp_path / "ci.toml"
     config.write_text(
-        'project = "d"\nschema_version = 12\n'
-        '[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
+        'project = "d"\nschema_version = 12\n[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
         encoding="utf-8",
     )
     run_dir = tmp_path / ".ci-runs" / "r1"
@@ -1437,8 +1499,7 @@ def test_order_says_unreadable_not_absent(tmp_path, capsys):
 
     config = tmp_path / "ci.toml"
     config.write_text(
-        'project = "d"\nschema_version = 12\n'
-        '[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
+        'project = "d"\nschema_version = 12\n[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
         encoding="utf-8",
     )
     run_dir = tmp_path / ".ci-runs" / "r1"
@@ -1458,8 +1519,7 @@ def test_an_empty_run_dir_still_says_no_history(tmp_path, capsys):
 
     config = tmp_path / "ci.toml"
     config.write_text(
-        'project = "d"\nschema_version = 12\n'
-        '[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
+        'project = "d"\nschema_version = 12\n[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
         encoding="utf-8",
     )
     run_dir = tmp_path / ".ci-runs"

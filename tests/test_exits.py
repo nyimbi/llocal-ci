@@ -38,9 +38,7 @@ def _run(tmp_path: Path, body: str, *flags: str) -> tuple[int, str]:
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     config = _write(tmp_path, body)
-    code = main(
-        ["--config", str(config), "--trust", "--run-dir", str(tmp_path / "r"), *flags]
-    )
+    code = main(["--config", str(config), "--trust", "--run-dir", str(tmp_path / "r"), *flags])
     return code, ""
 
 
@@ -52,8 +50,7 @@ def test_the_key_needs_schema_six(tmp_path):
     an older build and run with the alphabet the operator was replacing."""
     path = _write(
         tmp_path,
-        'project = "d"\nschema_version = 5\n'
-        '[[gates]]\nname = "g"\nrun = "true"\nexits = [0, 1]\n',
+        'project = "d"\nschema_version = 5\n[[gates]]\nname = "g"\nrun = "true"\nexits = [0, 1]\n',
     )
     with pytest.raises(ConfigError) as exc:
         load(path)
@@ -160,7 +157,7 @@ def test_a_breach_is_not_retried(tmp_path):
     code, _ = _run(
         tmp_path,
         HEAD + '[[gates]]\nname = "g"\nrun = "echo try >> t.txt; exit 2"\ntier = "fast"\n'
-        'exits = [0, 1]\nretries = 3\n',
+        "exits = [0, 1]\nretries = 3\n",
     )
     tries = (tmp_path / "t.txt").read_text(encoding="utf-8").count("try")
     assert code == 1 and tries == 1, f"ran {tries} times"
@@ -283,9 +280,7 @@ def test_an_unusable_run_directory_is_a_config_error(tmp_path, capsys, monkeypat
     assert "Traceback" not in err
 
 
-def test_a_read_only_query_is_not_refused_for_an_unwritable_run_dir(
-    tmp_path, capsys, monkeypatch
-):
+def test_a_read_only_query_is_not_refused_for_an_unwritable_run_dir(tmp_path, capsys, monkeypatch):
     """The other side of the bound above, and the reason the probe is scoped.
 
     `--history` answers a question about the run directory rather than adding to

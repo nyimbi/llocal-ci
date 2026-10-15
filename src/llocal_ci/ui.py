@@ -184,7 +184,7 @@ class Live:
         except (OSError, ValueError):
             pass
 
-    def __enter__(self) -> "Live":
+    def __enter__(self) -> Live:
         self.start()
         return self
 

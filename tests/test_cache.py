@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from llocal_ci import cache, observe
-from llocal_ci.cache import lookup, store, key
+from llocal_ci.cache import key, lookup, store
 from llocal_ci.config import Gate
 
 
@@ -170,9 +170,7 @@ def _run(tmp_path: Path, body: str, *flags: str) -> int:
 
     config = tmp_path / "ci.toml"
     config.write_text(body, encoding="utf-8")
-    return main(
-        ["--config", str(config), "--trust", "--run-dir", str(tmp_path / "r"), *flags]
-    )
+    return main(["--config", str(config), "--trust", "--run-dir", str(tmp_path / "r"), *flags])
 
 
 COUNTED = (
@@ -235,7 +233,7 @@ def test_a_changed_project_env_invalidates_a_stored_result(tmp_path):
     root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
     body = (
         'project = "d"\nschema_version = 10\n'
-        "[env]\nDATABASE_URL = \"{dsn}\"\n"
+        '[env]\nDATABASE_URL = "{dsn}"\n'
         '[[gates]]\nname = "counted"\nrun = "echo x >> n.txt"\n'
         'touches = ["src/**"]\ntier = "fast"\n'
     )
@@ -249,7 +247,7 @@ def test_an_unchanged_project_env_still_hits(tmp_path):
     root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
     body = (
         'project = "d"\nschema_version = 10\n'
-        "[env]\nDATABASE_URL = \"postgresql://u:p@localhost:5432/devdb\"\n"
+        '[env]\nDATABASE_URL = "postgresql://u:p@localhost:5432/devdb"\n'
         '[[gates]]\nname = "counted"\nrun = "echo x >> n.txt"\n'
         'touches = ["src/**"]\ntier = "fast"\n'
     )
@@ -271,7 +269,7 @@ def test_the_guard_runs_before_the_cache_is_consulted(tmp_path, monkeypatch):
     root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
     body = (
         'project = "d"\nschema_version = 10\n'
-        "[env]\nDATABASE_URL = \"postgresql://u:p@localhost:5432/stagingdb\"\n"
+        '[env]\nDATABASE_URL = "postgresql://u:p@localhost:5432/stagingdb"\n'
         '[[gates]]\nname = "counted"\nrun = "echo x >> n.txt"\n'
         'touches = ["src/**"]\ntier = "fast"\n'
     )
@@ -306,7 +304,7 @@ def test_every_verdict_bearing_field_is_in_the_key(tmp_path):
             changed = ("zzz",)
         elif isinstance(f.default, bool):
             changed = not f.default
-        elif isinstance(f.default, (int, float)):
+        elif isinstance(f.default, int | float):
             changed = (f.default or 0) + 1
         elif isinstance(f.default, str):
             changed = (f.default or "") + "zzz"
@@ -520,7 +518,7 @@ FLAKY = (
     'project = "d"\nschema_version = 4\n'
     '[[gates]]\nname = "flappy"\n'
     'run = "echo t >> t.txt; test $(wc -l < t.txt) -ge 2"\n'
-    "retries = 2\ntier = \"fast\"\n"
+    'retries = 2\ntier = "fast"\n'
 )
 
 
@@ -588,8 +586,7 @@ def test_retries_must_be_a_non_negative_integer(tmp_path):
 
     path = tmp_path / "ci.toml"
     path.write_text(
-        'project = "d"\nschema_version = 4\n'
-        '[[gates]]\nname = "g"\nrun = "true"\nretries = -1\n',
+        'project = "d"\nschema_version = 4\n[[gates]]\nname = "g"\nrun = "true"\nretries = -1\n',
         encoding="utf-8",
     )
     with pytest.raises(ConfigError) as exc:

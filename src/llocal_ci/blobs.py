@@ -156,4 +156,3 @@ def _link(source: Path, target: Path) -> None:
     if target.exists() or target.is_symlink():
         target.unlink()
     os.link(source, target)
-

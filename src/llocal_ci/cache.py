@@ -136,7 +136,7 @@ def _keyable(value: object) -> object:
     """
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return dataclasses.asdict(value)
-    return list(value) if isinstance(value, (tuple, set, frozenset)) else str(value)
+    return list(value) if isinstance(value, tuple | set | frozenset) else str(value)
 
 
 def _gate_part(gate: Gate, env: dict[str, str] | None) -> list[str]:

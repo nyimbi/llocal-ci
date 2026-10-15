@@ -143,19 +143,21 @@ def _body(target: Target, payload: Payload) -> tuple[bytes, str]:
         # ntfy takes the message as the raw body and the title as a header, so
         # a JSON document here would be posted verbatim into the topic.
         return text.encode("utf-8"), "text/plain; charset=utf-8"
-    return json.dumps({
-        "project": payload.project,
-        "run_id": payload.run_id,
-        "exit_code": payload.exit_code,
-        "counts": {
-            "passed": payload.passed,
-            "failed": payload.failed,
-            "skipped": payload.skipped,
-        },
-        "tree": payload.tree,
-        "title": payload.title(),
-        "text": text,
-    }).encode("utf-8"), "application/json"
+    return json.dumps(
+        {
+            "project": payload.project,
+            "run_id": payload.run_id,
+            "exit_code": payload.exit_code,
+            "counts": {
+                "passed": payload.passed,
+                "failed": payload.failed,
+                "skipped": payload.skipped,
+            },
+            "tree": payload.tree,
+            "title": payload.title(),
+            "text": text,
+        }
+    ).encode("utf-8"), "application/json"
 
 
 def _headers(target: Target, content_type: str, payload: Payload) -> dict[str, str]:
@@ -181,12 +183,16 @@ def send(target: Target, payload: Payload, *, timeout: float = TIMEOUT) -> Outco
     url = target.url()
     if not url:
         return Outcome(
-            target.name, False,
+            target.name,
+            False,
             f"${target.token_env} is not set, so there is nowhere to send",
         )
     body, content_type = _body(target, payload)
     request = urllib.request.Request(
-        url, data=body, headers=_headers(target, content_type, payload), method="POST",
+        url,
+        data=body,
+        headers=_headers(target, content_type, payload),
+        method="POST",
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -301,7 +307,10 @@ def dispatch(
         if not wanted(target, exit_code):
             continue
         payload = payload_for(
-            run_dir, run_id, project=project, exit_code=exit_code,
+            run_dir,
+            run_id,
+            project=project,
+            exit_code=exit_code,
             only=target.gates,
         )
         outcomes.append(send(target, payload))
@@ -311,10 +320,7 @@ def dispatch(
 def report(outcomes: list[Outcome]) -> str:
     if not outcomes:
         return "no notification was due (no target subscribed to this outcome)"
-    lines = [
-        f"  {'SENT' if o.sent else 'NOT SENT'}  {o.target}: {o.detail}"
-        for o in outcomes
-    ]
+    lines = [f"  {'SENT' if o.sent else 'NOT SENT'}  {o.target}: {o.detail}" for o in outcomes]
     if not any(o.sent for o in outcomes):
         lines.append(
             "  No notification was delivered. The run's verdict is unchanged — "

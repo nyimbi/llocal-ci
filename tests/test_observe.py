@@ -26,7 +26,6 @@ from llocal_ci import observe
 from llocal_ci.cli import main
 from llocal_ci.observe import Observation, Snapshot
 
-
 # ── the parse ───────────────────────────────────────────────────────────────
 
 
@@ -44,7 +43,8 @@ def _strace(root: Path) -> str:
         f'openat(AT_FDCWD, "{root}/pyproject.toml", O_RDONLY) = 4\n'
         f'openat(AT_FDCWD, "{root}/.ci-runs/trace.out", O_WRONLY|O_CREAT, 0644) = 5\n'
         f'openat(AT_FDCWD, "{root}/src/new.py", O_WRONLY|O_CREAT|O_TRUNC, 0644) = 6\n'
-        f'openat(AT_FDCWD, "{root}/missing.ini", O_RDONLY) = -1 ENOENT (No such file or directory)\n'
+        f'openat(AT_FDCWD, "{root}/missing.ini", O_RDONLY) = -1 ENOENT '
+        "(No such file or directory)\n"
         'openat(AT_FDCWD, "/etc/hosts", O_RDONLY) = 7\n'
         'openat(AT_FDCWD, "/usr/lib/libz.so.1", O_RDONLY|O_CLOEXEC) = 8\n'
     )
@@ -105,7 +105,7 @@ def test_dtruss_output_parses_too(trace_root):
 def test_a_line_with_no_quoted_path_is_skipped(tmp_path):
     """A trace contains `write(1, ...)`, `mmap(...)`, signal lines. A parser
     that assumes every line has a path raises on the first one that does not."""
-    reads, writes = observe.parse_trace("write(1, \"hello\", 5) = 5\n", tmp_path)
+    reads, writes = observe.parse_trace('write(1, "hello", 5) = 5\n', tmp_path)
     assert reads == [] and writes == []
 
 
@@ -219,9 +219,7 @@ def test_a_read_outside_the_declaration_is_reported():
 def test_a_write_outside_the_declaration_is_reported():
     """A gate that writes outside its declared inputs means two runs of the same
     tree are not the same run."""
-    found = observe.discrepancies(
-        [_observation(writes=["tmp/db.sqlite"])], {"g": ("src/**",)}
-    )
+    found = observe.discrepancies([_observation(writes=["tmp/db.sqlite"])], {"g": ("src/**",)})
     assert [d.kind for d in found] == ["undeclared-write"]
 
 
@@ -266,7 +264,10 @@ def test_the_declaration_is_never_replaced_by_the_observation():
 
 def test_the_report_names_the_method_per_gate():
     text = observe.report(
-        [_observation(method=observe.SNAPSHOT, why="no tracer"), _observation(method=observe.TRACED)],
+        [
+            _observation(method=observe.SNAPSHOT, why="no tracer"),
+            _observation(method=observe.TRACED),
+        ],
         [],
     )
     assert "snapshot" in text and "traced" in text
@@ -335,9 +336,11 @@ def test_a_reads_field_that_is_a_string_is_not_a_set_of_characters(tmp_path):
     run_dir = tmp_path / "runs"
     run_dir.mkdir()
     (run_dir / "observed.json").write_text(
-        json.dumps([
-            {"gate": "g", "method": "strace", "reads": "src/x.py", "writes": ["a.py", 7]},
-        ]),
+        json.dumps(
+            [
+                {"gate": "g", "method": "strace", "reads": "src/x.py", "writes": ["a.py", 7]},
+            ]
+        ),
         encoding="utf-8",
     )
     (row,) = load_recorded(run_dir)
@@ -366,7 +369,12 @@ def test_the_json_shape_is_stable():
     document = observe.as_json([_observation(reads=["a"])], [])
     assert set(document) == {"observations", "discrepancies"}
     assert set(document["observations"][0]) == {
-        "gate", "method", "reads", "writes", "canSeeReads", "why"
+        "gate",
+        "method",
+        "reads",
+        "writes",
+        "canSeeReads",
+        "why",
     }
 
 
@@ -389,7 +397,9 @@ def test_a_tracer_that_cannot_attach_says_it_never_ran_the_command(tmp_path, mon
     no output file, and never execs the command under it. An empty trace read as
     'the gate opened nothing' is a wrong answer about a gate nobody watched —
     and so is a `ran` flag that stops the fallback running it."""
-    monkeypatch.setattr(observe.shutil, "which", lambda name: "/usr/bin/dtruss" if name == "dtruss" else None)
+    monkeypatch.setattr(
+        observe.shutil, "which", lambda name: "/usr/bin/dtruss" if name == "dtruss" else None
+    )
 
     def fake_run(argv, **kwargs):
         # The trace path is deliberately never created — that is the measurement.
@@ -408,7 +418,9 @@ def test_a_tracer_that_creates_its_output_and_writes_nothing_did_run(tmp_path, m
     non-zero". A tracer that got as far as creating its output file launched the
     command; the command ran; running it again to build a fallback would execute
     a gate twice."""
-    monkeypatch.setattr(observe.shutil, "which", lambda name: "/usr/bin/dtruss" if name == "dtruss" else None)
+    monkeypatch.setattr(
+        observe.shutil, "which", lambda name: "/usr/bin/dtruss" if name == "dtruss" else None
+    )
 
     def fake_run(argv, **kwargs):
         Path(argv[argv.index("-o") + 1]).write_text("", encoding="utf-8")
@@ -438,7 +450,9 @@ def test_a_tracer_runs_the_command_through_a_shell(tmp_path, monkeypatch):
         )
         return subprocess.CompletedProcess(argv, 0, "", "")
 
-    monkeypatch.setattr(observe.shutil, "which", lambda name: "/usr/bin/strace" if name == "strace" else None)
+    monkeypatch.setattr(
+        observe.shutil, "which", lambda name: "/usr/bin/strace" if name == "strace" else None
+    )
     monkeypatch.setattr(observe.subprocess, "run", fake_run)
     seen = observe.traced("cd sub && pytest -q", tmp_path, timeout=5, gate="g")
     assert captured["argv"][-3:] == ["/bin/sh", "-c", "cd sub && pytest -q"]
@@ -453,7 +467,9 @@ def test_the_trace_file_is_cleaned_up(tmp_path, monkeypatch):
         trace.write_text('openat(AT_FDCWD, "/x/y", O_RDONLY) = 3\n', encoding="utf-8")
         return subprocess.CompletedProcess(argv, 0, "", "")
 
-    monkeypatch.setattr(observe.shutil, "which", lambda name: "/usr/bin/strace" if name == "strace" else None)
+    monkeypatch.setattr(
+        observe.shutil, "which", lambda name: "/usr/bin/strace" if name == "strace" else None
+    )
     monkeypatch.setattr(observe.subprocess, "run", fake_run)
     observe.traced("true", tmp_path, timeout=5)
     assert not (tmp_path / ".ci-runs" / "trace.out").exists()
@@ -480,8 +496,7 @@ def test_the_cli_observes_and_records(tmp_path, capsys, monkeypatch):
     config = _repo(tmp_path)
     (tmp_path / "src").mkdir()
     run_dir = tmp_path / ".ci-runs"
-    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
-                 "--observe"]) == 0
+    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir), "--observe"]) == 0
     out = capsys.readouterr().out
     assert "snapshot" in out
     assert "do not read it as an empty input set" in out
@@ -502,8 +517,7 @@ def test_the_cli_reports_an_undeclared_write(tmp_path, capsys, monkeypatch):
         encoding="utf-8",
     )
     run_dir = tmp_path / ".ci-runs"
-    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
-                 "--observe"]) == 0
+    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir), "--observe"]) == 0
     out = capsys.readouterr().out
     assert "undeclared-write" in out
     assert "stray.txt" in out
@@ -524,8 +538,7 @@ def test_the_fallback_does_not_run_the_gate_a_second_time(tmp_path, capsys, monk
         encoding="utf-8",
     )
     run_dir = tmp_path / ".ci-runs"
-    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
-                 "--observe"]) == 0
+    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir), "--observe"]) == 0
     capsys.readouterr()
     assert (tmp_path / "counter.txt").read_text(encoding="utf-8").count("x") == 1
 
@@ -534,7 +547,9 @@ def test_a_tracer_that_attached_and_died_does_not_rerun_the_gate(tmp_path, monke
     """`dtruss` on macOS attaches, prints 'DTrace requires additional privileges'
     and writes nothing — but the command under it has already run. The refusal
     says `ran`, and the caller must take that at its word."""
-    monkeypatch.setattr(observe.shutil, "which", lambda name: "/usr/bin/dtruss" if name == "dtruss" else None)
+    monkeypatch.setattr(
+        observe.shutil, "which", lambda name: "/usr/bin/dtruss" if name == "dtruss" else None
+    )
 
     def fake_run(argv, **kwargs):
         Path(argv[argv.index("-o") + 1]).write_text("", encoding="utf-8")
@@ -551,7 +566,9 @@ def test_a_tracer_that_never_creates_its_output_file_never_ran_the_command(tmp_p
     """`dtruss` without privileges fails this way: no output file, and the
     command never launched. The caller must run the gate itself, or the
     fallback reports an empty write set for a gate nobody watched."""
-    monkeypatch.setattr(observe.shutil, "which", lambda name: "/usr/bin/strace" if name == "strace" else None)
+    monkeypatch.setattr(
+        observe.shutil, "which", lambda name: "/usr/bin/strace" if name == "strace" else None
+    )
 
     def fake_run(argv, **kwargs):
         # The trace path is deliberately never created.
@@ -585,8 +602,7 @@ def test_the_cli_does_not_rerun_a_gate_the_tracer_already_ran(tmp_path, capsys, 
 
     monkeypatch.setattr(observe, "traced", ran_then_died)
     run_dir = tmp_path / ".ci-runs"
-    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
-                 "--observe"]) == 0
+    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir), "--observe"]) == 0
     out = capsys.readouterr().out
     assert (tmp_path / "counter.txt").read_text(encoding="utf-8").count("x") == 1
     # And the write it did make is reported rather than lost.
@@ -606,7 +622,9 @@ def test_a_gate_the_tracer_never_ran_is_run_once_by_the_fallback(tmp_path, capsy
     gate that writes outside its declaration is the one finding this method can
     produce unprivileged, and it was being lost.
     """
-    monkeypatch.setattr(observe.shutil, "which", lambda name: "/usr/bin/dtruss" if name == "dtruss" else None)
+    monkeypatch.setattr(
+        observe.shutil, "which", lambda name: "/usr/bin/dtruss" if name == "dtruss" else None
+    )
 
     real_run = subprocess.run
 
@@ -628,8 +646,7 @@ def test_a_gate_the_tracer_never_ran_is_run_once_by_the_fallback(tmp_path, capsy
         encoding="utf-8",
     )
     run_dir = tmp_path / ".ci-runs"
-    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
-                 "--observe"]) == 0
+    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir), "--observe"]) == 0
     out = capsys.readouterr().out
     assert (tmp_path / "stray.txt").read_text(encoding="utf-8").count("x") == 1
     assert "undeclared-write" in out
@@ -640,8 +657,10 @@ def test_the_cli_json_output_parses(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(observe.shutil, "which", lambda name: None)
     config = _repo(tmp_path)
     run_dir = tmp_path / ".ci-runs"
-    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
-                 "--observe", "--json"]) == 0
+    assert (
+        main(["--config", str(config), "--trust", "--run-dir", str(run_dir), "--observe", "--json"])
+        == 0
+    )
     document = json.loads(capsys.readouterr().out)
     assert document["observations"][0]["gate"] == "a"
     assert document["observations"][0]["canSeeReads"] is False
@@ -653,8 +672,21 @@ def test_the_cli_observes_nothing_when_no_gate_is_selected(tmp_path, capsys, mon
     monkeypatch.setattr(observe.shutil, "which", lambda name: None)
     config = _repo(tmp_path)
     run_dir = tmp_path / ".ci-runs"
-    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
-                 "--observe", "--only", "nope"]) == 2
+    assert (
+        main(
+            [
+                "--config",
+                str(config),
+                "--trust",
+                "--run-dir",
+                str(run_dir),
+                "--observe",
+                "--only",
+                "nope",
+            ]
+        )
+        == 2
+    )
 
 
 def test_observing_an_empty_selection_is_nothing_verified(tmp_path, capsys, monkeypatch):
@@ -671,8 +703,21 @@ def test_observing_an_empty_selection_is_nothing_verified(tmp_path, capsys, monk
     monkeypatch.setattr(observe.shutil, "which", lambda name: None)
     config = _repo(tmp_path)
     run_dir = tmp_path / ".ci-runs"
-    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
-                 "--tier", "e2e", "--observe"]) == 3
+    assert (
+        main(
+            [
+                "--config",
+                str(config),
+                "--trust",
+                "--run-dir",
+                str(run_dir),
+                "--tier",
+                "e2e",
+                "--observe",
+            ]
+        )
+        == 3
+    )
     out = capsys.readouterr().out
     assert "no gate was observed" in out
     assert not (run_dir / observe.OBSERVATIONS_NAME).exists(), (
@@ -680,9 +725,7 @@ def test_observing_an_empty_selection_is_nothing_verified(tmp_path, capsys, monk
     )
 
 
-def test_an_empty_selection_does_not_erase_what_was_already_observed(
-    tmp_path, capsys, monkeypatch
-):
+def test_an_empty_selection_does_not_erase_what_was_already_observed(tmp_path, capsys, monkeypatch):
     """The trace file is replaced by each `--observe`, so replacing it with
     nothing deletes the traces a previous run recorded.
 
@@ -700,14 +743,26 @@ def test_an_empty_selection_does_not_erase_what_was_already_observed(
     config = _repo(tmp_path)
     run_dir = tmp_path / ".ci-runs"
 
-    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
-                 "--observe"]) == 0
+    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir), "--observe"]) == 0
     capsys.readouterr()
     recorded = (run_dir / observe.OBSERVATIONS_NAME).read_text(encoding="utf-8")
     assert json.loads(recorded), "the fixture must have recorded something"
 
-    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
-                 "--tier", "e2e", "--observe"]) == 3
+    assert (
+        main(
+            [
+                "--config",
+                str(config),
+                "--trust",
+                "--run-dir",
+                str(run_dir),
+                "--tier",
+                "e2e",
+                "--observe",
+            ]
+        )
+        == 3
+    )
     capsys.readouterr()
     assert (run_dir / observe.OBSERVATIONS_NAME).read_text(encoding="utf-8") == recorded
 
@@ -734,8 +789,7 @@ def test_observe_gives_the_gate_the_environment_a_run_would(tmp_path, capsys, mo
         encoding="utf-8",
     )
     run_dir = tmp_path / ".ci-runs"
-    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
-                 "--observe"]) == 0
+    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir), "--observe"]) == 0
     # The fallback runs the command directly when no tracer attaches, so the
     # gate's own observation of its environment is on disk.
     assert (tmp_path / "seen.txt").read_text(encoding="utf-8") == "yes|"
@@ -748,8 +802,7 @@ def test_observe_passes_through_the_trust_check(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(observe.shutil, "which", lambda name: None)
     config = _repo(tmp_path)
     run_dir = tmp_path / ".ci-runs"
-    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir),
-                 "--observe"]) == 0
+    assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir), "--observe"]) == 0
     capsys.readouterr()
     config.write_text(
         'project = "d"\nschema_version = 9\n'

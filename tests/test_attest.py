@@ -150,9 +150,7 @@ def test_declarations_are_included_when_a_config_is_given():
         proves = "the code parses"
         resource = "cpu"
 
-    stmt = attest.statement(
-        _facts(), tool_version="0.1.0", declared={"ruff": G(), "types": G()}
-    )
+    stmt = attest.statement(_facts(), tool_version="0.1.0", declared={"ruff": G(), "types": G()})
     assert stmt["predicate"]["declarationsIncluded"] is True
     assert stmt["predicate"]["gates"][0]["proves"] == "the code parses"
     assert stmt["predicate"]["gates"][0]["resource"] == "cpu"
@@ -161,6 +159,7 @@ def test_declarations_are_included_when_a_config_is_given():
 def test_a_gate_absent_from_the_config_gets_no_declaration():
     """A gate removed from `ci.toml` after the run has no live declaration.
     Inventing an empty one would attribute a claim to a gate that made none."""
+
     class G:
         proves = "x"
         resource = ""
@@ -188,7 +187,7 @@ def test_pae_matches_the_dsse_specification():
 def test_pae_counts_bytes_not_characters():
     """A payload with multi-byte characters. Counting characters produces a
     signature that verifies against this code and against nothing else."""
-    payload = "é".encode("utf-8")
+    payload = "é".encode()
     assert len(payload) == 2
     assert attest.pae("t", payload) == b"DSSEv1 1 t 2 " + payload
 
@@ -213,17 +212,28 @@ def test_openssl_verifies_the_signature_this_module_produces(tmp_path):
     keys.mkdir()
     sign.generate(keys)
     payload = b'{"_type":"test"}'
-    signature_b64, _ = sign.sign_bytes(attest.pae(attest.PAYLOAD_TYPE, payload),
-                                       keys / sign.KEY_NAME)
+    signature_b64, _ = sign.sign_bytes(
+        attest.pae(attest.PAYLOAD_TYPE, payload), keys / sign.KEY_NAME
+    )
     (tmp_path / "pae.bin").write_bytes(attest.pae(attest.PAYLOAD_TYPE, payload))
     (tmp_path / "sig.bin").write_bytes(base64.b64decode(signature_b64))
     (tmp_path / "pub.pem").write_bytes(_pem(keys))
     result = subprocess.run(
-        ["openssl", "pkeyutl", "-verify", "-rawin", "-pubin",
-         "-inkey", str(tmp_path / "pub.pem"),
-         "-sigfile", str(tmp_path / "sig.bin"),
-         "-in", str(tmp_path / "pae.bin")],
-        capture_output=True, text=True,
+        [
+            "openssl",
+            "pkeyutl",
+            "-verify",
+            "-rawin",
+            "-pubin",
+            "-inkey",
+            str(tmp_path / "pub.pem"),
+            "-sigfile",
+            str(tmp_path / "sig.bin"),
+            "-in",
+            str(tmp_path / "pae.bin"),
+        ],
+        capture_output=True,
+        text=True,
     )
     assert result.returncode == 0, result.stderr
     assert "Success" in (result.stdout + result.stderr)
@@ -238,18 +248,29 @@ def test_openssl_rejects_a_tampered_payload(tmp_path):
     keys.mkdir()
     sign.generate(keys)
     payload = b'{"_type":"test"}'
-    signature_b64, _ = sign.sign_bytes(attest.pae(attest.PAYLOAD_TYPE, payload),
-                                       keys / sign.KEY_NAME)
+    signature_b64, _ = sign.sign_bytes(
+        attest.pae(attest.PAYLOAD_TYPE, payload), keys / sign.KEY_NAME
+    )
     tampered = attest.pae(attest.PAYLOAD_TYPE, b'{"_type":"evil"}')
     (tmp_path / "pae.bin").write_bytes(tampered)
     (tmp_path / "sig.bin").write_bytes(base64.b64decode(signature_b64))
     (tmp_path / "pub.pem").write_bytes(_pem(keys))
     result = subprocess.run(
-        ["openssl", "pkeyutl", "-verify", "-rawin", "-pubin",
-         "-inkey", str(tmp_path / "pub.pem"),
-         "-sigfile", str(tmp_path / "sig.bin"),
-         "-in", str(tmp_path / "pae.bin")],
-        capture_output=True, text=True,
+        [
+            "openssl",
+            "pkeyutl",
+            "-verify",
+            "-rawin",
+            "-pubin",
+            "-inkey",
+            str(tmp_path / "pub.pem"),
+            "-sigfile",
+            str(tmp_path / "sig.bin"),
+            "-in",
+            str(tmp_path / "pae.bin"),
+        ],
+        capture_output=True,
+        text=True,
     )
     assert result.returncode != 0
 
@@ -273,8 +294,9 @@ def test_the_envelope_verifies_against_its_own_pae(tmp_path):
     keys = tmp_path / "keys"
     keys.mkdir()
     sign.generate(keys)
-    document = attest.envelope(attest.statement(_facts(), tool_version="0.1.0"),
-                               key_path=keys / sign.KEY_NAME)
+    document = attest.envelope(
+        attest.statement(_facts(), tool_version="0.1.0"), key_path=keys / sign.KEY_NAME
+    )
     assert document["payloadType"] == attest.PAYLOAD_TYPE
     payload = base64.b64decode(document["payload"])
     assert json.loads(payload)["predicateType"] == attest.PREDICATE_TYPE
@@ -399,8 +421,10 @@ def test_the_cli_writes_an_attestation(tmp_path, capsys, monkeypatch):
     assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir)]) == 0
     capsys.readouterr()
     destination = tmp_path / "att.json"
-    assert main(["--config", str(config), "--run-dir", str(run_dir),
-                 "--attest", str(destination)]) == 0
+    assert (
+        main(["--config", str(config), "--run-dir", str(run_dir), "--attest", str(destination)])
+        == 0
+    )
     assert "1 verified gate(s)" in capsys.readouterr().out
     document = json.loads(destination.read_text(encoding="utf-8"))
     assert document["payloadType"] == attest.PAYLOAD_TYPE
@@ -428,8 +452,10 @@ def test_the_cli_signs_the_attestation_when_a_key_exists(tmp_path, capsys, monke
     assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir)]) == 0
     capsys.readouterr()
     destination = tmp_path / "att.json"
-    assert main(["--config", str(config), "--run-dir", str(run_dir),
-                 "--attest", str(destination)]) == 0
+    assert (
+        main(["--config", str(config), "--run-dir", str(run_dir), "--attest", str(destination)])
+        == 0
+    )
     assert "UNSIGNED" not in capsys.readouterr().out
     document = json.loads(destination.read_text(encoding="utf-8"))
     assert len(document["signatures"]) == 1

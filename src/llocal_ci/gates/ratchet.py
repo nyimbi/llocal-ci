@@ -133,9 +133,7 @@ def measure(check: Check, root: Path) -> int:
             )
         count = summary.get("errorCount", 0)
         if isinstance(count, bool) or not isinstance(count, int):
-            raise MeasurementError(
-                f"{check.name}: pyright errorCount is {count!r}, not an integer"
-            )
+            raise MeasurementError(f"{check.name}: pyright errorCount is {count!r}, not an integer")
         return count
 
     if spec == "stdout-int":

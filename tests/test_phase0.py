@@ -18,9 +18,8 @@ import pytest
 
 from llocal_ci.config import ConfigError, Gate, Project, load
 from llocal_ci.guard import GuardError, guard_dsn
-from llocal_ci.registry import EndpointError, parse_endpoint
+from llocal_ci.registry import EndpointError, decide, parse_endpoint
 from llocal_ci.runner import build_env, run_gates
-from llocal_ci.registry import decide
 
 
 def _project(tmp_path: Path, gates: tuple[Gate, ...], env: dict[str, str] | None = None) -> Project:
@@ -30,7 +29,9 @@ def _project(tmp_path: Path, gates: tuple[Gate, ...], env: dict[str, str] | None
 
 def _run(tmp_path: Path, gate: Gate, **kw):
     project = _project(tmp_path, (gate,), kw.pop("env", None))
-    return run_gates(project, decide((gate,), probe=lambda _: True), run_dir=tmp_path / "runs", **kw)
+    return run_gates(
+        project, decide((gate,), probe=lambda _: True), run_dir=tmp_path / "runs", **kw
+    )
 
 
 # ── D1: the guard bypass ────────────────────────────────────────────────────
@@ -47,7 +48,9 @@ def test_a_percent_encoded_protected_name_is_refused():
     """
     for encoded in ("postgre%73", "%70ostgres", "wakil%69"):
         with pytest.raises(GuardError):
-            guard_dsn("DATABASE_URL", f"postgresql://u:p@localhost:5432/{encoded}", project="wakili")
+            guard_dsn(
+                "DATABASE_URL", f"postgresql://u:p@localhost:5432/{encoded}", project="wakili"
+            )
 
 
 def test_a_trailing_slash_is_not_treated_as_a_bypass():
@@ -68,7 +71,8 @@ def test_a_query_string_password_is_redacted():
     Canary: revert `_redact` to the userinfo-only form and this fails.
     """
     with pytest.raises(GuardError) as exc:
-        guard_dsn("DATABASE_URL", "postgresql://u@localhost:5432/postgres?password=hunter2")  # ci-dsn-ok: redaction input
+        dsn = "postgresql://u@localhost:5432/postgres?password=hunter2"  # ci-dsn-ok: redaction
+        guard_dsn("DATABASE_URL", dsn)
     assert "hunter2" not in str(exc.value)
     assert "password=***" in str(exc.value)
 
@@ -197,13 +201,13 @@ def test_a_legitimate_exit_1_still_counts(tmp_path):
 @pytest.mark.parametrize(
     "stdout,count",
     [
-        ("[1,2,3]", "pyright"),                                   # not an object
-        ('{"summary": "x"}', "pyright"),                          # summary not an object
-        ('{"summary": {"errorCount": "3"}}', "pyright"),          # count not an int
-        ('{"summary": {"errorCount": true}}', "pyright"),         # bool is not a count
-        ("5 files", "regex:^\\d+ files"),                         # no capture group
-        ("abc", "regex:^(\\w+)"),                                 # group is not a number
-        ("x", "regex:^(\\d+"),                                    # invalid pattern
+        ("[1,2,3]", "pyright"),  # not an object
+        ('{"summary": "x"}', "pyright"),  # summary not an object
+        ('{"summary": {"errorCount": "3"}}', "pyright"),  # count not an int
+        ('{"summary": {"errorCount": true}}', "pyright"),  # bool is not a count
+        ("5 files", "regex:^\\d+ files"),  # no capture group
+        ("abc", "regex:^(\\w+)"),  # group is not a number
+        ("x", "regex:^(\\d+"),  # invalid pattern
     ],
 )
 def test_output_of_the_wrong_shape_is_a_measurement_failure(tmp_path, stdout, count):
@@ -233,21 +237,36 @@ def test_every_counter_still_reads_its_own_shape(tmp_path):
 
     assert measure(Check(name="n", run="echo '[1,2,3]'", count="json-array"), tmp_path) == 3
     assert measure(Check(name="n", run="echo '{}'", count="pyright"), tmp_path) == 0
-    assert measure(
-        Check(name="n", run='echo \'{"summary": {"errorCount": 3}}\'', count="pyright"),
-        tmp_path,
-    ) == 3
+    assert (
+        measure(
+            Check(name="n", run='echo \'{"summary": {"errorCount": 3}}\'', count="pyright"),
+            tmp_path,
+        )
+        == 3
+    )
     assert measure(Check(name="n", run="printf 4", count="stdout-int"), tmp_path) == 4
-    assert measure(
-        Check(name="n", run="echo '5 files would be reformatted'",
-              count="regex:^(\\d+) files? would be reformatted"),
-        tmp_path,
-    ) == 5
-    assert measure(
-        Check(name="n", run="echo 'nothing here'",
-              count="regex:^(\\d+) files? would be reformatted"),
-        tmp_path,
-    ) == 0
+    assert (
+        measure(
+            Check(
+                name="n",
+                run="echo '5 files would be reformatted'",
+                count="regex:^(\\d+) files? would be reformatted",
+            ),
+            tmp_path,
+        )
+        == 5
+    )
+    assert (
+        measure(
+            Check(
+                name="n",
+                run="echo 'nothing here'",
+                count="regex:^(\\d+) files? would be reformatted",
+            ),
+            tmp_path,
+        )
+        == 0
+    )
 
 
 # ── D5: the gates reading a different config ────────────────────────────────
@@ -262,8 +281,14 @@ def test_uses_gates_receive_the_config_path(tmp_path):
     from llocal_ci.cli import _resolve_uses
     from llocal_ci.config import load
 
+    # The `[ratchet]` table is required now, and required for the reason this
+    # test is about: a shipped gate reads its settings out of the config it is
+    # handed, so a config without the table is a gate that cannot start.
     (tmp_path / "custom.toml").write_text(
-        'project = "demo"\n[[gates]]\nname = "r"\nuses = "ratchet"\ntier = "fast"\n'
+        'project = "demo"\nschema_version = 13\n'
+        '[[gates]]\nname = "r"\nuses = "ratchet"\ntier = "fast"\n'
+        '[ratchet]\nbaseline = "b.json"\n[[ratchet.checks]]\n'
+        'name = "n"\nrun = "printf 1"\ncount = "stdout-int"\n'
     )
     project = _resolve_uses(load(tmp_path / "custom.toml"), tmp_path / "custom.toml")
     assert f"--config {tmp_path / 'custom.toml'}" in project.gates[0].run
@@ -277,9 +302,17 @@ def test_a_shipped_gate_reads_the_config_it_is_given(tmp_path):
     )
     (tmp_path / "b.json").write_text(json.dumps({"n": 1}))
     proc = subprocess.run(
-        [sys.executable, "-m", "llocal_ci.gates.ratchet",
-         "--project-root", str(tmp_path), "--config", str(tmp_path / "custom.toml")],
-        capture_output=True, text=True,
+        [
+            sys.executable,
+            "-m",
+            "llocal_ci.gates.ratchet",
+            "--project-root",
+            str(tmp_path),
+            "--config",
+            str(tmp_path / "custom.toml"),
+        ],
+        capture_output=True,
+        text=True,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
@@ -548,9 +581,11 @@ def test_verbose_list_labels_the_confinement(tmp_path, capsys):
     from llocal_ci.config import Gate
     from llocal_ci.sandbox import plan
 
-    expected = "confined" if plan(
-        Gate(name="g", run="pytest", tier="fast", denies=("network",)), tmp_path
-    ).confined else "NOT CONFINED"
+    expected = (
+        "confined"
+        if plan(Gate(name="g", run="pytest", tier="fast", denies=("network",)), tmp_path).confined
+        else "NOT CONFINED"
+    )
     out = _verbose(
         tmp_path,
         'project = "d"\nschema_version = 5\n'
@@ -617,9 +652,23 @@ def test_only_overrides_the_tier_and_the_help_says_so(tmp_path, capsys):
     assert "overrides --tier" in " ".join(capsys.readouterr().out.split())
 
     # And the behaviour honours it: the e2e gate runs under a fast tier.
-    assert main(["--config", str(config), "--trust", "--tier", "fast",
-                 "--only", "e2e-one", "--run-dir", str(tmp_path / ".ci-runs"),
-                 "--json"]) == 0
+    assert (
+        main(
+            [
+                "--config",
+                str(config),
+                "--trust",
+                "--tier",
+                "fast",
+                "--only",
+                "e2e-one",
+                "--run-dir",
+                str(tmp_path / ".ci-runs"),
+                "--json",
+            ]
+        )
+        == 0
+    )
     document = json.loads(capsys.readouterr().out)
     assert [g["name"] for g in document["gates"]] == ["e2e-one"]
 

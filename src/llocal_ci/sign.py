@@ -158,9 +158,7 @@ def generate(directory: Path | None = None) -> tuple[Path, Path]:
 def _load_private(path: Path):
     ed25519, _, _ = _crypto()
     if not path.is_file():
-        raise SignError(
-            f"no signing key at {path}. Create one with `llocal-ci --keygen`."
-        )
+        raise SignError(f"no signing key at {path}. Create one with `llocal-ci --keygen`.")
     try:
         # Read raw. A `.strip()` here would eat a leading or trailing `0x20`,
         # `0x09`, `0x0a`, `0x0b`, `0x0c` or `0x0d` out of a *binary* seed — about
@@ -304,8 +302,7 @@ def verify(manifest: object, public_b64: str | None) -> tuple[str, str]:
     # read, and both callers already treat it as "cannot check", not "tampered".
     if not isinstance(manifest, dict):
         raise SignError(
-            f"the document is not a manifest: it parses as "
-            f"{type(manifest).__name__}, not an object"
+            f"the document is not a manifest: it parses as {type(manifest).__name__}, not an object"
         )
     block = manifest.get(SIG_FIELD)
     if not isinstance(block, dict) or not block.get("value"):
@@ -369,8 +366,7 @@ def sign_file(path: Path, key_path: Path | None = None) -> dict:
     # is left as it was rather than overwritten with a signature over nothing.
     if not isinstance(document, dict):
         raise SignError(
-            f"{path} is not a manifest: it parses as {type(document).__name__}, "
-            "not an object"
+            f"{path} is not a manifest: it parses as {type(document).__name__}, not an object"
         )
     signed = sign(document, key_path)
     temporary = path.with_suffix(".json.tmp")

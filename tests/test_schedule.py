@@ -56,9 +56,7 @@ def test_results_keep_declaration_order_however_they_execute(tmp_path):
     Canary: sort `outcome.results` by completion instead of appending in wave
     order and this fails.
     """
-    gates = tuple(
-        Gate(name=f"g{i}", run=f"sleep 0.{9 - i}", tier="fast") for i in range(5)
-    )
+    gates = tuple(Gate(name=f"g{i}", run=f"sleep 0.{9 - i}", tier="fast") for i in range(5))
     project = _project(tmp_path, gates)
     sequential = run_gates(project, _decisions(gates), run_dir=tmp_path / "seq")
     parallel = run_gates(project, _decisions(gates), run_dir=tmp_path / "par", jobs=5)
@@ -133,8 +131,7 @@ def test_gates_with_distinct_leases_run_together(tmp_path):
     same gates, same load, one worker.
     """
     gates = tuple(
-        Gate(name=f"g{i}", run="sleep 0.4", tier="fast", resource=f"db:r{i}")
-        for i in range(3)
+        Gate(name=f"g{i}", run="sleep 0.4", tier="fast", resource=f"db:r{i}") for i in range(3)
     )
     project = _project(tmp_path, gates)
 
@@ -147,8 +144,7 @@ def test_gates_with_distinct_leases_run_together(tmp_path):
     parallel = time.monotonic() - started
 
     assert parallel < sequential * 0.75, (
-        f"distinct leases did not run concurrently: seq {sequential:.2f}s "
-        f"vs par {parallel:.2f}s"
+        f"distinct leases did not run concurrently: seq {sequential:.2f}s vs par {parallel:.2f}s"
     )
 
 

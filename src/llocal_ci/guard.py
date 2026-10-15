@@ -62,7 +62,17 @@ class GuardError(Exception):
 #: `urlsplit(...).password` does not look — so the redaction missed it and the
 #: credential was printed into the terminal and the scrollback.
 SECRET_QUERY_KEYS = frozenset(
-    {"password", "passwd", "pwd", "sslpassword", "sslcertkey", "secret", "token", "apikey", "api_key"}
+    {
+        "password",
+        "passwd",
+        "pwd",
+        "sslpassword",
+        "sslcertkey",
+        "secret",
+        "token",
+        "apikey",
+        "api_key",
+    }
 )
 
 

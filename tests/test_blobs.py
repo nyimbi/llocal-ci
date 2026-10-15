@@ -190,8 +190,8 @@ def test_a_real_run_stores_identical_gate_output_once(tmp_path, capsys):
     called, which is a control that exists and is not applied."""
     body = (
         'project = "d"\nschema_version = 6\n'
-        '[[gates]]\nname = "a"\nrun = "echo %s"\ntier = "fast"\n'
-        '[[gates]]\nname = "b"\nrun = "echo %s"\ntier = "fast"\n' % (BIG, BIG)
+        f'[[gates]]\nname = "a"\nrun = "echo {BIG}"\ntier = "fast"\n'
+        f'[[gates]]\nname = "b"\nrun = "echo {BIG}"\ntier = "fast"\n'
     )
     assert _run(tmp_path, body) == 0
     out = capsys.readouterr().out
@@ -206,8 +206,8 @@ def test_a_real_run_with_distinct_output_says_nothing(tmp_path, capsys):
     not become noise an operator learns to skip."""
     body = (
         'project = "d"\nschema_version = 6\n'
-        '[[gates]]\nname = "a"\nrun = "echo %s"\ntier = "fast"\n'
-        '[[gates]]\nname = "b"\nrun = "echo %s"\ntier = "fast"\n' % (BIG, "y" * 600)
+        '[[gates]]\nname = "a"\nrun = "echo {}"\ntier = "fast"\n'
+        '[[gates]]\nname = "b"\nrun = "echo {}"\ntier = "fast"\n'.format(BIG, "y" * 600)
     )
     assert _run(tmp_path, body) == 0
     assert "content-addressed" not in capsys.readouterr().out
@@ -218,8 +218,8 @@ def test_a_failing_log_is_still_readable_after_addressing(tmp_path):
     output of the run they are about to read."""
     body = (
         'project = "d"\nschema_version = 6\n'
-        '[[gates]]\nname = "a"\nrun = "echo %s; exit 1"\ntier = "fast"\n'
-        '[[gates]]\nname = "b"\nrun = "echo %s; exit 1"\ntier = "fast"\n' % (BIG, BIG)
+        f'[[gates]]\nname = "a"\nrun = "echo {BIG}; exit 1"\ntier = "fast"\n'
+        f'[[gates]]\nname = "b"\nrun = "echo {BIG}; exit 1"\ntier = "fast"\n'
     )
     assert _run(tmp_path, body) == 1
     logs = sorted((tmp_path / "r").glob("**/*.log"))

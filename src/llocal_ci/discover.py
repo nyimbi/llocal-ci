@@ -51,9 +51,7 @@ SCHEMES = (
     "mssql",
 )
 
-_DSN = re.compile(
-    r"\b(?:" + "|".join(re.escape(s) for s in SCHEMES) + r")://[^\s'\"<>()\[\]{},;]+"
-)
+_DSN = re.compile(r"\b(?:" + "|".join(re.escape(s) for s in SCHEMES) + r")://[^\s'\"<>()\[\]{},;]+")
 
 #: Punctuation a DSN can abut in code and which is not part of it.
 _TRAILING = ".,;:)]}\"'`\\"
@@ -70,20 +68,55 @@ MAX_BYTES = 1 << 20
 #: a binary blob whose bytes happen to contain a scheme is noise, and reading
 #: every tracked file to discover that is the expensive way to learn it.
 CONFIG_SUFFIXES = (
-    ".toml", ".cfg", ".ini", ".env", ".sh", ".bash", ".zsh", ".yaml", ".yml",
-    ".json", ".conf", ".properties", ".tf", ".hcl", ".nix", ".mk", ".sql",
+    ".toml",
+    ".cfg",
+    ".ini",
+    ".env",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".yaml",
+    ".yml",
+    ".json",
+    ".conf",
+    ".properties",
+    ".tf",
+    ".hcl",
+    ".nix",
+    ".mk",
+    ".sql",
 )
 
 #: Read as code — scanned through the parser where one exists.
 CODE_SUFFIXES = (
-    ".py", ".pyi", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go", ".rs",
-    ".rb", ".java", ".kt", ".php",
+    ".py",
+    ".pyi",
+    ".js",
+    ".jsx",
+    ".ts",
+    ".tsx",
+    ".mjs",
+    ".cjs",
+    ".go",
+    ".rs",
+    ".rb",
+    ".java",
+    ".kt",
+    ".php",
 )
 
 #: Names with no suffix that are still configuration or code.
 NAMES = (
-    "Dockerfile", "Makefile", "makefile", "GNUmakefile", "Procfile",
-    ".env", ".envrc", ".env.local", ".env.test", ".env.ci",
+    "Dockerfile",
+    "Makefile",
+    "makefile",
+    "GNUmakefile",
+    "Procfile",
+    ".env",
+    ".envrc",
+    ".env.local",
+    ".env.test",
+    ".env.ci",
 )
 
 #: Line-comment leaders per config family, so a commented-out DSN is prose.
@@ -169,9 +202,7 @@ def _tracked(root: Path) -> list[str]:
     other failure refuses.
     """
     try:
-        proc = subprocess.run(
-            ["git", "ls-files", "-z"], cwd=root, capture_output=True, check=False
-        )
+        proc = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=False)
     except OSError as exc:
         if not _in_work_tree(root):
             return []
@@ -220,7 +251,7 @@ def _python_literals(text: str) -> list[tuple[int, str]]:
         return [(n, d) for n, d in _text_literals(text, ())]
     docstrings: set[int] = set()
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+        if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
             body = getattr(node, "body", [])
             if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
                 if isinstance(body[0].value.value, str):

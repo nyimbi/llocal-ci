@@ -287,8 +287,8 @@ def test_the_view_lists_only_the_selected_gates(tmp_path, monkeypatch):
     claiming a gate is coming that is not — the opposite of what it exists for."""
     import subprocess
 
-    from llocal_ci.cli import main
     from llocal_ci import ui as ui_mod
+    from llocal_ci.cli import main
 
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     config = tmp_path / "ci.toml"
@@ -309,8 +309,10 @@ def test_the_view_lists_only_the_selected_gates(tmp_path, monkeypatch):
 
     monkeypatch.setattr(ui_mod.Live, "__init__", spy)
     monkeypatch.setattr("sys.stderr", _Tty())
-    assert main(["--config", str(config), "--trust", "--ui",
-                 "--run-dir", str(tmp_path / ".ci-runs")]) == 0
+    assert (
+        main(["--config", str(config), "--trust", "--ui", "--run-dir", str(tmp_path / ".ci-runs")])
+        == 0
+    )
     assert built, "the view was never constructed"
     names = [name for name, _ in built[0]]
     assert names == ["fast-one"], names

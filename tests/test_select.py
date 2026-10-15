@@ -257,8 +257,13 @@ def test_the_selector_agrees_with_the_cache_resolver(tmp_path):
     # dropped and the run read clean, which is the same failure as the `**`
     # case reached by another spelling.
     for pattern in (
-        "src/**/*.py", "**/*.py", "src/*/*.py", "src/keep.py", "*.py",
-        "src/[ab]*.py", "src/k?ep.py",
+        "src/**/*.py",
+        "**/*.py",
+        "src/*/*.py",
+        "src/keep.py",
+        "*.py",
+        "src/[ab]*.py",
+        "src/k?ep.py",
     ):
         resolved = {str(p.relative_to(root)) for p in root.glob(pattern) if p.is_file()}
         for rel in ("src/deep/a.py", "src/keep.py", "src/b1.py", "a.py"):

@@ -52,8 +52,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from .config import Gate, Project
 from . import sandbox
+from .config import Gate, Project
 from .runner import DEFAULT_TIMEOUT, GuardedRefusal, _kill_group, gate_environment
 
 #: How many mutants a gate is tested against, unless overridden. A budget
@@ -212,9 +212,12 @@ def _candidates(source: str, path: str) -> list[tuple[Mutant, str]]:
                     out.append(
                         (
                             Mutant(
-                                "compare", path, node.lineno,
+                                "compare",
+                                path,
+                                node.lineno,
                                 node.left.end_col_offset or 0,
-                                found[0].strip(), found[1].strip(),
+                                found[0].strip(),
+                                found[1].strip(),
                             ),
                             _apply_span(source, span, found[1]),
                         )
@@ -229,10 +232,13 @@ def _candidates(source: str, path: str) -> list[tuple[Mutant, str]]:
                 out.append(
                     (
                         Mutant(
-                                "bool", path, node.lineno,
-                                node.values[0].end_col_offset or 0,
-                                found[0], found[1].strip(),
-                            ),
+                            "bool",
+                            path,
+                            node.lineno,
+                            node.values[0].end_col_offset or 0,
+                            found[0],
+                            found[1].strip(),
+                        ),
                         _apply_span(source, span, found[1]),
                     )
                 )
@@ -246,9 +252,13 @@ def _candidates(source: str, path: str) -> list[tuple[Mutant, str]]:
             out.append(
                 (
                     Mutant(
-                                "return", path, node.lineno, node.col_offset,
-                                "return <value>", "return None",
-                            ),
+                        "return",
+                        path,
+                        node.lineno,
+                        node.col_offset,
+                        "return <value>",
+                        "return None",
+                    ),
                     _apply_span(source, span, "return None"),
                 )
             )

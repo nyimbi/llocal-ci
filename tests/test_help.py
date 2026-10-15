@@ -56,9 +56,7 @@ def test_every_option_appears_exactly_once():
     reported = [flag.split()[0] for flag, _, _ in rows]
     assert len(reported) == len(set(reported)), "an option is in more than one group"
 
-    real = {
-        a.option_strings[0] for a in parser._actions if a.option_strings
-    }
+    real = {a.option_strings[0] for a in parser._actions if a.option_strings}
     assert set(reported) == real, (
         f"rows missing from the parser: {sorted(real - set(reported))}; "
         f"rows the parser has no action for: {sorted(set(reported) - real)}"

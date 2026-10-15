@@ -24,12 +24,14 @@ def _manifest(run_dir: Path, run_id: str, gates: list[dict], *, when: str = "") 
     (run_dir / ".gitignore").write_text("*\n", encoding="utf-8")
     path = directory / "manifest.json"
     path.write_text(
-        json.dumps({
-            "run_id": run_id,
-            "started": when or f"2026-01-0{len(list(run_dir.iterdir()))}T00:00:00Z",
-            "finished": when or f"2026-01-0{len(list(run_dir.iterdir()))}T00:00:01Z",
-            "gates": gates,
-        }),
+        json.dumps(
+            {
+                "run_id": run_id,
+                "started": when or f"2026-01-0{len(list(run_dir.iterdir()))}T00:00:00Z",
+                "finished": when or f"2026-01-0{len(list(run_dir.iterdir()))}T00:00:01Z",
+                "gates": gates,
+            }
+        ),
         encoding="utf-8",
     )
     return path
@@ -48,7 +50,8 @@ def _run_dir(tmp_path: Path) -> Path:
 def _samples(text: str, metric: str) -> list[str]:
     """The sample lines of one metric family, without its HELP and TYPE."""
     return [
-        line for line in text.splitlines()
+        line
+        for line in text.splitlines()
         if line.startswith(f"{PREFIX}_{metric}") and not line.startswith("#")
     ]
 
@@ -164,9 +167,13 @@ def test_a_quarantine_is_exported(tmp_path):
     and an exporter that dropped it would be the silent deletion the quarantine
     exists to avoid."""
     run_dir = _run_dir(tmp_path)
-    _manifest(run_dir, "r1", [
-        {**_gate("a", "FAIL"), "quarantined_until": "2026-12-31"},
-    ])
+    _manifest(
+        run_dir,
+        "r1",
+        [
+            {**_gate("a", "FAIL"), "quarantined_until": "2026-12-31"},
+        ],
+    )
     text = render(run_dir)
     assert _value(text, "gate_quarantined_total", "a") == "1"
     assert _value(text, "gate_fail_total", "a") == "1", "still a failure, and said so"
@@ -280,8 +287,7 @@ def _repo(tmp_path: Path) -> Path:
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     config = tmp_path / "ci.toml"
     config.write_text(
-        'project = "d"\nschema_version = 6\n'
-        '[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
+        'project = "d"\nschema_version = 6\n[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
         encoding="utf-8",
     )
     return config
@@ -306,9 +312,19 @@ def test_the_cli_writes_to_a_file(tmp_path, capsys):
     assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir)]) == 0
     capsys.readouterr()
     destination = tmp_path / "out" / "metrics.prom"
-    assert main([
-        "--config", str(config), "--run-dir", str(run_dir), "--metrics", str(destination),
-    ]) == 0
+    assert (
+        main(
+            [
+                "--config",
+                str(config),
+                "--run-dir",
+                str(run_dir),
+                "--metrics",
+                str(destination),
+            ]
+        )
+        == 0
+    )
     assert capsys.readouterr().out == "", "nothing on stdout when a path was given"
     assert f"# TYPE {PREFIX}_gate_pass_total counter" in destination.read_text(encoding="utf-8")
 
@@ -333,8 +349,7 @@ def test_metrics_does_not_require_the_trust_check(tmp_path, capsys):
     assert main(["--config", str(config), "--trust", "--run-dir", str(run_dir)]) == 0
     capsys.readouterr()
     config.write_text(
-        'project = "d"\nschema_version = 6\n'
-        '[[gates]]\nname = "a"\nrun = "false"\ntier = "fast"\n',
+        'project = "d"\nschema_version = 6\n[[gates]]\nname = "a"\nrun = "false"\ntier = "fast"\n',
         encoding="utf-8",
     )
     assert main(["--config", str(config), "--run-dir", str(run_dir), "--metrics"]) == 0
@@ -369,9 +384,7 @@ def test_a_clean_history_scrape_says_nothing_extra(tmp_path):
     run_dir = tmp_path / ".ci-runs"
     good = run_dir / "r0"
     good.mkdir(parents=True)
-    (good / "manifest.json").write_text(
-        json.dumps({"run_id": "r0", "gates": []}), encoding="utf-8"
-    )
+    (good / "manifest.json").write_text(json.dumps({"run_id": "r0", "gates": []}), encoding="utf-8")
     text = render(run_dir)
     assert "llocal_ci_run_runs_total 1" in text
     assert "could not be read" not in text
@@ -382,16 +395,20 @@ def test_the_cli_history_says_how_many_manifests_it_could_not_read(tmp_path, cap
     "3" needs to know a fourth exists and could not be counted."""
     config = tmp_path / "ci.toml"
     config.write_text(
-        'project = "d"\nschema_version = 12\n'
-        '[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
+        'project = "d"\nschema_version = 12\n[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
         encoding="utf-8",
     )
     run_dir = tmp_path / ".ci-runs"
     good = run_dir / "r0"
     good.mkdir(parents=True)
     (good / "manifest.json").write_text(
-        json.dumps({"run_id": "r0", "started": "2026-01-01T00:00:00Z",
-                    "gates": [{"name": "a", "status": "PASS", "seconds": 1.0}]}),
+        json.dumps(
+            {
+                "run_id": "r0",
+                "started": "2026-01-01T00:00:00Z",
+                "gates": [{"name": "a", "status": "PASS", "seconds": 1.0}],
+            }
+        ),
         encoding="utf-8",
     )
     bad = run_dir / "r1"
@@ -408,8 +425,7 @@ def test_a_history_of_only_damaged_manifests_is_not_no_history(tmp_path, capsys)
     manifests does not. Only one of those supports "no history yet"."""
     config = tmp_path / "ci.toml"
     config.write_text(
-        'project = "d"\nschema_version = 12\n'
-        '[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
+        'project = "d"\nschema_version = 12\n[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
         encoding="utf-8",
     )
     run_dir = tmp_path / ".ci-runs" / "r1"

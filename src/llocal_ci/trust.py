@@ -43,10 +43,7 @@ def config_hash(project: Project) -> str:
     trains the reflex the gate exists to interrupt.
     """
     material = json.dumps(
-        sorted(
-            (g.name, g.run, g.uses, sorted(g.env.items()), g.timeout)
-            for g in project.gates
-        ),
+        sorted((g.name, g.run, g.uses, sorted(g.env.items()), g.timeout) for g in project.gates),
         default=str,
         sort_keys=True,
     )
@@ -69,13 +66,9 @@ def _commands(project: Project) -> dict[str, str]:
 
 def diff(before: dict[str, str], after: dict[str, str]) -> list[Change]:
     """Added, removed, and rewritten gates, in a stable order."""
-    out = [
-        Change(name, "added", after=after[name])
-        for name in sorted(set(after) - set(before))
-    ]
+    out = [Change(name, "added", after=after[name]) for name in sorted(set(after) - set(before))]
     out += [
-        Change(name, "removed", before=before[name])
-        for name in sorted(set(before) - set(after))
+        Change(name, "removed", before=before[name]) for name in sorted(set(before) - set(after))
     ]
     out += [
         Change(name, "changed", before=before[name], after=after[name])

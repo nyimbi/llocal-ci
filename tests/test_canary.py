@@ -17,7 +17,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from llocal_ci.config import Project, Gate
+from llocal_ci.config import Gate, Project
 from llocal_ci.registry import decide
 from llocal_ci.runner import CANARY_DSN, canary_guard
 
@@ -38,7 +38,9 @@ def test_a_gate_that_overrides_the_dsn_is_canaried_too():
     the path a project-level plant would leave untested."""
     project = _project(
         Gate(
-            name="g", run="pytest", tier="fast",
+            name="g",
+            run="pytest",
+            tier="fast",
             env={"DATABASE_URL": "postgresql://u:p@localhost/scratch_test"},
         )
     )
@@ -92,8 +94,7 @@ def test_canary_guard_exits_zero_when_the_guard_refuses(tmp_path):
 
     config = tmp_path / "ci.toml"
     config.write_text(
-        'project = "d"\nschema_version = 5\n'
-        '[[gates]]\nname = "g"\nrun = "pytest"\ntier = "fast"\n',
+        'project = "d"\nschema_version = 5\n[[gates]]\nname = "g"\nrun = "pytest"\ntier = "fast"\n',
         encoding="utf-8",
     )
     assert main(["--config", str(config), "--canary-guard"]) == 0
@@ -106,8 +107,7 @@ def test_canary_guard_reports_the_failure_through_the_exit_code(tmp_path, capsys
     monkeypatch.setattr(runner, "guard_dsn", lambda var, value, **kw: value)
     config = tmp_path / "ci.toml"
     config.write_text(
-        'project = "d"\nschema_version = 5\n'
-        '[[gates]]\nname = "g"\nrun = "pytest"\ntier = "fast"\n',
+        'project = "d"\nschema_version = 5\n[[gates]]\nname = "g"\nrun = "pytest"\ntier = "fast"\n',
         encoding="utf-8",
     )
     assert main(["--config", str(config), "--canary-guard"]) == 1
