@@ -44,7 +44,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import Project
-from .history import _manifests
+from .history import EXECUTED, _manifests
 
 #: The weight of a resource class the config does not price. Not zero: an
 #: unpriced lease is still a lease, and pricing it at zero would recommend
@@ -129,7 +129,10 @@ def measure(project: Project, run_dir: Path) -> Ledger:
             # Only what actually ran. A cached result consumed no time and no
             # lease, and counting its duration makes a gate look expensive in
             # proportion to how often it was avoided — the question inverted.
-            if entry.get("status") not in ("PASS", "FAIL", "FLAKY", "UNSTABLE"):
+            # `EXECUTED` rather than the four names spelled out: this set is the
+            # same one `observed` and `clusters` read, and a status added to it
+            # must not have to be added here too.
+            if entry.get("status") not in EXECUTED:
                 continue
             seconds[name] = seconds.get(name, 0.0) + float(entry.get("seconds") or 0.0)
             runs[name] = runs.get(name, 0) + 1
