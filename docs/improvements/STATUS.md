@@ -43,7 +43,7 @@ that was watched failing against the pre-fix code.
 | D21 query-string password not redacted | `guard.py` `_redact` | `test_phase0.py::test_a_query_string_password_is_redacted` | |
 | D22 no way to see what a gate will run | `cli.py --list --verbose` | `test_phase0.py::test_verbose_list_shows_the_resolved_command` | |
 | D23 gate inherits the whole environment | `runner.py` `build_env` | `test_phase0.py::test_the_allowlist_keeps_what_a_gate_needs` | Allowlist plus declared `env`. |
-| D24 `proves` is unchecked free text | `coverage.py` | `test_coverage.py` | Checked indirectly, by input divergence between two gates making the same claim — not by validating the string. That is the stronger check and it is not the one the audit asked for. |
+| D24 `proves` is unchecked free text | `coverage.py` `undeclared_inputs` | `test_coverage.py::test_a_gate_whose_command_runs_a_script_it_does_not_declare`, `::test_a_gate_whose_proof_mutates_a_file_it_does_not_declare`, `::test_this_repos_own_config_declares_every_gate_input` | The sentence stays unreadable to a machine; the claim's two checkable halves no longer are. `touches` is now checked against the script the command runs and the file the `falsify` proof mutates. It found a live defect: `canary` ran `scripts/ci_canary.py` and did not declare it. |
 | D25 duplicated endpoint default | `registry.py` `DEFAULT_SPICEDB_ENDPOINT` | closed by construction | Both sites read `DEFAULT_SPICEDB_ENDPOINT`; the duplication is gone, so there is no behaviour left to test. A test here would assert that Python resolves a module-level name. |
 | D26 guard refusal answered by a cached green | `runner.py` `gate_environment` | `test_cache.py` | Guard runs before the cache is consulted. |
 
@@ -107,11 +107,27 @@ that was watched failing against the pre-fix code.
 The audit makes two claims that this tree honours differently from the way the spec
 words them, and saying so is the point of the column above.
 
-**D24's `proves` is not validated against behaviour.** The spec asks for the string to be
-checked. `coverage.py` checks something better in one direction and nothing in the other:
-it detects two gates making the same claim whose inputs never move together, which catches
-a claim that is *too broad*, and it cannot catch a claim that is simply false about a gate
-working alone.
+**D24's `proves` is still not validated as a string, and the direction it was missing is
+now closed.** The spec asks for the `proves` line to be checked. A sentence is not
+something a machine can read, so what is checked is the relation between the claim's two
+machine-checkable halves: `touches` (the paths a gate declares it depends on) against the
+two things that *demonstrate* dependence — the script the gate's own command runs, and the
+file its `falsify` proof mutates. A path in either, outside `touches`, is a gate the
+selector will skip for a change that alters what it checks, and a skipped gate reads
+exactly like a passing one.
+
+That check found the defect it was written to find, in this repo's own config: the `canary`
+gate ran `scripts/ci_canary.py` and declared `touches = ["src/**/*.py", "tests/test_canary.py"]`.
+Editing the gate's own script dropped the gate and the run read clean. `--coverage` now
+reports it and exits `1` (a wrong declaration, not a broken tree), and `undeclared_inputs`
+holds this tree's config to the same rule as an assertion.
+
+What remains uncheckable is the sentence itself: a gate whose `proves` says "types" while
+running a formatter, with a `touches` set that happens to cover what it runs, is still
+indistinguishable from one that means it. `coverage.py`'s pair analysis catches a claim
+that is *too broad* across two gates; the new check catches a claim *false about its own
+inputs*; a claim that is simply wrong about what a gate proves, and consistent with its
+globs, is a thing no machine here reads.
 
 **A1's contract is enforced, and finding that out cost a defect.** The gap was
 that a declared `falsify` was recorded but never *required* to have run, so a
