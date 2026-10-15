@@ -541,6 +541,37 @@ def test_allow_flaky_opts_out_of_the_non_zero_exit(tmp_path):
     assert _run(root, FLAKY, "--allow-flaky") == 0
 
 
+FLAKY_CACHED = (
+    'project = "d"\nschema_version = 4\n'
+    '[[gates]]\nname = "flappy"\n'
+    'run = "echo t >> t.txt; test $(wc -l < t.txt) -ge 2"\n'
+    'touches = ["src/**"]\nretries = 2\ntier = "fast"\n'
+)
+
+
+def test_a_flaky_observation_is_not_stored_as_a_pass(tmp_path, capsys):
+    """A retried pass is stored as FLAKY, so the cache refuses it and the next
+    run re-runs the gate.
+
+    Stored as `"PASS"` — which it was, with a `detail` saying "flaky" that
+    nothing reads back — the second run on the *identical* tree is served a
+    cached green for a gate the first run exited **1** on. `Result.exit_code`
+    counts FLAKY as a failure deliberately; the cache undid that on the next
+    run, so the tree got cleaner for no reason but repetition. The assertion is
+    therefore that run 2 is *not* `CACHED`, not that it reaches any particular
+    verdict: what is wrong is serving an earlier run's green, and the fixture's
+    counter file decides the verdict either way.
+    """
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    assert _run(root, FLAKY_CACHED) == 1
+    capsys.readouterr()
+    assert _run(root, FLAKY_CACHED) == 0
+    out = capsys.readouterr().out
+    assert "CACHED" not in out
+    # Re-run, not served: the gate's own side effect happened twice.
+    assert (root / "t.txt").read_text().count("t") == 3
+
+
 def test_a_gate_without_retries_that_fails_stays_failed(tmp_path):
     body = (
         'project = "d"\nschema_version = 4\n'

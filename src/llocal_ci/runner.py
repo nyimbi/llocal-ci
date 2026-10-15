@@ -1035,9 +1035,17 @@ def execute_gate(
         say(f"  FLAKY {gate.name} (passed on attempt {attempts}, {elapsed:.1f}s)")
         _emit(events, {"event": "flaky", "gate": gate.name, "attempts": attempts}, sink=sink)
         if cache_dir is not None and root is not None:
+            # Recorded as FLAKY, not PASS, so `cache.store` refuses it. The
+            # status was `"PASS"` with a detail that said otherwise, and the
+            # detail is never read back: the next run on the identical tree
+            # served a cached green for a gate whose own result this run
+            # counted as a failure. `Result.exit_code` treats FLAKY as failing
+            # deliberately; storing it as a pass undid that on the next run, and
+            # the tree had not changed — so the second run was *cleaner* than
+            # the first for no reason but repetition.
             cache.store(
                 cache_dir, root, gate,
-                cache.Entry("", gate.name, "PASS", f"flaky (passed on attempt {attempts})",
+                cache.Entry("", gate.name, "FLAKY", f"flaky (passed on attempt {attempts})",
                             elapsed, _utcnow()),
                 reads, gate_env,
             )

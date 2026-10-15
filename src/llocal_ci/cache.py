@@ -277,7 +277,11 @@ def store(
 ) -> None:
     """Record a result under the key for the inputs it was produced from."""
     if entry.status not in ("PASS", "FAIL"):
-        return  # a skip is a fact about this machine, not about the tree
+        # A skip is a fact about this machine, not about the tree. So is a
+        # FLAKY result: the gate disagreed with itself on one tree, and serving
+        # that as a cached PASS on the next run reports a green for a run this
+        # one counted as a failure.
+        return
     current = key(root, gate, reads, env)
     if current is None:
         return
