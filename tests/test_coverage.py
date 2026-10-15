@@ -220,3 +220,56 @@ def test_examined_pairs_counts_only_comparable_pairs(tmp_path):
     assert examined_pairs(run_dir, CLAIM) == 0
     _pair(run_dir, list("456789"), ["y"] * 6)  # now 7 transitions
     assert examined_pairs(run_dir, CLAIM) == 1
+
+
+# ── the exit code ───────────────────────────────────────────────────────────
+
+
+def _config(tmp_path: Path, *, touches: bool = False) -> Path:
+    glob = 'touches = ["src/**"]\n' if touches else ""
+    path = tmp_path / "ci.toml"
+    path.write_text(
+        'project = "d"\nschema_version = 2\n'
+        f'[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\nproves = "the schema holds"\n{glob}'
+        f'[[gates]]\nname = "b"\nrun = "true"\ntier = "fast"\nproves = "the schema holds"\n{glob}',
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_coverage_with_nothing_to_compare_exits_3(tmp_path, capsys):
+    """The report already says the question was never put; the exit code must
+    agree with it.
+
+    It returned 0, so a wrapper could not tell "no hole found" from "no history
+    to look in" — and a fresh clone reported a clean coverage result. The tool
+    had the answer in hand as `examined == 0` and printed the prose for it.
+
+    Canary: restore the bare `return 0` and this fails.
+    """
+    from llocal_ci.cli import main
+
+    assert main(["--config", str(_config(tmp_path)), "--coverage"]) == 3
+    # The prose and the exit code say the same thing, which is the point.
+    assert "there are none to ask it of" in capsys.readouterr().out
+
+
+def test_coverage_with_a_comparison_and_no_hole_exits_0(tmp_path, capsys):
+    """The other side of the same bound: a real comparison that found nothing is
+    success, and must not be swept into the 3 above."""
+    from llocal_ci.cli import main
+
+    run_dir = tmp_path / ".ci-runs"
+    _pair(run_dir, list("123456"), ["x", "y", "y", "z", "z", "w"])
+    assert main(["--config", str(_config(tmp_path)), "--coverage"]) == 0
+    assert "all 1 pair(s)" in capsys.readouterr().out
+
+
+def test_a_hole_still_exits_0(tmp_path):
+    """A hole is a finding for a human, like a surviving mutant — not a failure
+    of the tree. Only "nothing was compared" escalates."""
+    from llocal_ci.cli import main
+
+    run_dir = tmp_path / ".ci-runs"
+    _pair(run_dir, ["x", "x", "x", "x", "x", "x"], ["y", "y", "y", "y", "y", "y"])
+    assert main(["--config", str(_config(tmp_path)), "--coverage"]) == 0

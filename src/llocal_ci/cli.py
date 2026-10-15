@@ -658,7 +658,17 @@ def main(argv: list[str] | None = None) -> int:
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         claims = {g.name: g.proves for g in project.gates}
         found = holes(run_dir, claims)
-        print(coverage_report(found, examined=examined_pairs(run_dir, claims)))
+        examined = examined_pairs(run_dir, claims)
+        print(coverage_report(found, examined=examined))
+        # `3` when no pair had enough history to compare, for the reason the
+        # report itself gives: "no hole" and "the question was never put" are
+        # different answers, and the report already distinguishes them in prose.
+        # Exiting 0 there made the distinction unreadable to the only reader
+        # that acts on it — a wrapper — and made a fresh clone report a clean
+        # coverage result. `--recheck` and `--mutate` return 3 for the same
+        # condition.
+        if not found and not examined:
+            return 3
         return 0
 
     if args.mutate:

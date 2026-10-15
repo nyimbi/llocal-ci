@@ -853,6 +853,14 @@ unproven gate exits `2`. The tree is fine and no log exists to read, so `1` woul
 send the operator looking for a failure that is not there; the declaration is the
 finding, and `--falsify` is the fix.
 
+The mode commands — `--recheck`, `--mutate`, `--coverage` — answer questions
+about runs and findings rather than about the tree, so they carry their own
+version of `3`: nothing could be put to the question. `--coverage` on a fresh
+clone has no history to compare and says so in prose; it exits `3` rather than
+`0`, because a wrapper reading `0` would take "no coverage hole" from a run that
+never looked. A hole it *does* find still exits `0` — that is a finding for a
+person, like a surviving mutant, not a failure of the tree.
+
 ## Canary
 
 A dispatcher you have never watched fail is not evidence it can fail:

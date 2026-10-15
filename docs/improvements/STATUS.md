@@ -54,7 +54,7 @@ that was watched failing against the pre-fix code.
 | A1 per-gate falsifiability contract | `falsify.py`, `ledger.py` | `test_falsify.py`, `test_history.py` (`falsify` key) | `require_falsification` (schema 12) makes an unproven gate exit 2. |
 | A2 mutation-tested gates | `mutate.py` | `test_mutate.py` |
 | A3 canary ledger | `ledger.py` | `test_canary.py` |
-| A4 blind-spot detection by input divergence | `coverage.py` | `test_coverage.py` |
+| A4 blind-spot detection by input divergence | `coverage.py` | `test_coverage.py` | `--coverage` exits 3 when no pair had enough shared history to compare, 0 when a comparison was made. |
 | A5 negative-result re-verification | `recheck.py` | `test_recheck.py` |
 | A6 exit-code contract verification | `contract.py` | `test_contract.py`, `test_exits.py` |
 | B7 declarative dependency graph | `schedule.py`, `config.py` | `test_schedule.py` |
@@ -130,6 +130,15 @@ and the Phase 3 criterion below claimed otherwise for as long as both halves wer
 only ever tested separately. `tests/test_falsify.py` now pins the round trip, and
 `--falsify`'s directory gets the same `.gitignore` and 0700 a run directory gets
 — it holds the same gate output, and `mkdir` alone had given it neither.
+
+**A4's report was honest and its exit code was not.** `coverage.py` distinguishes
+"no hole" from "the question was never put" in prose, and says so in its own
+docstring. `--coverage` printed that prose and then returned `0` either way, so
+the only reader that acts on the distinction — a wrapper — could not see it, and
+a fresh clone reported a clean coverage result. It returns `3` when no pair had
+enough history to compare, which is what `--recheck` and `--mutate` already do
+for the same condition. A hole is still `0`: a finding for a person, like a
+surviving mutant, not a failure of the tree.
 
 ## Phase exit criteria
 
