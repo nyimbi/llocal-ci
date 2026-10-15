@@ -95,11 +95,20 @@ def _check_test_files(root: pathlib.Path, files: list[str]) -> list[str]:
 def _check_constructs(root: pathlib.Path, pairs: list[tuple[str, str]]) -> list[str]:
     failures: list[str] = []
     for mod, sym in pairs:
+        # The register cites this tool's own scripts as well as the package, so
+        # the search spans both. Scoped to `src/llocal_ci` it reported
+        # `scripts/ci_register.py` as a missing file — a false alarm about
+        # correct content, which is how a checker teaches its operator to
+        # ignore it.
         base = pathlib.Path(mod).name
         found = next(
             (
                 c
-                for c in (root / "src/llocal_ci" / base, root / "src/llocal_ci/gates" / base)
+                for c in (
+                    root / "src/llocal_ci" / base,
+                    root / "src/llocal_ci/gates" / base,
+                    root / "scripts" / base,
+                )
                 if c.is_file()
             ),
             None,

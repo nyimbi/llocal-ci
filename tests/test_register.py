@@ -131,3 +131,32 @@ def test_the_register_this_repo_ships_names_files_that_exist(reg: ModuleType) ->
     files = reg._test_files(reg._rows(root))
     assert files, "the real register yielded no test file citations"
     assert reg._check_test_files(root, files) == []
+
+
+# ── the construct search ────────────────────────────────────────────────────
+
+
+def test_a_construct_in_scripts_resolves(reg: ModuleType, tmp_path: Path) -> None:
+    """The register cites this tool's own scripts, not only the package.
+
+    Scoped to `src/llocal_ci` the search called `scripts/ci_register.py` a
+    missing file — a false alarm about correct content.
+    """
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "ci_register.py").write_text("def main(argv):\n    return 0\n")
+    assert reg._check_constructs(tmp_path, [("ci_register.py", "main")]) == []
+
+
+def test_a_construct_in_neither_tree_is_still_a_failure(reg: ModuleType, tmp_path: Path) -> None:
+    """The widened search must not become a search that accepts anything."""
+    assert reg._check_constructs(tmp_path, [("nowhere.py", "main")]) == [
+        "MISSING FILE   nowhere.py"
+    ]
+
+
+def test_the_register_this_repo_ships_names_constructs_that_resolve(reg: ModuleType) -> None:
+    """Every construct the real register cites, including its own scripts."""
+    root = Path(__file__).resolve().parent.parent
+    pairs = reg._constructs(reg._rows(root))
+    assert pairs, "the real register yielded no construct citations"
+    assert reg._check_constructs(root, pairs) == []
