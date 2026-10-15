@@ -200,6 +200,16 @@ question, and each has its own section below.
 | `--canary`, `--canary-guard` | Whether the dispatcher and the guard can fail |
 | `--ui` | Watch a run that has not ended |
 | `--json`, `--events` | The run as a document rather than a scrollback |
+| `--search TERM`, `--help-all` | Which option does this, and the longer note for it |
+
+Options are grouped in `--help` by what they are for — run, inspect, diagnose,
+prove, replay, output, evidence, safety — rather than by declaration order, which
+says nothing about what any of them does. `--search` matches the option name,
+its one-line help *and* its longer note, so a term you remember from the
+reasoning finds the flag even when the flag is spelled differently; it exits `2`
+on no match, because a typo reading as "no such option" is the failure the search
+exists to prevent. `--help-all` adds the note for each option: the reason it
+exists, the rule it enforces, and the failure it was written after.
 
 ## Gates the tool ships
 

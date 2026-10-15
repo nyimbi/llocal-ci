@@ -166,13 +166,369 @@ def _list_verbose(project: Project, gates: tuple) -> int:
     return 0
 
 
+#: The option groups, in the order they print. A flat list of forty-six options
+#: is not searchable by eye, and the order they happen to be declared in says
+#: nothing about what any of them is for. The blurbs are one line each because
+#: they print above the options they introduce, not instead of them.
+_GROUPS: tuple[tuple[str, str, str], ...] = (
+    ("Run", "Run — the ordinary invocation, and what it does differently", ""),
+    ("Inspect", "Inspect — answer a question about the gates or the history, and exit", ""),
+    ("Diagnose", "Diagnose — a failure is in front of you and the question is which change", ""),
+    ("Prove", "Prove — whether a gate can fail, and whether it can detect a defect", ""),
+    ("Replay", "Replay — a recorded run, re-run to see whether it reproduces", ""),
+    ("Output", "Output — the same run, for a machine or for somebody else", ""),
+    ("Evidence", "Evidence — make a manifest verifiable, or hand it to supply-chain tooling", ""),
+    ("Safety", "Safety — what you agreed to run", ""),
+    ("Help", "Help — find an option, or read the longer note for one", ""),
+)
+
+#: The longer note for an option, printed by `--help-all` and searched by
+#: `--search`. Kept beside the option rather than in a document so the two
+#: cannot drift, and written only where the one-line help cannot carry the
+#: reason — an option whose note restates its help is noise in the one place
+#: a reader goes for detail.
+_NOTES: dict[str, str] = {
+    "--config": (
+        "Reads this path instead of ./ci.toml. Relative to the working directory, "
+        "not to the config — a config that pointed at another config would be a "
+        "search path, and a gate set assembled from two files is one nobody can read."
+    ),
+    "--tier": (
+        "An expression, not a name: comma-separated tiers compose, so "
+        "`--tier fast,security` runs both. `default` expands to `fast,default` "
+        "wherever it appears, so `--tier default,security` includes fast once."
+    ),
+    "--only": (
+        "Replaces the tier selection entirely rather than filtering it. That is "
+        "what makes `--tier fast --only an-a11y-gate` run the a11y gate, which is "
+        "the useful reading for the inner loop — and it means the two flags do not "
+        "compose."
+    ),
+    "--jobs": (
+        "Concurrency is opt-in because sequential is deterministic, its output is "
+        "readable, and the resource leases make concurrency *safe* rather than "
+        "correct-by-luck. Once gates overlap the summary gains a critical path and "
+        "an unattributed-time line: three 10s gates are 30s serially and 10s in "
+        "parallel with identical per-gate durations, so tuning by 'slowest gate' "
+        "optimises the schedule question with a per-gate number."
+    ),
+    "--fail-fast": (
+        "Stops *starting* later gates. The wave already in flight completes, "
+        "because killing a running gate to save the remainder of its own wave "
+        "costs more than it saves and leaves the resource leases in an unknown "
+        "state. That is the honest boundary of the promise."
+    ),
+    "--no-cache": (
+        "A cached result is a claim about an earlier run of the same inputs. "
+        "Useful when the inputs are what you doubt."
+    ),
+    "--repeat": (
+        "A gate below 1.0 is UNSTABLE: neither a pass nor a failure, and it fails "
+        "the run. A verdict that is a coin flip is not evidence either way."
+    ),
+    "--allow-flaky": (
+        "An opt-in to a gate that failed and then passed — the most common way a "
+        "suite lies is a flaky gate averaged into green, so it is an opt-in rather "
+        "than the default. It does not reach UNSTABLE: there is no flag for a coin "
+        "flip, because there should not be one."
+    ),
+    "--list": (
+        "Answers without running anything, so it is safe on a tree whose gates "
+        "you do not trust yet. Add --verbose for what each gate *will* run."
+    ),
+    "--verbose": (
+        "Prints the resolved command, the effective environment, the guard's "
+        "verdict and whether a declared `denies` is enforced on this platform. "
+        "Four separate defects were only visible in the resolved form, and finding "
+        "them by running costs the whole wall clock."
+    ),
+    "--schema": (
+        "Answers before the config is read, because 'what does this build support' "
+        "must be answerable on a tree whose config this build refuses."
+    ),
+    "--health": (
+        "Scores each gate on its own history and names the reason for the number. "
+        "The finding it exists for: a gate that passed all forty runs and was never "
+        "watched failing is equally consistent with a gate that checks nothing."
+    ),
+    "--history": (
+        "The raw counts the score is computed from. Cached results are excluded "
+        "from every rate — a gate cached 400 times and run twice has two samples."
+    ),
+    "--timeouts": (
+        "Three sources, and the order is the design: a declared `timeout` wins "
+        "outright, then a bound derived from the gate's own p99 plus headroom, then "
+        "the default. A derived bound is never used below ten observed runs, where "
+        "the p99 *is* the max, and never used above the default, which would loosen "
+        "a bound the tool already applies from what may be a record of past hangs."
+    ),
+    "--adaptive-timeouts": (
+        "Off by default so two runs of an unchanged tree do the same thing."
+    ),
+    "--cost": (
+        "Duration times what the gate monopolises while it runs: a two-minute gate "
+        "holding the `db` lease blocks every other database gate, a five-minute one "
+        "holding nothing blocks nobody. Runs nothing — it reads the manifests."
+    ),
+    "--order": (
+        "Proposes `depends_on` edges from co-failure and prints the counts it rests "
+        "on, because correlation over a handful of runs is not causation and a "
+        "shared third cause reads exactly the same way."
+    ),
+    "--coverage": (
+        "Two gates claiming the same `proves` whose declared inputs never moved "
+        "together are two gates wearing one claim, and a defect in the intersection "
+        "is caught by neither. Divergent inputs are not themselves a defect — read "
+        "each pair against what its `proves` line claims."
+    ),
+    "--clusters": (
+        "Signatures survive what differs between two runs of one defect — a "
+        "timestamp, an absolute temp path, a pid, a duration — so a defect that "
+        "returns is one row and not forty."
+    ),
+    "--blame": (
+        "Only the paths the *log* names are blamed, never the gate's `touches` set: "
+        "the log is what the gate reacted to, and a gate declaring twenty files "
+        "while failing on one would otherwise produce nineteen blames of noise."
+    ),
+    "--touches": (
+        "A conditional frequency over the recorded diffs, not a correlation "
+        "coefficient: the sample is a handful of runs and a coefficient on eight "
+        "points is a number with a decimal point pretending to be a measurement."
+    ),
+    "--attribute": (
+        "Applies subsets of the diff to a scratch tree checked out at BASE, runs "
+        "the gate, and halves the set until one file is left — every probe a real "
+        "run, and the logs kept. Exits 2 when nothing could be attributed."
+    ),
+    "--probes": (
+        "Every probe is a real run of the gate, so the budget is a wall-clock "
+        "decision. A file past it is reported as *not searched* rather than as "
+        "'made no difference' — only one of those clears the file."
+    ),
+    "--observe": (
+        "A syscall trace where a tracer can attach, and a before/after snapshot "
+        "where it cannot. The two are kept in separate columns because a "
+        "snapshot's empty read set reported as 'this gate reads nothing' is a "
+        "confident wrong answer about a gate nobody watched."
+    ),
+    "--canary": (
+        "A dispatcher you have never watched fail is not evidence it can fail."
+    ),
+    "--canary-guard": (
+        "Plants a DSN naming the maintenance database in every gate's *effective* "
+        "environment — including a gate that overrides DATABASE_URL, which is the "
+        "path the guard exists for — and requires the refusal."
+    ),
+    "--falsify": (
+        "Proves a gate responds to one mutation a human wrote, which is a statement "
+        "about a specific patch: a gate can be written to fail on exactly that "
+        "patch and nothing else. `--mutate` asks the broader question."
+    ),
+    "--mutate": (
+        "Mutants that do not parse are killed by the interpreter, not the gate, so "
+        "they are discarded — counting them is how a score reaches 100% on a gate "
+        "that runs `true`. A survivor is a question, not a verdict, which is why it "
+        "exits 0."
+    ),
+    "--recheck": (
+        "Re-derives the declared fact from the URL and the code with the standard "
+        "library, so it works without `curl` and cannot be talked into a different "
+        "answer by whatever the gate's shell does. It does not follow redirects, "
+        "which is the behaviour that causes the rot in the first place."
+    ),
+    "--replay": (
+        "The cache is off, because a served cache hit would report SAME for a gate "
+        "that never executed — this tool's own defect class, inside the mode "
+        "written to detect it. The tree is checked first: replaying against a "
+        "different tree is a comparison of two runs, not a replay of one."
+    ),
+    "--replay-force": (
+        "The acknowledgement that you want the comparison anyway, on a tree that "
+        "has moved since the record was written."
+    ),
+    "--json": (
+        "One document for the run, carrying an `exit_code` field that is the code "
+        "the process actually exits with. A wrapper reads `$?` to decide and the "
+        "document to report; a disagreement between them is a script taking one "
+        "action and logging another."
+    ),
+    "--events": (
+        "One JSON object per line as gates start and finish, so a watcher can "
+        "stream it. Goes to stdout, which is why `--ui` draws on stderr."
+    ),
+    "--ui": (
+        "Refuses a stream that is not a terminal: its control codes are not output, "
+        "and a run redirected to a file would get a log of cursor movements instead "
+        "of a record. A gate that has used most of its own timeout is marked NEARLY "
+        "*before* the bound, because the runner kills the process group the instant "
+        "it elapses."
+    ),
+    "--report": (
+        "One self-contained HTML file: no stylesheet link, no font, no CDN, no "
+        "script — a CI artifact is read years after it was written, which is "
+        "exactly when a CDN link is dead. Escaped, redacted, and honest about "
+        "being a tail."
+    ),
+    "--notify": (
+        "The long tiers are the ones worth having and the ones nobody sits "
+        "through. Nothing is sent unless asked: `[[notify]]` declares where, this "
+        "is the decision to send. A failed notification never changes the exit "
+        "code, because an operator who learns otherwise learns to remove the "
+        "notifications."
+    ),
+    "--metrics": (
+        "Prometheus text exposition: a plain text contract, no client library, "
+        "diffable in a repository. An absent series emits no sample rather than a "
+        "zero, because a zero rate and an unmeasured gate are the same number and "
+        "opposite findings."
+    ),
+    "--keygen": (
+        "Once per machine, not per repo. Answers before the config is read, "
+        "because a repo whose config this build refuses is still a repo you may "
+        "want to be able to sign for."
+    ),
+    "--sign": (
+        "Ed25519 via the optional `cryptography` extra. Not hand-rolled: an "
+        "implementation written here would be unaudited arithmetic standing "
+        "between a manifest and the claim it makes."
+    ),
+    "--verify": (
+        "A signature does not attest that the gates ran, that they ran on the tree "
+        "the manifest names, or that the tree is the one you meant — and the "
+        "verifier prints that limit every time rather than documenting it once."
+    ),
+    "--public-key": (
+        "Without it the check is against the key carried in the manifest, which "
+        "answers only whether the file is intact. Anyone can generate a key and "
+        "sign a lie, and the output says so."
+    ),
+    "--attest": (
+        "Deliberately not a SLSA provenance predicate: the SLSA predicate is a "
+        "claim about how an artifact was built, a test-suite run is none of those, "
+        "and a consumer's policy would accept a statement whose fields mean "
+        "something other than the policy assumes."
+    ),
+    "--trust": (
+        "A gate's `run` is an arbitrary shell command read from a repository file. "
+        "The environment allowlist, the DSN guard and the redaction all bound what "
+        "a gate can reach; none of them covers *which commands you agreed to run*."
+    ),
+    "--help-all": "Adds the longer note for every option.",
+    "--search": (
+        "Matches option names, the one-line help and the longer notes, and prints "
+        "the group each hit belongs to. Exit 2 when the term matches nothing, so a "
+        "typo does not read as 'no such option'."
+    ),
+}
+
+_EPILOG = """\
+exit codes
+  0  every selected gate passed, was cached, or was quarantined
+  1  a gate failed — the tree is broken
+  2  the invocation or the config is wrong
+  3  nothing failed, and nothing was verified
+
+  3 is not a shade of 1. An unsatisfied `needs`, an empty tier selection and a
+  diff no gate declares all run nothing: nothing failed, but nothing measured
+  anything either, and the operator's next move is to fix the machine rather
+  than the code.
+
+common invocations
+  llocal-ci --tier fast                 the inner loop
+  llocal-ci --list --verbose            what each gate will run, without running it
+  llocal-ci --only ruff-check           one gate, whatever its tier
+  llocal-ci --touches HEAD              which gates this diff can affect
+  llocal-ci --attribute HEAD~1          which changed file the failure is in
+  llocal-ci --search timeout            find an option
+
+environment
+  CI_PROTECTED_DATABASES   comma-separated database names the guard refuses
+
+See README.md for the reasoning behind each mode, and docs/improvements/ for the
+defect register.
+"""
+
+
+def _option_rows(parser: argparse.ArgumentParser) -> list[tuple[str, str, str]]:
+    """`(flag, group, text)` for every option, in the order the help prints them.
+
+    Built from the parser's own actions rather than from a table here, because a
+    table is a second copy of the help that goes stale the first time an option
+    is added to one and not the other — and it would then be searched, and
+    report a hit for a flag that does not exist.
+    """
+    rows: list[tuple[str, str, str]] = []
+    groups = getattr(parser, "_action_groups", None) or []
+    for group in groups:
+        for action in getattr(group, "_group_actions", ()):
+            if not action.option_strings:
+                continue
+            text = " ".join(filter(None, (action.help or "", _NOTES.get(action.option_strings[0], ""))))
+            rows.append((" ".join(action.option_strings), group.title, text))
+    if rows:
+        return rows
+    return [
+        (" ".join(a.option_strings), "options",
+         " ".join(filter(None, (a.help or "", _NOTES.get(a.option_strings[0], "")))))
+        for a in parser._actions
+        if a.option_strings
+    ]
+
+
+def _search(parser: argparse.ArgumentParser, term: str) -> str:
+    """Every option whose name, help or note contains `term`, by group."""
+    needle = term.lower()
+    hits = [row for row in _option_rows(parser) if needle in row[0].lower()
+            or needle in row[2].lower()]
+    if not hits:
+        return ""
+    lines = [f"options matching {term!r}:", ""]
+    current = ""
+    for flag, group, text in hits:
+        if group != current:
+            lines.append(f"{group}:")
+            current = group
+        lines.append(f"  {flag}")
+    lines.append("")
+    lines.append("Run `--help-all` for the longer note on any of them.")
+    return "\n".join(lines)
+
+
+def _full_help(parser: argparse.ArgumentParser) -> str:
+    """The ordinary help, then every longer note. Nothing is repeated: the notes
+    are printed for the options that have one, and the one-line help already
+    carried the rest."""
+    parts = [parser.format_help().rstrip()]
+    noted = [(flag, _NOTES[flag]) for flag in _NOTES]
+    if noted:
+        parts.append("")
+        parts.append("longer notes")
+        for flag, note in noted:
+            parts.append(f"  {flag}")
+            parts.append(f"      {note}")
+    return "\n".join(parts)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="llocal-ci",
-        description="Run a project's CI locally. No hosted runner.",
+        description=(
+            "Run a project's CI locally, from a ci.toml. No hosted runner.\n"
+            "\n"
+            "Options are grouped below; `--search TERM` greps them, and "
+            "`--help-all`\nadds the longer note for each. Exit codes: 0 pass, "
+            "1 a gate failed,\n2 the invocation or config is wrong, 3 nothing "
+            "failed and nothing was verified."
+        ),
+        epilog=_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--config", default=config_mod.CONFIG_NAME, help="path to ci.toml")
-    parser.add_argument(
+    groups = {key: parser.add_argument_group(title, blurb)
+              for key, title, blurb in _GROUPS}
+    groups["Run"].add_argument(
+        "--config", default=config_mod.CONFIG_NAME, help="path to ci.toml")
+    groups["Run"].add_argument(
         "--tier",
         default="default",
         metavar="TIERS",
@@ -181,12 +537,12 @@ def _parser() -> argparse.ArgumentParser:
             f"Known: {', '.join(TIERS)}; `default` includes fast"
         ),
     )
-    parser.add_argument(
+    groups["Run"].add_argument(
         "--only",
         default=None,
         help="run one gate by name, whatever its tier (overrides --tier)",
     )
-    parser.add_argument(
+    groups["Prove"].add_argument(
         "--canary",
         action="store_true",
         help=(
@@ -194,7 +550,7 @@ def _parser() -> argparse.ArgumentParser:
             "Add --canary-guard to prove the guard refuses too"
         ),
     )
-    parser.add_argument(
+    groups["Prove"].add_argument(
         "--canary-guard",
         action="store_true",
         help=(
@@ -202,8 +558,9 @@ def _parser() -> argparse.ArgumentParser:
             "to refuse it — `--canary` alone proves nothing about the guard"
         ),
     )
-    parser.add_argument("--list", action="store_true", help="list gates and exit")
-    parser.add_argument(
+    groups["Inspect"].add_argument(
+        "--list", action="store_true", help="list gates and exit")
+    groups["Inspect"].add_argument(
         "--verbose",
         action="store_true",
         help=(
@@ -211,25 +568,26 @@ def _parser() -> argparse.ArgumentParser:
             "guard verdict, and confinement — what it *will* run, without running it"
         ),
     )
-    parser.add_argument(
+    groups["Inspect"].add_argument(
         "--schema",
         action="store_true",
         help="print the config schema this build implements, and the gates it ships",
     )
-    parser.add_argument("--run-dir", default=None, help="where gate logs are written")
-    parser.add_argument(
+    groups["Run"].add_argument(
+        "--run-dir", default=None, help="where gate logs are written")
+    groups["Run"].add_argument(
         "--jobs",
         type=int,
         default=1,
         metavar="N",
         help="run up to N independent gates concurrently (default 1: sequential)",
     )
-    parser.add_argument(
+    groups["Inspect"].add_argument(
         "--history",
         action="store_true",
         help="show per-gate history (pass rate, flake, duration trend) and exit",
     )
-    parser.add_argument(
+    groups["Inspect"].add_argument(
         "--adaptive-timeouts",
         action="store_true",
         help=(
@@ -237,12 +595,12 @@ def _parser() -> argparse.ArgumentParser:
             "gate declares none"
         ),
     )
-    parser.add_argument(
+    groups["Inspect"].add_argument(
         "--timeouts",
         action="store_true",
         help="show the timeout each gate would run under, and where the number came from, and exit",
     )
-    parser.add_argument(
+    groups["Diagnose"].add_argument(
         "--blame",
         action="store_true",
         help=(
@@ -250,7 +608,7 @@ def _parser() -> argparse.ArgumentParser:
             "touched them, and exit"
         ),
     )
-    parser.add_argument(
+    groups["Inspect"].add_argument(
         "--clusters",
         action="store_true",
         help=(
@@ -258,12 +616,12 @@ def _parser() -> argparse.ArgumentParser:
             "one is distinguishable from a new one, and exit"
         ),
     )
-    parser.add_argument(
+    groups["Inspect"].add_argument(
         "--order",
         action="store_true",
         help="propose `depends_on` edges from co-failure in the history, and exit",
     )
-    parser.add_argument(
+    groups["Inspect"].add_argument(
         "--coverage",
         action="store_true",
         help=(
@@ -271,7 +629,7 @@ def _parser() -> argparse.ArgumentParser:
             "never moved together, and exit"
         ),
     )
-    parser.add_argument(
+    groups["Prove"].add_argument(
         "--mutate",
         action="store_true",
         help=(
@@ -279,14 +637,14 @@ def _parser() -> argparse.ArgumentParser:
             "classes of defect the gate fails to notice"
         ),
     )
-    parser.add_argument(
+    groups["Prove"].add_argument(
         "--mutants",
         type=int,
         default=12,
         metavar="N",
         help="with --mutate: sites to test each gate against (default 12)",
     )
-    parser.add_argument(
+    groups["Prove"].add_argument(
         "--recheck",
         action="store_true",
         help=(
@@ -294,22 +652,22 @@ def _parser() -> argparse.ArgumentParser:
             "and report what moved, and exit"
         ),
     )
-    parser.add_argument(
+    groups["Inspect"].add_argument(
         "--health",
         action="store_true",
         help="score each gate on its history and exit (which gates are worth their runtime)",
     )
-    parser.add_argument(
+    groups["Run"].add_argument(
         "--fail-fast",
         action="store_true",
         help="stop starting gates after the first failure (the wave in flight completes)",
     )
-    parser.add_argument(
+    groups["Run"].add_argument(
         "--no-cache",
         action="store_true",
         help="re-run every gate, ignoring results cached for identical inputs",
     )
-    parser.add_argument(
+    groups["Run"].add_argument(
         "--repeat",
         type=int,
         default=1,
@@ -319,34 +677,35 @@ def _parser() -> argparse.ArgumentParser:
             "below 1.0 is UNSTABLE: not a pass, and it fails the run"
         ),
     )
-    parser.add_argument(
+    groups["Run"].add_argument(
         "--allow-flaky",
         action="store_true",
         help="exit 0 when the only non-passes are gates that passed on retry",
     )
-    parser.add_argument("--json", action="store_true", help="emit the run as JSON")
-    parser.add_argument(
+    groups["Output"].add_argument(
+        "--json", action="store_true", help="emit the run as JSON")
+    groups["Output"].add_argument(
         "--events",
         action="store_true",
         help="emit one JSON object per line as gates start and finish",
     )
-    parser.add_argument(
+    groups["Prove"].add_argument(
         "--falsify",
         action="store_true",
         help="prove each gate can fail, by applying its declared `falsify` mutation",
     )
-    parser.add_argument(
+    groups["Safety"].add_argument(
         "--trust",
         action="store_true",
         help="acknowledge the current ci.toml's commands, so the next change stops the run",
     )
-    parser.add_argument(
+    groups["Diagnose"].add_argument(
         "--touches",
         default=None,
         metavar="BASE",
         help="run only gates whose declared `touches` globs a `BASE..HEAD` diff affects",
     )
-    parser.add_argument(
+    groups["Diagnose"].add_argument(
         "--attribute",
         default=None,
         metavar="BASE",
@@ -355,35 +714,35 @@ def _parser() -> argparse.ArgumentParser:
             "`BASE..HEAD` diff against the gate in a scratch tree"
         ),
     )
-    parser.add_argument(
+    groups["Diagnose"].add_argument(
         "--probes",
         type=int,
         default=None,
         metavar="N",
         help="with --attribute: probe budget (default 8); each probe is a real gate run",
     )
-    parser.add_argument(
+    groups["Replay"].add_argument(
         "--run-id",
         default="latest",
         metavar="RUN_ID",
         help="which recorded run --replay and --report read (default: latest)",
     )
-    parser.add_argument(
+    groups["Replay"].add_argument(
         "--replay",
         action="store_true",
         help="re-run a recorded run's gates on the same tree and report what did not reproduce",
     )
-    parser.add_argument(
+    groups["Replay"].add_argument(
         "--replay-force",
         action="store_true",
         help="compare against a recorded run even though the tree has changed since",
     )
-    parser.add_argument(
+    groups["Output"].add_argument(
         "--notify",
         action="store_true",
         help="send the run's outcome to every [[notify]] target whose events cover it",
     )
-    parser.add_argument(
+    groups["Output"].add_argument(
         "--report",
         default=None,
         nargs="?",
@@ -391,12 +750,12 @@ def _parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help="render a recorded run as a self-contained HTML document",
     )
-    parser.add_argument(
+    groups["Inspect"].add_argument(
         "--cost",
         action="store_true",
         help="what each gate costs, weighted by the resource lease it holds",
     )
-    parser.add_argument(
+    groups["Output"].add_argument(
         "--metrics",
         default=None,
         nargs="?",
@@ -404,17 +763,17 @@ def _parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help="export the run history as Prometheus metrics (default: stdout)",
     )
-    parser.add_argument(
+    groups["Evidence"].add_argument(
         "--sign",
         action="store_true",
         help="sign this run's manifest with the local key, so it can be verified elsewhere",
     )
-    parser.add_argument(
+    groups["Evidence"].add_argument(
         "--keygen",
         action="store_true",
         help="create the local Ed25519 signing key (refuses to overwrite one)",
     )
-    parser.add_argument(
+    groups["Evidence"].add_argument(
         "--verify",
         default=None,
         nargs="?",
@@ -422,13 +781,13 @@ def _parser() -> argparse.ArgumentParser:
         metavar="MANIFEST",
         help="verify a signed manifest: a path, or 'latest' for this project's newest run",
     )
-    parser.add_argument(
+    groups["Evidence"].add_argument(
         "--public-key",
         default=None,
         metavar="PATH",
         help="the public key --verify checks against (default: the local one)",
     )
-    parser.add_argument(
+    groups["Evidence"].add_argument(
         "--attest",
         default=None,
         nargs="?",
@@ -436,15 +795,26 @@ def _parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help="export a recorded run as an in-toto/DSSE attestation (default: stdout)",
     )
-    parser.add_argument(
+    groups["Diagnose"].add_argument(
         "--observe",
         action="store_true",
         help="run each gate under a tracer to see what it actually reads, and compare with `touches`",
     )
-    parser.add_argument(
+    groups["Output"].add_argument(
         "--ui",
         action="store_true",
         help="draw a live per-gate view on the terminal (needs a tty; the run's record still goes to stdout)",
+    )
+    groups["Help"].add_argument(
+        "--help-all",
+        action="store_true",
+        help="print every option's longer note as well",
+    )
+    groups["Help"].add_argument(
+        "--search",
+        default=None,
+        metavar="TERM",
+        help="print the options whose name, help or note matches TERM, and exit",
     )
     return parser
 
@@ -482,7 +852,27 @@ def main(argv: list[str] | None = None) -> int:
     if reconfigure is not None:
         reconfigure(line_buffering=True)
 
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
+
+    # Both answer a question about the options themselves, so they are handled
+    # here rather than in argparse: `--help-all` must print *and* exit 0, which
+    # argparse's own help action cannot do without a second parser, and
+    # `--search` exits 2 on no match — a typo reading as "no such option" is the
+    # failure mode the search exists to prevent.
+    if args.help_all:
+        print(_full_help(parser))
+        return 0
+    if args.search is not None:
+        found = _search(parser, args.search)
+        if not found:
+            print(
+                f"no option matches {args.search!r}. Run --help to list them all.",
+                file=sys.stderr,
+            )
+            return 2
+        print(found)
+        return 0
 
     if args.keygen:
         # Before the config is read: minting a key is a fact about this machine,
