@@ -161,17 +161,29 @@ def _tail(path: Path, lines: int = TAIL_LINES) -> tuple[str, int, bool]:
     return "".join(window), total, total > len(window)
 
 
+def _duration(entry: dict) -> str:
+    """A gate's recorded duration, or a word saying there is not one.
+
+    `seconds_of` answers `None` for a value it cannot read, and the old
+    `or 0.0` turned that into `0.00s` — a measurement the manifest does not
+    contain. A zero is the one duration that means something specific here (the
+    gate exited instantly), so substituting it for an unreadable field states
+    the opposite of what is known.
+    """
+    seconds = seconds_of(entry)
+    return "not recorded" if seconds is None else f"{float(seconds):.2f}s"
+
+
 def _gate_rows(data: dict, run_dir: Path) -> list[str]:
     rows: list[str] = []
     for entry in gate_rows(data):
         status = str(entry.get("status", ""))
-        seconds = seconds_of(entry) or 0.0
         detail = entry.get("detail") or entry.get("reason") or ""
         rows.append(
             "<tr>"
             f'<td>{_e(entry.get("name", ""))}</td>'
             f'<td class="{_status_class(status)}">{_e(status)}</td>'
-            f'<td class="num">{_e(f"{float(seconds):.2f}s")}</td>'
+            f'<td class="num">{_e(_duration(entry))}</td>'
             f"<td>{_e(detail)}</td>"
             "</tr>"
         )
@@ -180,20 +192,30 @@ def _gate_rows(data: dict, run_dir: Path) -> list[str]:
             continue
         path = _resolve_log(run_dir, str(log))
         tail, total, cut = _tail(path)
-        if not tail and not path.exists():
-            # The row is kept and the absence named. This module's own use case
-            # is "a CI artifact read years after it was written", and an archived
-            # or copied run directory has absolute log paths that no longer
-            # resolve. Dropping the block left a FAIL row with no output and
-            # nothing saying output exists but is missing — the reader concludes
-            # the gate printed nothing, which is a different and false claim.
+        if not tail:
+            # No output to show, and *why* is two different facts. The row is
+            # kept and the absence named, because this module's own use case is
+            # "a CI artifact read years after it was written": an archived or
+            # copied run directory has log paths that no longer resolve, and
+            # dropping the block left a FAIL row with no output and nothing
+            # saying output exists but is missing.
+            #
+            # A path that does not exist and a path that cannot be read are not
+            # the same claim, and one message covered both. An unreadable log
+            # fell to a bare `continue` — no block at all — so the reader
+            # concluded the gate printed nothing, while the message that *does*
+            # mention unreadability printed for the file that is simply absent.
+            reason = (
+                f"log not found at {_e(log)} — it was recorded but is not readable "
+                "from here"
+                if not path.exists()
+                else f"log at {_e(log)} exists but could not be read — the output is "
+                "recorded and this document cannot show it"
+            )
             rows.append(
                 f'<tr><td colspan="4"><details><summary>{_e(entry.get("name", ""))} output'
-                f'</summary><div class="muted">log not found at {_e(log)} — it was '
-                "recorded but is not readable from here</div></details></td></tr>"
+                f'</summary><div class="muted">{reason}</div></details></td></tr>'
             )
-            continue
-        if not tail:
             continue
         shown = redact_log(tail)
         note = (

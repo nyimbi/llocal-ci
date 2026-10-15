@@ -281,6 +281,61 @@ def test_a_gate_log_that_cannot_be_read_is_named_not_dropped(tmp_path):
     assert "gone/a.log" in document
 
 
+def test_a_log_that_exists_but_cannot_be_read_is_named_not_dropped(tmp_path):
+    """The block was dropped entirely, so the reader concluded the gate printed
+    nothing — a false claim, and the *opposite* of the module's own rule.
+
+    A path that is absent and a path that cannot be read are two different
+    facts, and one message covered both: "log not found at … it was recorded but
+    is not readable from here" printed for the file that is simply gone, while
+    the file that is genuinely unreadable fell to a bare `continue` and got no
+    note at all. Reproduced before the fix: readable log → 2 rows, absent → 2
+    rows with the note, unreadable → **1 row**, no note.
+    """
+    run_dir = _run_dir(tmp_path)
+    log = _log(run_dir, "r1", "a", "the gate output\n")
+    log.chmod(0o000)
+    try:
+        # Recorded the way the runner records it: relative to the run dir's
+        # parent, which is what `_resolve_log` resolves against.
+        _manifest(run_dir, "r1", [_gate("a", "FAIL", log=str(log.relative_to(tmp_path)))])
+        document = render(run_dir, "r1")
+        assert "could not be read" in document
+        assert "log not found" not in document
+    finally:
+        log.chmod(0o644)
+
+
+def test_a_missing_log_says_not_found_rather_than_unreadable(tmp_path):
+    """The control: the two messages must not collapse back into one."""
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [_gate("a", "FAIL", log="gone.log")])
+    document = render(run_dir, "r1")
+    assert "log not found" in document
+    assert "could not be read" not in document
+
+
+def test_an_unreadable_duration_is_not_rendered_as_zero(tmp_path):
+    """`seconds_of(entry) or 0.0` printed `0.00s` for a value the manifest does
+    not contain. Zero is the one duration that means something specific here —
+    the gate exited instantly — so substituting it for an unreadable field
+    states the opposite of what is known.
+    """
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [_gate("a", "FAIL", seconds="1.5s")])
+    document = render(run_dir, "r1")
+    assert "0.00s" not in document
+    assert "not recorded" in document
+
+
+def test_a_real_zero_duration_is_still_a_measurement(tmp_path):
+    """The control: a gate that exits instantly records a real `0.0`, and the
+    fix must not relabel a measurement as an absence."""
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [_gate("a", "PASS", seconds=0.0)])
+    assert "0.00s" in render(run_dir, "r1")
+
+
 def test_a_relative_log_path_is_resolved_from_the_run_dirs_parent(tmp_path):
     """A log is recorded as `str(r.log)`, relative whenever the run was invoked
     with a relative `--run-dir` — `.ci-runs/r1/a.log`, the natural spelling.
