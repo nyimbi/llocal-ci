@@ -14,6 +14,7 @@ which is why this is additive.
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -328,3 +329,32 @@ def test_an_unproven_gate_escalates_both_the_shell_and_the_document(tmp_path, ca
     document = json.loads(capsys.readouterr().out)
     assert code == 2, "the unproven gate is the finding"
     assert document["exit_code"] == code, "$? and the document must agree"
+
+
+def test_an_all_cached_run_is_zero_and_the_docstring_says_so(tmp_path):
+    """The exit table's `0` and the constant's comment disagreed, and the
+    comment was the wrong one.
+
+    `EXIT_NOTHING_VERIFIED`'s comment named "every result came from the cache"
+    as that case, while `exit_code()` has always counted `self.cached` as
+    verified — a cache hit is keyed on the exact input hash, so it is a claim
+    about *this* tree. README's exit table, which is the contract a wrapper
+    reads, says `0` is "every selected gate passed, was cached, or was
+    quarantined". An unchanged re-run is exit `0`, and the run summary's own
+    line — "not verified in this run" — is what tells the operator it did no
+    work, which is a fact about the run and not about the tree.
+
+    Pinned here because the two halves are in different files: a wrapper author
+    reading the comment would treat `0` as "a gate verified something", and
+    nothing else in the suite would notice the drift.
+    """
+    from llocal_ci.cli import main
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    body = HEAD + '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\ntouches = ["*.py"]\n'
+    config = _write(tmp_path, body)
+    assert main(["--config", str(config)]) == 0, "the first run passes"
+    assert main(["--config", str(config)]) == 0, (
+        "a cache hit is a claim about this tree, and the table calls it 0"
+    )

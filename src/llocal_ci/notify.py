@@ -91,11 +91,17 @@ class Payload:
         """The one line a phone shows, so it must not contradict the exit code.
 
         This branched on `failed`, and exit **3** — nothing failed, nothing
-        verified — has `failed == 0`, so an all-skipped or all-cached run pushed
-        a notification reading "0 failed". `wanted()` sends a `failure` target
+        verified — has `failed == 0`, so an all-skipped run pushed a
+        notification reading "0 failed". `wanted()` sends a `failure` target
         for any non-zero code, so this is the line that actually arrives. Prose
         had no word for "verified nothing" while the exit code did; now the
         title branches on the code and says it.
+
+        **Not "all-cached"**, which an earlier draft of this docstring named
+        alongside it: a cache hit is exit `0`, so it takes the branch below and
+        titles as "N passed" with N = 0. That reads oddly but it is not this
+        branch's case, and listing it here is how the exit-3 docstring in
+        `runner.py` came to name a case the code answers the other way.
         """
         if self.exit_code == 0:
             return f"{self.project}: {self.passed} passed"

@@ -238,8 +238,21 @@ class Run:
 
     #: A gate failed. The tree is broken.
     EXIT_FAILED = 1
-    #: No gate failed, and nothing was verified either — every gate skipped,
-    #: every result came from the cache, or the selection was empty.
+    #: No gate failed, and nothing was verified either — every gate skipped, or
+    #: the selection was empty.
+    #:
+    #: **Not "every result came from the cache".** This comment used to name
+    #: that case, and the code has always handled it the other way: `exit_code`
+    #: counts `self.cached` as verified, because a cache hit is keyed on the
+    #: exact input hash and is therefore a claim about *this* tree. README's
+    #: exit table, which is the contract a wrapper reads, says `0` is "every
+    #: selected gate passed, was cached, or was quarantined". A docstring naming
+    #: a case the code deliberately answers the other way is worse than no
+    #: docstring: an author reading it treats exit 0 as "a gate verified
+    #: something", which an unchanged re-run never did. The distinction the
+    #: operator needs is in the run summary's own words — "not verified in this
+    #: run" — and it is a fact about the run rather than about the tree, which
+    #: is why it is prose and not this code.
     EXIT_NOTHING_VERIFIED = 3
 
     def exit_code(self, *, allow_flaky: bool = False) -> int:
