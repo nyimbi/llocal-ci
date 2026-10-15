@@ -1,0 +1,61 @@
+# The secrets scanner's rules, and the proof that they fire.
+#
+# `llocal-ci --tier default` runs the `secrets` gate, which canaries this file in
+# both directions before scanning the tracked tree: a planted production-password
+# shape MUST be flagged, and a planted test fixture MUST NOT be. A config that
+# only extends the defaults fails the first canary, because gitleaks' default
+# ruleset does not flag a password inside a connection URI — so a config that
+# goes green while a live credential sits in a tracked file is the failure this
+# file exists to prevent.
+
+title = "llocal-ci"
+
+[extend]
+# Keep the default ruleset. The custom rule below is *added* to it, not a
+# replacement: a project that drops the defaults to silence one false positive
+# has traded a noisy scanner for a blind one.
+useDefault = true
+
+[[rules]]
+id = "uri-password"
+description = "A password inside a connection URI"
+# The default ruleset matches `password = "..."` and known token shapes, and
+# misses `scheme://user:secret@host`. That is the shape a database credential
+# actually takes in a `.env` or a test default, so it is the one worth a rule.
+regex = '''(?i)\b[a-z][a-z0-9+.\-]*://[^/\s:@]{1,64}:[^/\s:@]{8,}@'''
+secretGroup = 0
+keywords = ["://"]
+
+[[rules]]
+id = "llocal-ci-placement-key"
+description = "A cloud placement API key"
+# A named shape rather than a generic one, so the canary below is testing this
+# rule and not an entropy heuristic that happens to fire.
+regex = '''llc_(?:live|test)_[A-Za-z0-9]{24,}'''
+keywords = ["llc_"]
+
+[allowlist]
+description = "Fixtures the gate itself plants, and files that must contain secret shapes"
+# `ci.toml` declares the canaries, one of which is a production-password shape
+# *by design*. It is also excluded in the gate (`_DECLARATION_FILES`), and both
+# exclusions are deliberate: the gate's exclusion keeps `ci.toml` out of the
+# staged tree, and this one keeps it clean if anyone scans the working tree with
+# `gitleaks detect` directly.
+paths = [
+    '''ci\.toml$''',
+    # The gate's own module and its test are the two files that must contain
+    # the flagged shape: the docstring shows the canary a project is meant to
+    # declare, and the test plants one to prove the rule fires. Both use the
+    # documented placeholder (`db.example.io`, `Secret-2026`), not a credential.
+    #
+    # Named individually rather than by directory — the gate's own warning says
+    # why: allowlisting the directory holding the fixture is what makes a
+    # scanner useless. A real secret anywhere else still fails the scan.
+    '''src/llocal_ci/gates/secrets\.py$''',
+    '''tests/test_gates_secrets\.py$''',
+]
+regexes = [
+    # The `llc_test_` form is a fixture by construction: the `test` segment is
+    # the point of the shape. A real key is `llc_live_`.
+    '''llc_test_[A-Za-z0-9]{24,}''',
+]

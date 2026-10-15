@@ -1,0 +1,106 @@
+# The tool's own gates. This file is the tool applied to itself: every claim
+# README.md and docs/improvements/ make about this code is supposed to be
+# checked by something in here, and a claim nothing checks is a claim that rots.
+#
+# Run it with `llocal-ci` (default tier) or `llocal-ci --tier fast`.
+
+project = "llocal-ci"
+schema_version = 13
+
+# An unproven gate fails the run rather than being reported and forgotten.
+# The tool's own thesis is that a gate you have never watched fail is not a
+# gate, and this is the switch that makes the claim binding on itself: with it
+# on, a gate whose `falsify` mutation has not been run exits 2, so the repo
+# cannot ship a gate it has never seen fail.
+require_falsification = true
+
+# `uses` gates are resolved to a `python -m` invocation of the shipped module,
+# so the gate a project declares is the implementation the tool ships. A gate
+# declared as `run = "..."` would be a second copy of the same logic.
+
+[[gates]]
+name = "ruff"
+run = "uv run ruff check ."
+tier = "fast"
+falsify = { file = "src/llocal_ci/globs.py", find = "\nimport re\n", replace = "\nimport re\nimport os\n" }
+proves = "lint and import order, at the line length pyproject.toml declares"
+touches = ["src/**/*.py", "tests/**/*.py", "pyproject.toml"]
+exits = [0, 1]
+
+[[gates]]
+name = "ruff-format"
+run = "uv run ruff format --check ."
+tier = "fast"
+falsify = { file = "src/llocal_ci/globs.py", find = "from __future__ import annotations", replace = "from __future__ import annotations\nx=1" }
+proves = "formatting, which `ruff check` does not cover"
+touches = ["src/**/*.py", "tests/**/*.py", "pyproject.toml"]
+exits = [0, 1]
+
+[[gates]]
+name = "types"
+run = "uv run pyright"
+tier = "fast"
+falsify = { file = "src/llocal_ci/globs.py", find = "def matches(path: str, patterns: tuple[str, ...]) -> bool:", replace = "def matches(path: str, patterns: tuple[str, ...]) -> str:" }
+proves = "the type annotations hold across src and tests"
+touches = ["src/**/*.py", "tests/**/*.py", "pyproject.toml"]
+exits = [0, 1]
+
+[[gates]]
+name = "tests"
+run = "uv run pytest -q"
+tier = "default"
+falsify = { file = "tests/test_config.py", find = 'assert project.project == "demo"', replace = 'assert project.project == "not-demo"' }
+proves = "the suite passes, including the tests that prove the guards can fail"
+needs = []
+touches = ["src/**/*.py", "tests/**/*.py", "pyproject.toml"]
+resource = "cpu"
+timeout = 300
+exits = [0, 1]
+
+# The register's own claim — that every cited test id resolves and passes — is
+# checked by the tests above only in the sense that the whole suite runs. This
+# gate checks the narrower thing the register actually asserts, so a citation
+# that rots fails here rather than nowhere.
+[[gates]]
+name = "register"
+run = "uv run python scripts/ci_register.py"
+tier = "default"
+falsify = { file = "docs/improvements/STATUS.md", find = 'test_phase0.py::test_a_gate_that_hangs_is_killed_and_fails', replace = 'test_phase0.py::test_this_is_not_real' }
+proves = "every test id and construct named in docs/improvements/STATUS.md resolves"
+touches = ["docs/improvements/STATUS.md", "tests/**/*.py", "src/**/*.py"]
+exits = [0, 1]
+
+[[gates]]
+name = "secrets"
+uses = "secrets"
+tier = "default"
+falsify = { file = "src/llocal_ci/globs.py", find = "\nimport re\n", replace = "\nimport re\nLEAK = \"postgresql://u:Real-2026@prod.example.io:5432/app\"\n" }
+proves = "no credential is committed, and the scanner flags a planted one"
+touches = ["**/*.py", "**/*.toml", "**/*.md"]
+
+[[gates]]
+name = "canary"
+run = "uv run python scripts/ci_canary.py"
+tier = "default"
+falsify = { file = "scripts/ci_canary.py", find = 'if code != 1:', replace = 'if code != 99:' }
+proves = "the dispatcher reports failure and the guard refuses — watched, not assumed"
+touches = ["src/**/*.py", "tests/test_canary.py"]
+exits = [0, 1]
+
+# The scanner's own proof, declared here so the gate can plant both directions.
+# The positive canary is a production-password shape and the negative one is a
+# test key: a scanner that flags neither is blind, and one that flags both is
+# unusable, so the gate requires one of each and fails if either misbehaves.
+[secrets]
+config = ".gitleaks.toml"
+paths = ["src", "tests", "scripts"]
+
+[[secrets.canaries]]
+name = "a password inside a connection URI"
+body = 'DATABASE_URL = "postgresql://user:Secret-2026@db.example.io:5432/app"'
+flag = true
+
+[[secrets.canaries]]
+name = "a placement key in its test form"
+body = 'API_KEY = "llc_test_aaaaaaaaaaaaaaaaaaaaaaaa"'
+flag = false
