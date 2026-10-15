@@ -878,13 +878,21 @@ finding, and `--falsify` is the fix.
 
 The mode commands answer questions about runs and findings rather than about the
 tree, so they carry their own version of `3`: nothing could be put to the
-question. That covers `--recheck`, `--mutate`, `--coverage`, `--clusters` and
-`--order` — every mode whose answer is a claim about history. `--coverage` on a
-fresh clone has no history to compare and says so in prose; it exits `3` rather
-than `0`, because a wrapper reading `0` would take "no coverage hole" from a run
-that never looked. The same reasoning applies to the other two: "no failures in
-the history" and "no gate has failed in enough runs" are claims about a healthy
+question. The rule is a category — **every mode whose answer is a claim about
+history** — and `--recheck`, `--mutate`, `--coverage`, `--clusters` and
+`--order` are the ones it was first applied to. `--coverage` on a fresh clone
+has no history to compare and says so in prose; it exits `3` rather than `0`,
+because a wrapper reading `0` would take "no coverage hole" from a run that
+never looked. The same reasoning applies to the rest: "no failures in the
+history" and "no gate has failed in enough runs" are claims about a healthy
 project, and an empty run directory supports neither.
+
+`--history` with a run directory whose manifests are all damaged is the same
+case from the other side, and returns `3`: an empty directory genuinely has no
+runs, while a directory of unreadable ones has runs nobody can read. The modes
+that print a count derived from those manifests — `--history`, `--health`,
+`--metrics`, `--cost` — name the ones they could not read, because the count is
+a count of the *readable* runs and the number alone does not say so.
 
 A finding still exits `0` — a hole, a survivor, a chronic cause. Those are for a
 person to read, like a linter's report, not failures of the tree.
