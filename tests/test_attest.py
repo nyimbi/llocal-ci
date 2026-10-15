@@ -332,6 +332,27 @@ def test_a_run_with_no_exit_code_is_refused(tmp_path):
     assert "no exit code" in str(exc.value)
 
 
+def test_a_run_with_no_gate_list_is_refused(tmp_path):
+    """`"gates": []` beside `"exitCode": 0` is the shape of a clean run that
+    verified nothing, and `gate_rows` manufactured it from an absent key.
+
+    A manifest with no `gates` key — a foreign producer, a hand-write, an older
+    format — was attested with an empty gate list and an empty `notVerified`,
+    so a consumer reading `exitCode`, or reading the absence of a failure row,
+    accepted a statement whose own record never named a gate. The third field
+    of the same kind as the absent tree and the absent exit code, refused the
+    same way.
+    """
+    run_dir = tmp_path / ".ci-runs"
+    path = _manifest(run_dir, "r1")
+    body = json.loads(path.read_text())
+    del body["gates"]
+    path.write_text(json.dumps(body), encoding="utf-8")
+    with pytest.raises(AttestError) as exc:
+        attest.load(run_dir, "r1")
+    assert "no gates" in str(exc.value)
+
+
 def test_a_missing_run_is_refused_by_name(tmp_path):
     run_dir = tmp_path / ".ci-runs"
     run_dir.mkdir()

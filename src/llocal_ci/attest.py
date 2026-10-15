@@ -151,6 +151,22 @@ def load(run_dir: Path, run_id: str) -> RunFacts:
             "is the predicate's statement of whether the run passed, and an "
             "attestation that guesses it is a claim the record never made."
         )
+    # The third field of the same kind, and the reason is the same one field
+    # over again: the predicate's `"gates"` list is its statement of *what was
+    # verified*, and `gate_rows` returns `[]` for a manifest with no `gates` key
+    # — so a foreign producer, a hand-write or an older format emitted
+    # `"gates": [], "notVerified": [], "exitCode": 0`, which is the shape of a
+    # clean run that verified nothing. A consumer reading `exitCode`, or reading
+    # the absence of a failure row, accepts a statement whose own subject list
+    # is empty. "No gates recorded" and "every gate passed" are different facts,
+    # and only the record can say which it made.
+    entries = data.get("gates")
+    if not isinstance(entries, list):
+        raise AttestError(
+            f"{path} records no gates (gates={entries!r}). The gate list is the "
+            "predicate's statement of what was verified; a manifest that never "
+            "made it cannot be attested as one that verified nothing."
+        )
     return RunFacts(
         run_id=run_id,
         project=str(data.get("project") or ""),
