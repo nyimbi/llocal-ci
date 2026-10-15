@@ -95,6 +95,33 @@ def test_token_env_is_required(tmp_path):
     assert "needs `token_env`" in str(exc.value)
 
 
+def test_the_kind_and_event_lists_have_one_definition(tmp_path):
+    """The config's validator reads `notify.KINDS` and `notify.EVENTS`, not a
+    copy of them.
+
+    `config.py` carried `NOTIFY_KINDS` and `NOTIFY_EVENTS` beside the real
+    tuples, with no reader on either side — so the two agreed only until
+    somebody added a kind, at which point the validator refused a kind the
+    notifier supports (or accepted one it does not). Pinned by adding a kind to
+    the module and asserting the validator follows, which is the direction that
+    fails loudly rather than the one that fails open.
+    """
+    import llocal_ci.config as config_mod
+    import llocal_ci.notify as notify_mod
+
+    assert not hasattr(config_mod, "NOTIFY_KINDS")
+    assert not hasattr(config_mod, "NOTIFY_EVENTS")
+    path = _config(tmp_path, '[[notify]]\nname = "t"\nkind = "teams"\ntoken_env = "X"\n')
+    original = notify_mod.KINDS
+    try:
+        notify_mod.KINDS = (*original, "teams")
+        assert load(path).notify[0].kind == "teams"
+    finally:
+        notify_mod.KINDS = original
+    with pytest.raises(ConfigError):
+        load(path)
+
+
 def test_an_unknown_kind_is_refused(tmp_path):
     """A misspelled kind posts a JSON document into a channel expecting plain
     text, which arrives as noise rather than as a notification."""

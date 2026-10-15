@@ -49,12 +49,6 @@ GATE_KEYS = frozenset(
     }
 )
 
-#: Notification kinds and the events a target may subscribe to. Enumerated, not
-#: free text: a misspelled kind posts a JSON document into a channel expecting
-#: plain text, which arrives as noise rather than as a notification.
-NOTIFY_KINDS = ("slack", "ntfy", "webhook")
-NOTIFY_EVENTS = ("failure", "always", "recovery")
-
 #: The shapes an `expects` table may take. One kind so far, and named rather
 #: than implied: an unrecognised shape is one `--recheck` cannot re-derive, and
 #: a recheck that cannot re-derive an expectation reports it as still holding.
