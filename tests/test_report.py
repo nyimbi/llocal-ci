@@ -388,7 +388,7 @@ def test_no_history_at_all_is_reported(tmp_path, capsys):
     assert "no recorded run under" in capsys.readouterr().out
 
 
-def test_a_corrupt_manifest_does_not_crash_latest(tmp_path):
+def test_a_corrupt_manifest_does_not_crash_latest(tmp_path, capsys):
     run_dir = _run_dir(tmp_path)
     bad = run_dir / "r1"
     bad.mkdir()
@@ -396,6 +396,42 @@ def test_a_corrupt_manifest_does_not_crash_latest(tmp_path):
     _manifest(run_dir, "r2", [_gate("alpha-gate", "PASS")],
               started="2026-01-01T00:00:00Z")
     assert "alpha-gate" in render(run_dir, "latest")
+
+
+def test_an_unreadable_newest_run_is_not_silently_skipped(tmp_path, capsys):
+    """The operator asking for the newest run is usually asking because
+    something went wrong — which is also when the manifest is corrupt.
+
+    `latest` skipped an unreadable manifest with a bare `continue`, so it
+    rendered the *second*-newest run and said nothing. Reproduced: r3 newest and
+    unreadable, r2 and r1 readable → `latest` returned `r1`. The report still
+    renders, because showing no run at all because one is damaged is the
+    opposite failure — but the substitution is named.
+    """
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [_gate("a", "PASS")], started="2026-01-01T00:00:00Z")
+    _manifest(run_dir, "r2", [_gate("b", "PASS")], started="2026-01-02T00:00:00Z")
+    bad = run_dir / "r3"
+    bad.mkdir()
+    (bad / "manifest.json").write_text("{ truncated", encoding="utf-8")
+
+    document = render(run_dir, "latest")
+    err = capsys.readouterr().err
+    assert "r3" in err and "unreadable" in err
+    assert "may not be the newest run" in err
+    assert "b" in document, "the newest readable run is still shown"
+
+
+def test_a_corrupt_only_history_is_not_reported_as_no_history(tmp_path, capsys):
+    """"No recorded run" and "a run whose record cannot be read" are different
+    facts, and only one of them means there is nothing here."""
+    run_dir = _run_dir(tmp_path)
+    bad = run_dir / "r1"
+    bad.mkdir()
+    (bad / "manifest.json").write_text("{ truncated", encoding="utf-8")
+    assert write(run_dir, "latest", None) == 2
+    out = capsys.readouterr().out
+    assert "no readable run" in out and "r1" in out
 
 
 def test_render_raises_on_a_corrupt_manifest(tmp_path):

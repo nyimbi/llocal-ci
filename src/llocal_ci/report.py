@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import html
 import json
+import sys
 from pathlib import Path
 
 from .history import gate_rows, seconds_of, stamp_of
@@ -339,17 +340,46 @@ class ReportError(Exception):
 
 
 def latest(run_dir: Path) -> str:
-    """The newest recorded run id, or `ReportError` when there is none."""
+    """The newest recorded run id, or `ReportError` when there is none.
+
+    "Newest" is decided by the recorded start stamp, which means an unreadable
+    manifest cannot be placed in the order at all. Skipping it is right; the
+    *silent* skip was not. A newer run whose manifest could not be read dropped
+    out, so `--report` — which is what an operator reaches for when something
+    went wrong — rendered the second-newest run and said nothing about the one
+    they were asking for. That is the same substitution as everywhere else in
+    this module: an absence presented as an answer. It is named on stderr, and
+    the report still renders, because refusing to show any run because one is
+    damaged is the opposite failure.
+    """
     found = []
+    unreadable: list[str] = []
     for path in sorted(run_dir.glob("*/manifest.json")):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            unreadable.append(path.parent.name)
             continue
         if isinstance(data, dict):
             found.append((stamp_of(data), path.parent.name))
+        else:
+            unreadable.append(path.parent.name)
     if not found:
+        if unreadable:
+            raise ReportError(
+                f"no readable run under {run_dir}: "
+                + ", ".join(sorted(unreadable))
+                + " hold a manifest that cannot be read"
+            )
         raise ReportError(f"no recorded run under {run_dir}")
+    if unreadable:
+        print(
+            f"warning: {len(unreadable)} run(s) under {run_dir} have an unreadable "
+            f"manifest and are not in the ordering ({', '.join(sorted(unreadable))})"
+            " — the run below is the newest *readable* one, which may not be the "
+            "newest run.",
+            file=sys.stderr,
+        )
     found.sort()
     return found[-1][1]
 
