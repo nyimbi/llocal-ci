@@ -92,13 +92,34 @@ _COMMENT_LEADERS = ("#", ";", "//")
 
 @dataclass(frozen=True)
 class Finding:
-    """A connection string in the tree that names a database we must not touch."""
+    """A connection string in the tree that names a database we must not touch.
+
+    `dsn` is carried but never printed — `report` names the location and the
+    reason only. `repr=False` is load-bearing rather than tidiness: the default
+    dataclass `repr` prints every field, so a traceback, a debugger, or a
+    `print(finding)` in some later edit would write the credential-bearing
+    string to output that this module's whole contract says it does not echo.
+    The field has no reader today; the redaction is what keeps that true.
+    """
 
     path: str
     line: int
     dsn: str
     database: str
     reason: str
+
+    def __repr__(self) -> str:
+        """Every field but `dsn`, which is a connection string with a password.
+
+        The default dataclass `repr` prints all fields, so a traceback, a
+        debugger, or a `print(finding)` in some later edit would write the
+        credential-bearing string to output this module's whole contract says it
+        does not echo. `dsn` has no reader today; this is what keeps that true.
+        """
+        return (
+            f"Finding(path={self.path!r}, line={self.line!r}, "
+            f"database={self.database!r}, reason={self.reason!r})"
+        )
 
 
 def _tracked(root: Path) -> list[str]:

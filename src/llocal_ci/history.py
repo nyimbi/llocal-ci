@@ -682,15 +682,18 @@ class Prediction:
     """A gate the current diff suggests is about to fail, and the evidence."""
 
     gate: str
-    #: The declared input globs the diff touched. Named individually, because
-    #: "something in this gate's inputs changed" is not actionable and "you
-    #: touched `services/auth/**`" is.
-    touched: tuple[str, ...]
-    #: Failed runs in which one of those globs moved.
+    #: Failed runs in which one of the gate's declared input globs moved.
     failed: int
     #: Runs in which one of those globs moved, failed or not.
     moved: int
-    reason: str = ""
+    #: The sentence the operator reads, naming the globs individually: "something
+    #: in this gate's inputs changed" is not actionable and "you touched
+    #: `services/auth/**`" is. Carried as prose rather than as a `touched` tuple
+    #: beside it, because the tuple was written and never read — the report
+    #: interpolated these same globs into this string, so a separate field only
+    #: gave the same fact two homes and one of them a docstring promising a use
+    #: it did not have.
+    reason: str
 
     @property
     def rate(self) -> float:
@@ -795,7 +798,6 @@ def predict_failures(
         out.append(
             Prediction(
                 gate=name,
-                touched=globs,
                 failed=failed,
                 moved=moved,
                 reason=(

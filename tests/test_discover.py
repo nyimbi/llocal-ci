@@ -193,3 +193,25 @@ def test_a_project_can_turn_the_scan_off(tmp_path, capsys):
         },
     )
     assert main(["--config", str(root / "ci.toml")]) == 0
+
+
+def test_a_finding_does_not_print_its_own_credential(tmp_path):
+    """`report` names the location and the reason, never the string.
+
+    The field is carried so the finding can be acted on, and `repr` is where it
+    escapes: the default dataclass repr prints every field, so a traceback, a
+    debugger, or a `print(finding)` added later writes the password to output
+    the module's contract says it does not echo. Nothing reads `dsn` today,
+    which is exactly why a redaction is the only thing keeping that true.
+
+    Canary: delete `Finding.__repr__` and this fails on the default repr.
+    """
+    root = _repo(tmp_path, {"t.py": f'DB = "{PROD}"\n'})
+    findings = scan(root, project="wakili")
+    assert findings, "the fixture must produce a finding for this to test anything"
+
+    rendered = repr(findings[0])
+    assert "p@localhost" not in rendered
+    assert "postgresql://" not in rendered
+    # The parts an operator acts on are still there.
+    assert "t.py" in rendered and "wakili" in rendered
