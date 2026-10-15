@@ -170,7 +170,14 @@ def _signature(row: dict, requirement: Requirement, path: Path) -> tuple[bool, s
     if verdict != sign.SIGNED:
         return False, f"{path} is signed but the signature does not verify: {detail}"
     if requirement.signer:
-        found = str(document.get(sign.SIG_FIELD, {}).get("fingerprint") or "")
+        # The same guarded read as the one below, because `document` is the
+        # *re-parsed* file and this is the only thing standing between a
+        # signature block that is a string and `AttributeError` out of a
+        # provenance check. `verify` returning SIGNED implies a well-formed
+        # block today; the guard is what keeps that an invariant rather than a
+        # fact about the current implementation of `sign`.
+        block = document.get(sign.SIG_FIELD)
+        found = str(block.get("fingerprint") or "") if isinstance(block, dict) else ""
         if found != requirement.signer:
             return False, (
                 f"the requirement names signer {requirement.signer} but {path} was "
