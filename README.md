@@ -850,7 +850,17 @@ nothing, and a check that measures nothing must fail rather than report success.
 reports `SKIP:no postgres`; no gate failed, but none measured anything either,
 and the operator's next move is to start a database rather than to edit code.
 Collapsing those into one code makes a wrapper treat an unconfigured machine as
-a broken branch.
+a broken branch. An **empty selection** is the same code for the same reason:
+`--tier e2e` on a project with no `e2e` gates, or `--touches` on a diff no gate
+declares, runs nothing, so nothing failed and nothing was verified. That case
+exited `1`, which told a wrapper the tree was broken and sent it looking for a
+failure that does not exist.
+
+The document agrees with `$?` in every case. `--json` carries an `exit_code`
+field, and it is the code the process actually exits with — including the `2`
+that `require_falsification` escalates to, which happens before the document is
+written. A wrapper reads `$?` to decide and the document to report; a
+disagreement between them is a script taking one action and logging another.
 
 `2` carries one case that is not a typo: with `require_falsification` set, an
 unproven gate exits `2`. The tree is fine and no log exists to read, so `1` would

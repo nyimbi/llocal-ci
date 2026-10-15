@@ -277,16 +277,32 @@ class Run:
         # this the flag would only silence the flaky check while the
         # "verified nothing" rule below still fired on a run whose only result
         # was FLAKY — an opt-out that does not opt out.
+        #
+        # No `self.results and` guard: an empty run verified nothing, which is
+        # what this code means. The guard made an empty selection return 0, and
+        # three other places disagreed about it — the constant's own docstring
+        # names "the selection was empty" as this case, `cli.py` returned 1 with
+        # "refusing to report success", and a test pinned 0 as a "no-op". Four
+        # answers to one question, and the one that reached a wrapper through
+        # `--json` was 0: a document claiming success for a run the process
+        # exited 1 on.
         verified = self.passed or self.cached or (self.flaky if allow_flaky else [])
-        if self.results and not verified:
+        if not verified:
             return self.EXIT_NOTHING_VERIFIED
         return 0
 
-    def as_dict(self, project: str = "", config: str = "") -> dict:
+    def as_dict(self, project: str = "", config: str = "", *, code: int | None = None) -> dict:
         """The run as a document, for `--json`.
 
         Every consumer of this tool is a shell script and none of them can read
         prose; the reporting was honest and human-only.
+
+        `code` overrides the recorded `exit_code`. The document is read *beside*
+        `$?`, so the two must agree, and the process's final code is not always
+        `exit_code()`: the CLI escalates an unproven gate to `2` under
+        `require_falsification` after the run is over. The manifest calls this
+        with no override — it records the run's own verdict, and a fact about the
+        config is not a fact about the run.
         """
         return {
             "run_id": self.run_id,
@@ -295,7 +311,7 @@ class Run:
             "started": self.started,
             "finished": self.finished,
             "changed": self.changed,
-            "exit_code": self.exit_code(),
+            "exit_code": self.exit_code() if code is None else code,
             "counts": {
                 "passed": len(self.passed),
                 "failed": len(self.failed),

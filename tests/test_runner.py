@@ -212,10 +212,18 @@ def test_a_run_that_verified_nothing_exits_non_zero(tmp_path):
     assert run.exit_code() == 3
 
 
-def test_an_empty_gate_set_is_not_a_failure(tmp_path):
-    """No gates selected at all is a no-op, not a failed verification."""
+def test_an_empty_gate_set_is_nothing_verified(tmp_path):
+    """No gates selected is `3`, not `0`.
+
+    It asserted `0` and called it "a no-op", which made `--json` publish
+    `"exit_code": 0` for a run the CLI exited `1` on — and `1` was wrong too:
+    nothing failed, so a wrapper could not tell an empty selection from a broken
+    tree and would go looking for a failure that does not exist. The tool's own
+    table settles it: `3` is "nothing failed, and nothing was verified", and the
+    constant's docstring already named "the selection was empty" as that case.
+    """
     run = run_gates(_project(tmp_path, ()), [], run_dir=tmp_path / "runs")
-    assert run.exit_code() == 0
+    assert run.exit_code() == Run.EXIT_NOTHING_VERIFIED == 3
 
 
 # ── D10: two different non-zero codes ───────────────────────────────────────

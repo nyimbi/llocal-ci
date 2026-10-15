@@ -203,3 +203,56 @@ def test_a_gate_with_no_alphabet_shows_no_line(tmp_path, capsys):
 
 def test_the_gate_dataclass_defaults_to_no_contract():
     assert Gate(name="g", run="true", tier="fast").exits == ()
+
+
+# ── the document agrees with `$?` ────────────────────────────────────────────
+#
+# Both are read by the same wrapper — `$?` to decide, the document to report —
+# so a disagreement between them is a script taking one action and logging
+# another. Neither test below needs a helper: the CLI runs in-process and the
+# document is on stdout.
+
+
+def test_an_empty_selection_is_three_in_the_document_and_the_shell(tmp_path, capsys):
+    """`--tier e2e` selects nothing here. It exited `1` with `"exit_code": 0` in
+    the document — two answers to one question, and the document's was the
+    optimistic one.
+
+    `3` is what the tool's own table says: nothing failed, and nothing was
+    verified. The constant's docstring already named "the selection was empty"
+    as that case while `exit_code()` returned 0 for it.
+
+    Canary: restore `self.results and` in `Run.exit_code` and this fails.
+    """
+    import json
+
+    from llocal_ci.cli import main
+
+    config = _write(tmp_path, HEAD + '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n')
+    code = main(["--config", str(config), "--tier", "e2e", "--json"])
+    document = json.loads(capsys.readouterr().out)
+    assert code == 3, "an empty selection is not a pass and not a failure"
+    assert document["exit_code"] == code, "$? and the document must agree"
+
+
+def test_an_unproven_gate_escalates_both_the_shell_and_the_document(tmp_path, capsys):
+    """Under `require_falsification` the run is fine and the exit is `2`. The
+    escalation happened *after* the document was printed, so `--json` published
+    `"exit_code": 0` for a run the shell saw as 2 — a wrapper would report
+    success for a run the tool refused.
+
+    Canary: drop the `code=code` argument at the `--json` call site.
+    """
+    import json
+
+    from llocal_ci.cli import main
+
+    config = _write(
+        tmp_path,
+        'project = "d"\nschema_version = 12\nrequire_falsification = true\n'
+        '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n',
+    )
+    code = main(["--config", str(config), "--json"])
+    document = json.loads(capsys.readouterr().out)
+    assert code == 2, "the unproven gate is the finding"
+    assert document["exit_code"] == code, "$? and the document must agree"

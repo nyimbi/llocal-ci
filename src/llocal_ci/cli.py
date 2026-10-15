@@ -1161,30 +1161,19 @@ def main(argv: list[str] | None = None) -> int:
             print(f"signing error: {exc}", file=sys.stderr)
             return 2
 
-    if args.notify and project.notify:
-        from .notify import dispatch, report as notify_report
-
-        # After the manifest, so the notification is built from the record
-        # rather than from the live run: the two can then never describe
-        # different runs. And never part of the exit code — a webhook that is
-        # down is not a defect in the tree.
-        outcomes = dispatch(
-            list(project.notify), run_dir, outcome.run_id,
-            project=project.project, exit_code=outcome.exit_code(),
-        )
-        if not args.json and not args.events:
-            print(notify_report(outcomes))
-
-    if args.json:
-        print(json.dumps(outcome.as_dict(project.project, str(path)), indent=2, sort_keys=True))
-    elif not args.events:
-        summarize(outcome, history_dir=run_dir, gates=gates)
-
-    # Asked to run something, ran nothing: that is a failure, not a pass. A
-    # runner that exits 0 having verified nothing is the whole defect class.
+    # Asked to run something, ran nothing: nothing failed and nothing was
+    # verified, which is `3` — the same code an all-skipped run gets, for the
+    # same reason. It returned `1`, so a wrapper reading `$?` could not tell an
+    # empty selection from a broken tree and would go looking for a failure that
+    # does not exist.
     if not outcome.results:
         print("no gates ran. Refusing to report success.", file=sys.stderr)
-        return 1
+
+    # The final code is settled *here*, before anything reads it. The summary,
+    # the notification and the JSON document all describe the same run, and a
+    # reader that saw a different code from `$?` would be reading a different
+    # verdict — which is what happened: `--json` published `"exit_code": 0` for
+    # a run the shell saw as 1, and under `require_falsification` as 2.
     code = outcome.exit_code(allow_flaky=args.allow_flaky)
     if project.require_falsification:
         from .ledger import unproven
@@ -1207,7 +1196,27 @@ def main(argv: list[str] | None = None) -> int:
             )
             print("Run `llocal-ci --falsify` to record one.", file=sys.stderr)
             if code == 0:
-                return 2
+                code = 2
+
+    if args.notify and project.notify:
+        from .notify import dispatch, report as notify_report
+
+        # After the manifest, so the notification is built from the record
+        # rather than from the live run: the two can then never describe
+        # different runs. And never part of the exit code — a webhook that is
+        # down is not a defect in the tree.
+        outcomes = dispatch(
+            list(project.notify), run_dir, outcome.run_id,
+            project=project.project, exit_code=code,
+        )
+        if not args.json and not args.events:
+            print(notify_report(outcomes))
+
+    if not args.json and not args.events:
+        summarize(outcome, history_dir=run_dir, gates=gates)
+
+    if args.json:
+        print(json.dumps(outcome.as_dict(project.project, str(path), code=code), indent=2, sort_keys=True))
     return code
 
 

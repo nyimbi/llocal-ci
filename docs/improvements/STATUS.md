@@ -152,6 +152,24 @@ say so, and exit `3`. `--history`, `--cost` and `--metrics` name the absence in
 their own output and were left alone; `--blame`, `--replay` and `--report` exit
 `2` with a truthful message.
 
+**An empty selection had four answers, and the one that reached a wrapper was
+wrong.** `Run.EXIT_NOTHING_VERIFIED`'s docstring names "the selection was empty"
+as that code; `Run.exit_code()` returned `0` for it behind a `self.results and`
+guard; `cli.py` returned `1` with "refusing to report success"; and
+`test_an_empty_gate_set_is_not_a_failure` pinned the `0` and called it a no-op.
+Four sites, one question, and `--json` published the optimistic one —
+`"exit_code": 0` for a run the shell saw as `1`, which is exactly the
+wrapper/log disagreement the field exists to prevent. `exit_code()` now returns
+`3` (nothing failed, nothing verified — the table's own words), the CLI no
+longer invents `1`, and the two tests above pin `$?` against the document.
+
+The same audit found the escalation ordering: `require_falsification` raised the
+code to `2` *after* `--json` had printed, so the document said `0` for a run the
+shell saw as `2`. The final code is now settled before the summary, the
+notification and the document read it, and `as_dict` takes it as an override —
+the manifest still records the run's own verdict, because a fact about the
+config is not a fact about the run.
+
 ## Phase exit criteria
 
 | Phase | Criterion | Status |
