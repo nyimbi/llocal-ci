@@ -1073,6 +1073,45 @@ the maintenance database in every gate's *effective* environment — including a
 gate that overrides `DATABASE_URL`, which is the path the guard exists for — and
 requires the refusal.
 
+## The tool's own gates
+
+`ci.toml` at the repo root is the tool applied to itself, and it is the reason
+to trust any of the above: until it existed, nothing in this repo ran the tool,
+and three defects in it were invisible — both shipped gates were unreachable
+through the loader, `--falsify` proved gates that had detected nothing, and the
+tree had never satisfied the lint gates it declared.
+
+```bash
+cd ~/src/pjs/llocal-ci
+uv run llocal-ci              # all seven gates
+uv run llocal-ci --tier fast  # ruff, ruff-format, types
+uv run llocal-ci --falsify    # prove each gate can fail (slow: one run per gate)
+```
+
+The seven are `ruff`, `ruff-format`, `types`, `tests`, `register`, `secrets` and
+`canary`. The last three are worth naming because each checks a claim that
+otherwise has no machine behind it:
+
+- **`register`** runs `scripts/ci_register.py`, which extracts every
+  `` `module.py` `symbol` `` and every `` `test_file.py::test_name` `` from
+  `docs/improvements/STATUS.md`'s table rows, asserts each resolves, and then
+  *runs* the cited tests — resolving is not passing, and the register's sentence
+  claims the second. It exits non-zero when it extracts nothing, too.
+- **`secrets`** runs the shipped gate, which canaries the scanner in both
+  directions before scanning the tracked tree: a planted production-password
+  shape must be flagged and a planted test fixture must not be.
+- **`canary`** runs `scripts/ci_canary.py`, which proves through the CLI that
+  `--canary` exits 1 reporting 2 failures, that `--canary-guard` exits 0 with 2
+  refusals, and that `--canary-guard` over an *empty selection* exits 3 rather
+  than reporting a clean pass.
+
+The config sets `require_falsification = true`, so a gate whose declared
+mutation has not been run fails the run with exit 2 instead of being reported
+and forgotten. Every gate declares a `falsify` mutation disjoint from what it
+asserts — breaking import order for `ruff`, which asserts line length; retyping
+a return annotation for `types`; planting a real-looking credential for
+`secrets` — and `--falsify` reports all seven `PROVEN`.
+
 ## Tests
 
 ```bash
@@ -1091,17 +1130,10 @@ cannot see one.
 for the run, the second one JSON object per line as gates start and finish, so a
 wrapper can stream it. Both go to stdout, which is why `--ui` draws on stderr.
 
-The tool canary-tests itself, and so should anything built on it:
-
-```bash
-llocal-ci --canary         # every command becomes `false`; every gate must FAIL
-llocal-ci --canary-guard   # a protected DSN is planted; the guard must refuse
-```
-
-Exit `0` from a check you have never watched fail is not evidence the check
-runs. `--canary` proves the dispatcher reports failure; `--canary-guard` proves
-the guard refuses, including on a gate that overrides `DATABASE_URL`, which is
-the path the guard exists for.
+The tool canary-tests itself — `scripts/ci_canary.py`, run by `ci.toml`'s
+`canary` gate, does exactly the two invocations above and asserts their exit
+codes. Anything built on this tool should do the same: exit `0` from a check you
+have never watched fail is not evidence the check runs.
 
 ## Docs
 
