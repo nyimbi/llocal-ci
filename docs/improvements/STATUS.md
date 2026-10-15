@@ -216,13 +216,16 @@ the mark means.
 Every row above was re-read against the tree, and the two things a table like this
 can be wrong about were checked directly rather than trusted.
 
-**Every evidence artefact exists and runs.** All 36 test files named in the
-Evidence column exist, and all 51 named `test_file.py::test_name` ids resolve to a
-function of that name. Running exactly those 36 files gives **908 passed**; the
-whole suite is **920**. A table whose evidence cannot be found is a table that has
+**Every evidence artefact exists and runs.** All 37 test files named in the
+Evidence column exist, and all 54 named `test_file.py::test_name` ids resolve to a
+function of that name. Running exactly those 37 files gives **920 passed**; the
+whole suite is **932**. A table whose evidence cannot be found is a table that has
 rotted; this one has not. (The first re-check, before the third pass below,
-counted 35 files and 38 ids; both grew, and both were recounted from the table
-rather than incremented by hand.)
+counted 35 files and 38 ids; each re-check since has recounted from the table
+rather than incremented by hand, and every count has moved — which is the point
+of recounting. The whole-suite figure is the one number here that is *not*
+derived from the table, so it moves whenever any test is added anywhere; 932 is
+`920` plus the tests in files the register does not cite.)
 
 Two ways the command for that is easy to get wrong, both hit while re-running it.
 The extraction has to be scoped to the **table rows** — a bare `grep -oE
@@ -391,3 +394,42 @@ and the ways to reach the thing it guards — applied to a reader instead of a
 guard: when you fix a shared function's contract, the fix is not done until every
 caller has been looked at, and the ones you did not open are exactly where the
 next instance is.
+
+### Fourth pass — the verification harness, and the surface nobody reads
+
+The first three passes read the tool. This one turned the same lens on two things
+that were not the tool: the **scripts that re-check this file**, and the **help
+text**. Both are controls in the same sense — a checker that reports clean and a
+help string that omits a flag are both surfaces that tell an operator something
+untrue, and neither has a test that goes red when it does.
+
+| Where | What reported clean | Evidence | Commit |
+|---|---|---|---|
+| `cli.py` `_parser` (regrouped) | Forty-eight options printed in **declaration order**, which says nothing about what any of them is for, and no way to search them. An operator who remembers the *reason* (`derived`, `SLSA`, `quarantine`) and not the flag's spelling had to read the whole list. | `test_help.py::test_every_option_is_in_a_group`, `::test_every_option_appears_exactly_once` | `f28c762` |
+| `cli.py` `_NOTES` (new) | A note keyed by a flag string is a second copy of the option list: a typo there is a note that is never printed, never searched, and silently absent from `--help-all` — the same shape as a config key the loader never reads. | `test_help.py::test_every_note_names_a_real_option`, `::test_full_help_prints_every_note` | `f28c762` |
+| `cli.py` `_search` (new) | The search exists so a term you remember finds the flag. Matching only the flag *name* is the version that reports "no such option" for `derived`, which is in `--timeouts`' note and in no flag name — the failure the search was written to prevent, reproduced inside it. | `test_help.py::test_search_finds_an_option_by_its_note_not_only_its_name` | `f28c762` |
+| the re-check script itself | The first `STATUS.md` citation checker was a nested heredoc inside `bash -c '…'` with `<<PY`; the quoting collapsed, the extraction ran over zero lines, and it printed **`FAIL=0`** having checked nothing. A checker whose extraction silently matches nothing is a checker that passes forever. | rewritten as `/tmp/check_citations.py`, which exits non-zero when it finds no pairs | — |
+| ↑ the same checker | It flagged two **correct** citations as missing: `History.pass_rate` (a method — the pattern was anchored at column 0) and `NOTIFY_KINDS` (cited in a row explicitly marked `(deleted)`, so it cannot resolve by definition). A checker that fails on known-good content is the bug, and the pressure it creates is to ignore the checker. | fixed in the checker: indentation allowed, `(deleted)` rows skipped | — |
+
+What the fourth pass adds:
+
+**A checker that checked nothing must fail, not report success.** `FAIL=0` from
+an extraction that matched zero lines is this tool's own defect class wearing the
+harness's clothes — and it is worse here than in the tool, because the thing it
+vouches for is the document that vouches for everything else. Both scripts now
+assert they found something before asserting anything about it.
+
+**A checker scoped too tightly fails on correct content, and that is also a
+defect.** The two false positives were not noise to be cleared; they were the
+checker being wrong about the shape of a citation. `pass_rate` is real and
+indented; a `(deleted)` row names a construct whose absence is its whole claim.
+Widening the pattern and skipping the deleted rows is the fix — the same call as
+the tone gate that flagged real regulators, and the same rule: verify a check's
+default against known-good text before trusting its exit code.
+
+**The help is a surface with no test until you write one.** Every flag had a
+behavioural test and none had a test that it was *findable*. The structural test
+that matters is not "the help mentions `--timeouts`" but "no option is filed
+under a bare `options:` heading" — a new flag added without a group is not an
+error in argparse, it silently rejoins the flat wall one option at a time, which
+is exactly how the wall was built in the first place.
