@@ -245,10 +245,21 @@ def test_the_selector_agrees_with_the_cache_resolver(tmp_path):
     (root / "src" / "deep").mkdir()
     (root / "src" / "deep" / "a.py").write_text("x\n", encoding="utf-8")
     (root / "src" / "keep.py").write_text("x\n", encoding="utf-8")
+    (root / "src" / "b1.py").write_text("x\n", encoding="utf-8")
     (root / "a.py").write_text("x\n", encoding="utf-8")
     from llocal_ci.globs import matches
 
-    for pattern in ("src/**/*.py", "**/*.py", "src/*/*.py", "src/keep.py", "*.py"):
+    # `src/[ab]*.py` and `src/k?ep.py` are here because the first fix to this
+    # divergence covered only `*` and `**`: every other character was
+    # `re.escape`d, so a class looked for a file whose name begins with a
+    # literal `[`. `Path.glob` reads `[ab]` as a class and found `src/b1.py`
+    # while the selector found nothing — the gate owning the changed file was
+    # dropped and the run read clean, which is the same failure as the `**`
+    # case reached by another spelling.
+    for pattern in (
+        "src/**/*.py", "**/*.py", "src/*/*.py", "src/keep.py", "*.py",
+        "src/[ab]*.py", "src/k?ep.py",
+    ):
         resolved = {str(p.relative_to(root)) for p in root.glob(pattern) if p.is_file()}
-        for rel in ("src/deep/a.py", "src/keep.py", "a.py"):
+        for rel in ("src/deep/a.py", "src/keep.py", "src/b1.py", "a.py"):
             assert matches(rel, (pattern,)) == (rel in resolved), (pattern, rel)
