@@ -89,15 +89,52 @@ def _store(run_dir: Path) -> Path:
     return run_dir / ACK_NAME
 
 
+class TrustError(Exception):
+    """The acknowledgement record exists but cannot be read.
+
+    Distinct from "there is no record", which is a fresh clone and is not a
+    refusal. The two were one value — `{}` — and that is this tool's own defect
+    class arriving at its most consequential gate: the CLI reads an empty record
+    as "first run, nothing acknowledged yet" and *acknowledges the current
+    config*. A corrupt `trust.json` therefore made the run that the trust gate
+    exists to stop proceed, execute the unreviewed command, and rewrite the
+    record to include it — so the bypass outlived the corruption.
+
+    An absent file is a question not yet asked; a file that cannot be read is a
+    question that was answered and the answer was destroyed. Only the first is
+    safe to treat as "no record".
+    """
+
+
 def load(run_dir: Path) -> dict:
+    """The acknowledged record, `{}` when none exists, or `TrustError`.
+
+    `{}` is returned **only** for a record that is not there. A file that
+    exists and cannot be parsed, or that parses to something other than an
+    object, raises: both are cases where a record was written and its contents
+    are unknown, and answering "no record" is what let a corrupt file excuse an
+    unreviewed command.
+    """
     path = _store(run_dir)
     if not path.is_file():
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}  # an unreadable record is no record; it must not crash a run
-    return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError) as exc:
+        raise TrustError(
+            f"{path} exists but cannot be read ({exc}). The record of which "
+            "commands you acknowledged is unreadable, so this run cannot tell "
+            "whether the config changed since you last looked at it. Delete the "
+            "file to treat this as a first run, or pass --trust to read the "
+            "config now and record it."
+        ) from exc
+    if not isinstance(data, dict):
+        raise TrustError(
+            f"{path} parses as {type(data).__name__}, not an object, so it "
+            "records nothing about what was acknowledged. Delete it to treat "
+            "this as a first run, or pass --trust."
+        )
+    return data
 
 
 def acknowledge(run_dir: Path, project: Project) -> Path:
@@ -124,6 +161,11 @@ def unacknowledged(project: Project, run_dir: Path) -> list[Change]:
     `[]` in two distinct cases that must not be conflated downstream: the config
     matches the record, and there is no record yet. The caller distinguishes
     them by `load(run_dir)` being empty — see `cli.py`.
+
+    A record that exists and cannot be read is **not** `[]`: `load` raises
+    `TrustError` before this returns, because "the config matches" and "there is
+    no record" are the two answers that let a run proceed, and an unreadable
+    record is neither of them.
     """
     record = load(run_dir)
     if not record:

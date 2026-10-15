@@ -663,13 +663,32 @@ def main(argv: list[str] | None = None) -> int:
     if not reads_only:
         from . import trust
 
-        known = trust.load(run_dir)
-        changes = trust.unacknowledged(project, run_dir)
-        if changes and not args.trust:
-            print(trust.report(changes), file=sys.stderr)
-            return 2
-        if args.trust or not known:
+        # `--trust` is the escape hatch, and it is checked *first*: the operator
+        # has said they are reading the config now, so a record they cannot read
+        # is exactly what this flag exists to replace. The refusal below tells
+        # them to pass it, and a refusal its own remedy cannot clear is the
+        # "remedy for an unsatisfiable condition" defect.
+        if args.trust:
             trust.acknowledge(run_dir, project)
+        else:
+            # A record that exists but cannot be read is refused, not treated as
+            # "no record yet". `load` returning `{}` for a corrupt file made the
+            # first-run branch fire: the config was acknowledged without being
+            # read, the unreviewed command ran, and the record was rewritten to
+            # include it — so a corrupt `trust.json` bypassed the one gate that
+            # exists to stop an unreviewed command, and the bypass outlived the
+            # corruption. Exit 2, like every other invocation-level refusal.
+            try:
+                known = trust.load(run_dir)
+                changes = trust.unacknowledged(project, run_dir)
+            except trust.TrustError as exc:
+                print(f"cannot verify the config: {exc}", file=sys.stderr)
+                return 2
+            if changes:
+                print(trust.report(changes), file=sys.stderr)
+                return 2
+            if not known:
+                trust.acknowledge(run_dir, project)
 
     if args.attribute is not None:
         from .attribute import DEFAULT_PROBES, attribute, report as attribute_report

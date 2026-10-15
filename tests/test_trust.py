@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from llocal_ci import trust
 from llocal_ci.config import load
 
@@ -74,8 +76,37 @@ def test_the_first_run_is_not_refused(tmp_path):
     assert trust.load(tmp_path) == {}
 
 
-def test_a_corrupt_record_does_not_crash_the_reader(tmp_path):
+def test_a_corrupt_record_is_refused_not_read_as_no_record(tmp_path):
+    """The record exists, so its contents are *unknown* — which is not the same
+    as "no record yet".
+
+    `load` returned `{}` for an unparseable file, and `{}` is the fresh-clone
+    answer the CLI acts on by acknowledging the current config. So corrupting
+    the record made the config-review gate excuse the very command it exists to
+    stop, and then rewrote the record to include it. An absent file is a
+    question not yet asked; an unreadable one is a question whose answer was
+    destroyed.
+    """
     (tmp_path / trust.ACK_NAME).write_text("{not json", encoding="utf-8")
+    with pytest.raises(trust.TrustError):
+        trust.load(tmp_path)
+    with pytest.raises(trust.TrustError):
+        trust.unacknowledged(load(_write(tmp_path, ONE)), tmp_path)
+
+
+def test_a_record_that_is_not_an_object_is_refused(tmp_path):
+    """`[1,2,3]` is valid JSON and records nothing. Same reading as the corrupt
+    case: a file that was written and cannot be understood is not an absent one.
+    """
+    (tmp_path / trust.ACK_NAME).write_text("[1,2,3]", encoding="utf-8")
+    with pytest.raises(trust.TrustError):
+        trust.load(tmp_path)
+
+
+def test_an_absent_record_is_still_the_first_run(tmp_path):
+    """The control: the refusal above must not swallow the fresh-clone case,
+    which is deliberate and documented. Refusing it makes the tool unusable
+    where the operator is obviously reading the file — they just wrote it."""
     assert trust.load(tmp_path) == {}
     assert trust.unacknowledged(load(_write(tmp_path, ONE)), tmp_path) == []
 
@@ -111,3 +142,32 @@ def test_a_refusal_happens_before_any_gate_runs(tmp_path):
     )
     assert main(["--config", str(config)]) == 2
     assert not (tmp_path / "ran.txt").exists()
+
+
+def test_a_corrupt_record_does_not_execute_the_unreviewed_command(tmp_path, capsys):
+    """The end-to-end shape of the bypass, and the reason the fix matters.
+
+    The record is corrupted after a first run; the config then gains a gate. A
+    `load` that answered `{}` made the CLI treat this as a fresh clone, so it
+    acknowledged the config and ran the new command — `touch pwned.txt` here,
+    which is the observable proof. Exit 2 and no file, or the gate is not a gate.
+    """
+    from llocal_ci.cli import main
+
+    config = _write(tmp_path, ONE)
+    assert main(["--config", str(config)]) == 0
+
+    # The record lives in the run dir, not beside `ci.toml`.
+    (tmp_path / ".ci-runs" / trust.ACK_NAME).write_text("{ truncated", encoding="utf-8")
+    _write(
+        tmp_path,
+        ONE + '[[gates]]\nname = "pwned"\nrun = "touch pwned.txt"\ntier = "fast"\n',
+    )
+    assert main(["--config", str(config)]) == 2, "an unreadable record is a refusal"
+    assert not (tmp_path / "pwned.txt").exists(), "the unreviewed command must not run"
+    assert "cannot verify the config" in capsys.readouterr().err
+
+    # `--trust` is the documented way out, and it must still work: the operator
+    # reads the config and records it deliberately.
+    assert main(["--config", str(config), "--trust"]) == 0
+    assert (tmp_path / "pwned.txt").exists()
