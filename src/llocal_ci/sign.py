@@ -360,6 +360,18 @@ def sign_file(path: Path, key_path: Path | None = None) -> dict:
         document = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise SignError(f"cannot read the manifest at {path}: {exc}") from exc
+    # A document that parses is not a document that is an object, and `verify`'s
+    # guard does not cover this path: `sign_file` reads the file itself. `[1,2,3]`
+    # reached `canonical`, whose first act is `document.items()`, and the
+    # `AttributeError` escaped `--sign` as exit **1** — the code for a broken
+    # tree, for a file that is merely malformed. It matters more here than on a
+    # read path, because this one writes: refused before the write, so the file
+    # is left as it was rather than overwritten with a signature over nothing.
+    if not isinstance(document, dict):
+        raise SignError(
+            f"{path} is not a manifest: it parses as {type(document).__name__}, "
+            "not an object"
+        )
     signed = sign(document, key_path)
     temporary = path.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(signed, indent=2, sort_keys=True), encoding="utf-8")

@@ -66,6 +66,29 @@ def test_a_document_that_is_not_an_object_is_a_signing_error(keys):
         assert "not an object" in str(exc.value)
 
 
+def test_signing_a_document_that_is_not_an_object_is_a_signing_error(keys, tmp_path):
+    """`sign_file` reads the file itself, so `verify`'s guard did not cover it.
+
+    A manifest that parses as a list reached `canonical`, whose first act is
+    `document.items()`, and `AttributeError` escaped `--sign` — exit **1**, the
+    code for a broken tree, for a file that is merely malformed. It is worse
+    here than on the read path: `--sign` writes in place, so a document of the
+    wrong shape is a document about to be overwritten with a signature block
+    attached to nothing.
+
+    Canary: drop the `isinstance(document, dict)` guard in `sign_file` and this
+    raises `AttributeError` instead of `SignError`.
+    """
+    for index, body in enumerate(("[1, 2, 3]", "null", '"a string"', "42")):
+        path = tmp_path / f"{index}.json"
+        path.write_text(body, encoding="utf-8")
+        with pytest.raises(sign.SignError) as exc:
+            sign.sign_file(path)
+        assert "not an object" in str(exc.value)
+        # Refused before the write, so the file still holds what it held.
+        assert path.read_text(encoding="utf-8") == body
+
+
 # ── the three verdicts are three ────────────────────────────────────────────
 
 
