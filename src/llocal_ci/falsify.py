@@ -36,11 +36,12 @@ import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
+from datetime import UTC
 from pathlib import Path
 
+from . import sandbox
 from .config import Gate, Project
 from .ledger import Proof, declaration_hash, record
-from . import sandbox
 from .runner import DEFAULT_TIMEOUT, GuardedRefusal, _kill_group, gate_environment, prepare_run_dir
 
 
@@ -80,7 +81,7 @@ def _apply(root: Path, mutation: dict[str, str]) -> str | None:
     return None
 
 
-def _run_once(project: Project, gate: Gate, root: Path, run_dir: Path) -> int:
+def _run_once(project: Project, gate: Gate, root: Path, run_dir: Path, log_name: str) -> int:
     # The same environment an ordinary run builds, guard included. Building it
     # here with `build_env` alone is how this mode executed a gate the ordinary
     # run refuses outright: a `DATABASE_URL` naming no database made `--falsify`
@@ -92,7 +93,10 @@ def _run_once(project: Project, gate: Gate, root: Path, run_dir: Path) -> int:
     # reporting on it is measuring a different command than the one the runner
     # runs — the same gap as the guard, in the other control.
     plan = sandbox.plan(gate, project.source.parent if project.source else None)
-    log = run_dir / "falsify.log"
+    # Named per call rather than fixed at `falsify.log`: the control run and the
+    # mutated run would otherwise overwrite each other, and the log the operator
+    # reads would be whichever finished last rather than the one that decided.
+    log = run_dir / log_name
     with log.open("w", encoding="utf-8") as handle:
         proc = subprocess.Popen(
             plan.command,
@@ -122,19 +126,54 @@ def falsify_gate(project: Project, gate: Gate, source_root: Path, run_dir: Path)
             source_root,
             worktree / "tree",
             symlinks=True,
-            ignore=shutil.ignore_patterns(".git", ".venv", "node_modules", ".ci-runs", "__pycache__"),
+            ignore=shutil.ignore_patterns(
+                ".git", ".venv", "node_modules", ".ci-runs", "__pycache__"
+            ),
         )
         tree = worktree / "tree"
-        error = _apply(tree, gate.falsify)
-        if error:
-            return Verdict(gate.name, False, error)
+
+        # A gate may legitimately need a git repository: the shipped `secrets`
+        # gate reads the *tracked* files, so without one it exits 2 on every
+        # falsification attempt and can never be proven. Giving the copy the
+        # repository it would have in a real checkout is what makes the run
+        # representative — and the control below is what catches it when it is
+        # not.
+        if (source_root / ".git").exists():
+            subprocess.run(["git", "init", "-q"], cwd=tree, check=False)
+            subprocess.run(["git", "add", "-A"], cwd=tree, check=False)
+
+        # The control: the gate must PASS on the unmutated copy first. Without
+        # this, *any* non-zero exit reads as "the mutation was detected", and a
+        # gate that failed for an unrelated reason is recorded PROVEN. It is not
+        # hypothetical: the tree is copied without `.git`, so the shipped
+        # `secrets` gate exited 2 — its own config-error code, "not a git
+        # repository" — and `--falsify` reported PROVEN for a gate that had
+        # detected nothing. A false proof is worse than no proof: it is what the
+        # ledger then vouches for.
         try:
-            code = _run_once(project, gate, tree, run_dir)
+            control = _run_once(project, gate, tree, run_dir, f"falsify-control-{gate.name}.log")
         except GuardedRefusal as exc:
             # Not "unproven" in the sense the gate's own declaration is wrong:
             # the run refused the command, so nothing was proved either way.
             # Reported as a refusal so the operator fixes the DSN rather than
             # the mutation.
+            return Verdict(gate.name, False, f"the guard refused this gate: {exc}")
+        if control != 0:
+            return Verdict(
+                gate.name,
+                False,
+                f"the gate exits {control} on an *unmutated* copy of the tree, so a "
+                "failure after the mutation would prove nothing about the mutation. "
+                "The scratch worktree has no `.git`, no virtualenv and no build "
+                "output, and this gate needs one of them.",
+            )
+
+        error = _apply(tree, gate.falsify)
+        if error:
+            return Verdict(gate.name, False, error)
+        try:
+            code = _run_once(project, gate, tree, run_dir, f"falsify-{gate.name}.log")
+        except GuardedRefusal as exc:
             return Verdict(gate.name, False, f"the guard refused this gate: {exc}")
         if code == 0:
             return Verdict(
@@ -169,9 +208,9 @@ def falsify_all(
     prepare_run_dir(run_dir)
     print(f"falsifying {len(gates)} gate(s)")
     verdicts = [falsify_gate(project, gate, source_root, run_dir) for gate in gates]
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    when = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    when = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     record(
         run_dir,
         [

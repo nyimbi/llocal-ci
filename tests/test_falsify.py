@@ -105,7 +105,9 @@ def test_a_mutation_that_does_not_apply_is_not_a_pass(tmp_path):
     exactly like a pass — so it is refused before the gate is executed."""
     root = _repo(tmp_path)
     gate = Gate(
-        name="g", run=DETECTS, tier="fast",
+        name="g",
+        run=DETECTS,
+        tier="fast",
         falsify={"file": "a.py", "find": "x = 999", "replace": "x = 2"},
     )
     project = _project(tmp_path, gate)
@@ -182,8 +184,7 @@ def test_a_config_that_omits_the_key_does_not_require_proofs(tmp_path, capsys):
 
     config = tmp_path / "ci.toml"
     config.write_text(
-        'project = "d"\nschema_version = 12\n'
-        '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n',
+        'project = "d"\nschema_version = 12\n[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n',
         encoding="utf-8",
     )
 
@@ -290,8 +291,7 @@ def test_falsifying_nothing_is_not_all_gates_proven(tmp_path, capsys):
     root = _repo(tmp_path)
     config = tmp_path / "ci.toml"
     config.write_text(
-        'project = "d"\nschema_version = 12\n'
-        '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n',
+        'project = "d"\nschema_version = 12\n[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n',
         encoding="utf-8",
     )
     assert main(["--config", str(config), "--tier", "e2e", "--falsify"]) == 3
@@ -376,9 +376,95 @@ def test_falsify_runs_the_sandboxed_command_the_runner_would(tmp_path):
         return plan
 
     import llocal_ci.falsify as falsify_mod
+
     falsify_mod.sandbox.plan = spy
     try:
         falsify_gate(project, gate, root, run_dir)
     finally:
         falsify_mod.sandbox.plan = real
     assert seen, "the sandbox plan was never consulted, so the gate ran unconfined"
+
+
+# ── a failure that proves nothing about the mutation ────────────────────────
+
+
+def test_a_gate_that_fails_unmutated_is_not_reported_proven(tmp_path):
+    """The control run, and the reason it has to exist.
+
+    `--falsify` read *any* non-zero exit as "the mutation was detected". The
+    shipped `secrets` gate reads the files git tracks, and the scratch worktree
+    is copied without `.git`, so it exited 2 — its own config-error code, "not a
+    git repository" — on a tree where the mutation was irrelevant. `--falsify`
+    printed `PROVEN` and wrote a proof into the ledger for a gate that had
+    detected nothing.
+
+    A gate that cannot run in the worktree is not a gate that was proven; it is
+    a gate whose proof is an artefact of the harness. Reproduced here with a
+    gate that fails unconditionally.
+    """
+    from llocal_ci.falsify import falsify_gate
+
+    root = _repo(tmp_path)
+    gate = Gate(
+        name="g",
+        run="exit 2",  # fails whether or not the mutation applied
+        tier="fast",
+        falsify={"file": "a.py", "find": "x = 1", "replace": "x = 2"},
+    )
+    project = _project(tmp_path, gate)
+    run_dir = tmp_path / ".ci-runs"
+    run_dir.mkdir()
+
+    verdict = falsify_gate(project, gate, root, run_dir)
+    assert not verdict.falsified, "a gate that fails unmutated was reported PROVEN"
+    assert "unmutated" in verdict.detail
+
+
+def test_the_worktree_has_the_git_repository_a_gate_may_need(tmp_path):
+    """A gate that reads the tracked files cannot be proven without one.
+
+    `secrets` calls `git ls-files`, and a gate stuck at UNPROVEN forever is the
+    "gate that cannot pass" defect — the pressure it creates is to stop running
+    `--falsify` at all. The copy gets the repository it would have in a real
+    checkout; the control run above is what catches it when it does not.
+    """
+    from llocal_ci.falsify import falsify_gate
+
+    root = _repo(tmp_path)
+    gate = Gate(
+        name="g",
+        # Reads the tracked files' *content*, which is what `secrets` does: the
+        # gate needs `git ls-files` to work, and it must still be able to fail
+        # on the mutation. `!` inverts grep, so this passes unmutated and exits
+        # 1 once the mutation writes `x = 2`.
+        run="! git ls-files -z | xargs -0 grep -q 'x = 2'",
+        tier="fast",
+        falsify={"file": "a.py", "find": "x = 1", "replace": "x = 2"},
+    )
+    project = _project(tmp_path, gate)
+    run_dir = tmp_path / ".ci-runs"
+    run_dir.mkdir()
+
+    verdict = falsify_gate(project, gate, root, run_dir)
+    assert verdict.falsified, f"the worktree had no git repository: {verdict.detail}"
+
+
+def test_the_control_run_does_not_overwrite_the_mutated_log(tmp_path):
+    """Two runs, two logs. A single `falsify.log` would leave the operator
+    reading whichever finished last rather than the one that decided."""
+    from llocal_ci.falsify import falsify_gate
+
+    root = _repo(tmp_path)
+    gate = Gate(
+        name="g",
+        run="! grep -q 'x = 2' a.py",
+        tier="fast",
+        falsify={"file": "a.py", "find": "x = 1", "replace": "x = 2"},
+    )
+    project = _project(tmp_path, gate)
+    run_dir = tmp_path / ".ci-runs"
+    run_dir.mkdir()
+
+    assert falsify_gate(project, gate, root, run_dir).falsified
+    assert (run_dir / "falsify-control-g.log").is_file(), "the control run left no log"
+    assert (run_dir / "falsify-g.log").is_file(), "the mutated run left no log"
