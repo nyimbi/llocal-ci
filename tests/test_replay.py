@@ -229,6 +229,48 @@ def test_a_record_with_no_tree_is_compared_and_says_the_check_was_skipped(
     assert "not a replay of a known one" in out
 
 
+def test_a_tree_that_cannot_be_read_is_not_a_clean_tree(tmp_path):
+    """A failing `git status` hashes exactly like a clean tree.
+
+    The digest is `sha256(HEAD + porcelain)`. `git status --porcelain` that
+    *fails* writes nothing to stdout, so hashing it gives the digest of a clean
+    tree at that HEAD, byte for byte — a repository with an unreadable index
+    (a stale `index.lock`, a bad permission, a corrupt index) reported a dirty
+    tree as clean, and nothing downstream could tell: the value is a plausible
+    hex string. `attest` emitted a statement naming a tree that does not exist;
+    `replay` accepted a manifest recorded on a different tree as a replay.
+
+    `nogit` is the module's word for "no digest", and both readers already
+    refuse it. Canary: drop `status.returncode != 0` from the guard and the two
+    hashes below come out equal.
+    """
+    from llocal_ci.runner import tree_hash
+
+    config = _repo(tmp_path, GATES.format(a="true", b="true"))
+    assert config  # the repo is built; the config path itself is not under test
+    (tmp_path / "file.txt").write_text("edited\n", encoding="utf-8")
+    dirty = tree_hash(tmp_path)
+    assert dirty != "nogit", "a readable repo still names its tree"
+
+    # Break the index so `git status` fails while `git rev-parse HEAD` succeeds.
+    (tmp_path / ".git" / "index").write_bytes(b"not an index")
+    assert tree_hash(tmp_path) == "nogit", (
+        "a tree whose status cannot be read is not the clean tree at that HEAD"
+    )
+
+
+def test_a_dirty_tree_and_a_clean_one_do_not_share_a_digest(tmp_path):
+    """The control for the guard above: the two really are different, so the
+    `nogit` in that test is the failure being caught and not a value that would
+    have come out anyway."""
+    from llocal_ci.runner import tree_hash
+
+    _repo(tmp_path, GATES.format(a="true", b="true"))
+    clean = tree_hash(tmp_path)
+    (tmp_path / "file.txt").write_text("edited\n", encoding="utf-8")
+    assert tree_hash(tmp_path) != clean
+
+
 # ── nothing comparable is not success ───────────────────────────────────────
 
 

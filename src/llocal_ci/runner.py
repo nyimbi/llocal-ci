@@ -1201,7 +1201,24 @@ def commit_hash(root: Path | None) -> str:
 
 
 def tree_hash(root: Path | None) -> str:
-    """A digest of the tracked working tree, or `nogit` outside a repository."""
+    """A digest of the tracked working tree, or `nogit` when it cannot be read.
+
+    **Both commands must succeed.** The digest is `sha256(HEAD + porcelain)`, and
+    a `git status` that *failed* has empty stdout — so hashing it produces the
+    digest of a clean tree at that HEAD, byte for byte. A repository whose index
+    is unreadable (a stale `index.lock`, a bad permission, a corrupt index) then
+    reports a *dirty* tree as clean, and every reader of this value treats the
+    two as the same tree: `attest` emits a statement naming a tree that does not
+    exist, and `replay` accepts a manifest recorded on a different tree as a
+    replay of the one checked out now.
+
+    The failure is silent because the output is a plausible hex string — nothing
+    downstream can tell it from a real digest, which is why the check has to be
+    here. `nogit` is the module's existing word for "no digest", and both
+    readers already refuse it: `attest` raises, `replay` notes that the tree
+    cannot be checked. Refusing to name a tree is recoverable; naming the wrong
+    one is not.
+    """
     if root is None:
         return "nogit"
     try:
@@ -1221,7 +1238,11 @@ def tree_hash(root: Path | None) -> str:
         )
     except OSError:
         return "nogit"
-    if head.returncode != 0:
+    # `status.returncode` too, not only `head`'s. Checking one of two commands
+    # whose outputs are both hashed is the "one of the two spellings" defect:
+    # the guard covers the command whose failure is loud and misses the one
+    # whose failure is an empty string that hashes like a clean tree.
+    if head.returncode != 0 or status.returncode != 0:
         return "nogit"
     digest = hashlib.sha256()
     digest.update(head.stdout.strip().encode())
