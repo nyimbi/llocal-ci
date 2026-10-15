@@ -34,7 +34,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from .history import gate_rows, seconds_of
+from .history import gate_rows, seconds_of, stamp_of
 from .runner import redact_log
 
 #: How much of each log to embed. The failing line is almost always near the
@@ -277,7 +277,7 @@ def latest(run_dir: Path) -> str:
         except (OSError, ValueError):
             continue
         if isinstance(data, dict):
-            found.append((data.get("started") or "", path.parent.name))
+            found.append((stamp_of(data), path.parent.name))
     if not found:
         raise ReportError(f"no recorded run under {run_dir}")
     found.sort()

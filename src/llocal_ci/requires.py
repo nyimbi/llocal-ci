@@ -60,7 +60,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import sign
-from .history import _manifests, gate_rows
+from .history import _manifests, gate_rows, stamp_of
 
 #: The shortest commit prefix a requirement may pin. Four hex characters match
 #: sixteen commits in a repository of a thousand; seven is where Git stops
@@ -216,7 +216,7 @@ def resolve(requirement: Requirement, *, root: Path) -> Evidence:
         return Evidence(requirement, ok=False, detail=detail)
     # Newest first: the pin may match one commit, but several runs at that
     # commit are possible and the most recent is the one that speaks for it.
-    pinned.sort(key=lambda r: (r.get("finished") or r.get("started") or "", r["_path"]), reverse=True)
+    pinned.sort(key=lambda r: (stamp_of(r), r["_path"]), reverse=True)
     seen: set[str] = set()
     for row in pinned:
         path = Path(str(row["_path"]))

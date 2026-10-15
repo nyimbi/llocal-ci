@@ -308,6 +308,32 @@ def seconds_of(entry: dict) -> float | None:
     return None
 
 
+def stamp_of(manifest: dict) -> str:
+    """A manifest's own clock, as a string, or `""` when it cannot be read.
+
+    A stamp is a string field that eight sites read and two of them *sort* on:
+    `_manifests` orders the run history by it and `requires` picks the newest
+    pinned run by it. A manifest recording `"started": 20260102` — a number, a
+    hand-edit, a foreign producer — made the tuple key
+    `(int, str)` against a neighbour's `(str, str)` and raised
+    `TypeError: '<' not supported between instances of 'int' and 'str'` out of
+    `_manifests`, which is the reader behind `load`, `cost`, `metrics`, `blame`,
+    `attest` and `requires`. `main` reports an escaping exception as exit **1**,
+    "a gate failed, the tree is broken", for a stray field.
+
+    `""` rather than a coerced `str(value)`. An unreadable stamp sorts first,
+    which is the rule this function's caller already states — unknown age is not
+    recent — and `str(20260102)` would silently claim a year-2026 timestamp for
+    a value that is not one, putting the run in the wrong place in the history
+    the ordering exists to establish.
+    """
+    for key in ("finished", "started"):
+        value = manifest.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
 def gate_rows(manifest: dict) -> list[dict]:
     """The `gates` entries of a manifest that are actually entries.
 
@@ -380,7 +406,7 @@ def _manifests(run_dir: Path) -> list[dict]:
         row.setdefault("_path", str(path))
         out.append(row)
     # A manifest with no stamp sorts first: unknown age is not recent.
-    out.sort(key=lambda row: (row.get("finished") or row.get("started") or "", row["_path"]))
+    out.sort(key=lambda row: (stamp_of(row), row["_path"]))
     return out
 
 
@@ -388,7 +414,7 @@ def load(run_dir: Path) -> dict[str, GateHistory]:
     """Per-gate history from every manifest under `run_dir`, oldest first."""
     history: dict[str, GateHistory] = {}
     for manifest in _manifests(run_dir):
-        when = manifest.get("finished") or manifest.get("started") or ""
+        when = stamp_of(manifest)
         for entry in gate_rows(manifest):
             name = entry.get("name", "")
             if not name:
@@ -521,7 +547,7 @@ def clusters(run_dir: Path, *, gate: str = "") -> list[Cluster]:
     observed: dict[str, set[str]] = {}
     for manifest in _manifests(run_dir):
         run_id = manifest.get("run_id") or manifest["_path"]
-        when = manifest.get("finished") or manifest.get("started") or ""
+        when = stamp_of(manifest)
         for entry in gate_rows(manifest):
             name = entry.get("name", "")
             if not name or (gate and name != gate):

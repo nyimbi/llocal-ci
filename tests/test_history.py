@@ -142,6 +142,46 @@ def test_history_survives_a_manifest_that_is_not_an_object(tmp_path):
     assert load(run_dir)["g"].runs == 1
 
 
+def test_a_manifest_whose_stamp_is_not_a_string_does_not_break_the_order(tmp_path):
+    """The fifth shape: the manifest is an object, and its own clock is not a string.
+
+    A stamp is read at eight sites and *sorted* at two — `_manifests` orders the
+    run history by it, `requires` picks the newest pinned run by it. A manifest
+    recording `"started": 20260102` made the sort key `(int, str)` against a
+    neighbour's `(str, str)` and raised `TypeError: '<' not supported between
+    instances of 'int' and 'str'` out of `_manifests`, the reader behind `load`,
+    `cost`, `metrics`, `blame`, `attest` and `requires`. `main` reports an
+    escaping exception as exit **1**, the code for a broken tree.
+
+    An unreadable stamp sorts first, which is the rule the caller already states
+    — unknown age is not recent. Coercing it with `str()` would place the run by
+    a timestamp it does not have.
+
+    Canary: restore the bare `row.get("finished") or row.get("started")` in the
+    sort key and this raises `TypeError`.
+    """
+    from llocal_ci.history import stamp_of
+
+    run_dir = tmp_path / "runs"
+    _manifest(run_dir, "r1", [{"name": "g", "status": "PASS", "seconds": 1.0}])
+    _manifest(run_dir, "r2", [{"name": "g", "status": "PASS", "seconds": 1.0}])
+    # A number where the stamp goes, on the newer run, so the two keys differ in
+    # type as well as in value — which is what makes the tuple comparison raise
+    # rather than merely sort oddly.
+    body = json.loads((run_dir / "r2" / "manifest.json").read_text())
+    body["started"] = 20260102
+    body["finished"] = None
+    (run_dir / "r2" / "manifest.json").write_text(json.dumps(body))
+
+    assert load(run_dir)["g"].runs == 2
+    assert stamp_of({"started": 20260102}) == ""
+    assert stamp_of({"started": "2026-01-01T00:00:00Z"}) == "2026-01-01T00:00:00Z"
+    assert (
+        stamp_of({"started": "", "finished": "2026-01-02T00:00:00Z"})
+        == "2026-01-02T00:00:00Z"
+    )
+
+
 def test_a_gate_entry_that_is_not_an_object_is_dropped(tmp_path):
     """The third shape: a `gates` list whose entries are not objects.
 

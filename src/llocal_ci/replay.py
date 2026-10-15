@@ -45,7 +45,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import Gate, Project
-from .history import seconds_of
+from .history import seconds_of, stamp_of
 from .registry import decide
 from .runner import Run, run_gates, tree_hash, write_manifest
 
@@ -124,7 +124,7 @@ def _manifests(run_dir: Path) -> list[tuple[str, dict]]:
             continue  # an unreadable manifest is no evidence, and must not crash
         if not isinstance(data, dict):
             continue
-        found.append((data.get("started") or "", {**data, "_path": str(path)}))
+        found.append((stamp_of(data), {**data, "_path": str(path)}))
     found.sort(key=lambda pair: (pair[0], pair[1]["_path"]))
     return found
 
