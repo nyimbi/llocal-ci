@@ -261,6 +261,36 @@ def test_a_probe_budget_of_zero_still_checks_both_endpoints(tmp_path):
     assert DEFAULT_PROBES == 8
 
 
+def test_a_file_outside_the_probe_budget_is_not_reported_as_cleared(tmp_path):
+    """Only files the search *varied* can be cleared.
+
+    `cleared` was `candidates not implicated` plus `truncated`, and `truncated`
+    is the files past the budget — the ones no probe ever applied. The report
+    then said "f3.txt made no difference" and "f3.txt was outside the probe
+    budget and was not searched" in the same output, about a file that kept its
+    changed content in every tree the gate saw. A reader who notices the
+    contradiction stops believing the block that carries the answer.
+    """
+    root = _repo(tmp_path, {"f1.txt": "OK\n", "f2.txt": "OK\n", "f3.txt": "OK\n"})
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True
+    ).stdout.strip()
+    (root / "f1.txt").write_text("BAD\n", encoding="utf-8")
+    (root / "f2.txt").write_text("X\n", encoding="utf-8")
+    (root / "f3.txt").write_text("Y\n", encoding="utf-8")
+    gate = Gate(name="check", run="grep -q BAD f1.txt && exit 1 || exit 0", tier="fast")
+    result = attribute(
+        _project(root, gate), gate, root, tmp_path / "runs", base=base, budget=1
+    )
+    assert result.implicated == ("f1.txt",)
+    assert "f2.txt" in result.cleared, "f2 was probed alone and passed"
+    assert "f3.txt" not in result.cleared, "f3 was never applied in any probe"
+    # Named where it belongs instead, so the file is not silently forgotten.
+    assert "outside the probe budget" in result.reason
+    text = report(result)
+    assert "f3.txt" not in text.split("caveat:")[0]
+
+
 # ── the CLI boundary ────────────────────────────────────────────────────────
 
 

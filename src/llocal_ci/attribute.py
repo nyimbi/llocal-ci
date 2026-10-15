@@ -283,7 +283,15 @@ def attribute(
             )
 
         implicated, reason = _search(probe, candidates)
-        cleared = tuple(f for f in candidates if f not in implicated) + truncated
+        # Only files the search actually *varied* can be cleared. A file past
+        # the budget was never applied in any probe — `apply` walks `candidates`
+        # alone, so it kept its changed content in every tree the gate saw — and
+        # naming it here said "made no difference" about a file no probe ever
+        # asked a question of. The report contradicted itself: `f3.txt` appeared
+        # under "made no difference" and under "outside the probe budget and
+        # were not searched" in the same output, which is how a reader learns to
+        # distrust the whole block.
+        cleared = tuple(f for f in candidates if f not in implicated)
         notes = [reason] if reason else []
         if truncated:
             notes.append(
