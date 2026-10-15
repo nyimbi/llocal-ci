@@ -28,6 +28,13 @@ llocal-ci --only ruff-check
 llocal-ci --list
 ```
 
+`--jobs N` runs up to N independent gates concurrently; `--fail-fast` stops
+starting later gates after the first failure, letting the wave already in flight
+finish. Both are off by default, because sequential is deterministic, its output
+is readable, and the resource leases make concurrency *safe* rather than making
+it correct by luck. `--no-cache` re-runs every gate, ignoring results cached for
+identical inputs.
+
 `--only <name>` replaces the tier selection entirely, so it runs a gate of any
 tier — `--tier fast --only an-a11y-gate` runs the a11y gate. That is the useful
 reading for the inner loop, and it is a replacement rather than a filter: the
@@ -46,7 +53,8 @@ A project declares its gates in `ci.toml` at the repo root. The tool knows
 nothing about any project; the declaration is the only place a gate is named.
 
 ```toml
-project = "wakili"                    # names the protected database
+project        = "wakili"             # names the protected database
+schema_version = 12                   # the keys this config relies on
 
 [env]                                 # exported to every gate
 DATABASE_URL = "postgresql+asyncpg://wakili:wakili@localhost:5432/wakili_test"
@@ -65,11 +73,34 @@ needs  = ["db"]
 proves = "the chain builds from 001 on an empty database"
 ```
 
+Top-level keys: `project`, `schema_version`, `env`, `gates`, `notify`, `cost`,
+`scan_dsns`, `require_falsification`.
+
 Fields: `name` (unique, used by `--only`), `run` **or** `uses`, `tier`, `proves`
 (one line, printed in the summary), `needs` (any of `db`, `redis`, `docker`,
-`network`), `denies` (`network`; enforced by a sandbox profile where the
-platform has one), `timeout`, `depends_on`, `touches`, `resource`, `retries`,
-`quarantine_until`, `falsify`, `exits`, `expects`.
+`network`, `spicedb`), `denies` (`network`; enforced by a sandbox profile where
+the platform has one), `env`, `timeout`, `depends_on`, `touches`, `resource`,
+`retries`, `quarantine_until`, `falsify`, `exits`, `expects`,
+`cache_on_observed`, `requires`.
+
+`env` merges in three layers, weakest first: the allowlisted part of the
+operator's environment, then the project's `[env]`, then the gate's own `env`. A
+gate's `env` is a *requirement* — "this suite needs this database" — so it wins
+over ambient state, and a developer with a dev `DATABASE_URL` exported cannot
+have a `drop_all`-ing suite run against it. Everything outside the allowlist is
+withheld: a gate is an arbitrary shell command from a repository file, and
+inheriting the whole environment hands it every credential the operator has
+exported.
+
+An unknown key is refused by name, at both levels, rather than silently dropped.
+That is the same failure the schema check exists for: a misspelled `scan_dsns`
+is a scan that reads as enabled and is not.
+
+`--config <path>` reads a config somewhere other than the repo root, and
+`--run-dir <path>` writes logs and manifests somewhere other than `.ci-runs`.
+`--schema` prints the schema this build implements and the gates it ships, and
+answers before the config is read — the question "what does this build support"
+must be answerable on a tree whose config this build refuses.
 
 A config states the schema it needs (`schema_version`), and a key introduced
 after that version is refused by name rather than silently dropped — the tool is
@@ -98,6 +129,62 @@ Tiers, in execution order: `fast`, `default`, `e2e`, `a11y`, `live`,
 `--tier` takes an expression: comma-separated names compose, so
 `--tier fast,security` runs both. `default` expands to `fast,default` wherever
 it appears in the expression.
+
+## What a run leaves behind
+
+Everything a run observes is written under `.ci-runs/` (or `--run-dir`), because
+the modes above are answers to questions about *recorded* runs rather than about
+the tree in front of you. One directory per run, named `<utc-timestamp>-<tree>`,
+holding the manifest, the per-gate logs, and the cache.
+
+```
+.ci-runs/
+  trust.json                     the config hash this operator acknowledged
+  falsify.jsonl                  proofs, appended by --falsify
+  20261014T180920-583e6db5/
+    manifest.json                the gates, the tree hash, the verdicts
+    <gate>.log                   each gate's own output, unredacted on disk
+    cache/                       results keyed by the inputs a gate declared
+```
+
+The modes take a run id — `--run-id latest` is the default, and `latest` means
+the newest *readable* run rather than the newest directory. A run directory
+whose manifest is damaged is named rather than skipped, because the count in
+`--history` is a count of the readable runs and the number alone does not say so.
+
+`.ci-runs/` belongs in `.gitignore`. It is evidence about a machine, not source.
+
+## Every mode
+
+The default invocation runs the selected gates. Every other flag answers a
+question, and each has its own section below.
+
+| Flag | Question it answers |
+|------|--------------------|
+| `--list [--verbose]` | What will run, and in what environment |
+| `--health` | Which gates are worth their runtime |
+| `--history` | The raw counts behind a gate's score |
+| `--timeouts` | What bound each gate runs under, and where the number came from |
+| `--cost` | What each gate costs, weighted by the lease it holds |
+| `--metrics [PATH]` | The same history as a Prometheus time series |
+| `--touches BASE` | Which gates this diff can affect, and which are about to fail |
+| `--blame` | Who last touched the lines the failing log names |
+| `--clusters` | Whether a failure is the fortieth of one defect or the first of another |
+| `--coverage` | Which pairs of gates claim one thing and watch different inputs |
+| `--order` | Which gates should depend on which, from co-failure |
+| `--attribute BASE` | Which changed file this gate is reacting to |
+| `--observe` | What the gate actually reads, against what it declared |
+| `--replay` | Whether a recorded run reproduces |
+| `--mutate` | Which classes of defect a gate cannot detect |
+| `--falsify` | Whether each gate can fail at all |
+| `--recheck` | Whether a declared negative fact still holds |
+| `--report [PATH]` | A recorded run as one self-contained HTML document |
+| `--attest [PATH]` | The same run as an in-toto/DSSE attestation |
+| `--keygen`, `--sign`, `--verify` | Whether the evidence is yours and unchanged |
+| `--notify` | Tell somebody the long tiers finished |
+| `--canary`, `--canary-guard` | Whether the dispatcher and the guard can fail |
+| `--ui` | Watch a run that has not ended |
+| `--json`, `--events` | The run as a document rather than a scrollback |
 
 ## Gates the tool ships
 
@@ -306,6 +393,11 @@ full change must fail. If either does not, the tool refuses and says which,
 rather than narrowing a failure that was never in the diff. Exit `2` when
 nothing could be attributed: the search ran and established nothing, which a
 wrapper reading `$?` needs to tell apart from a successful attribution.
+
+`--probes N` sets the budget (default 8). Every probe is a real run of the gate,
+so the budget is a wall-clock decision, and a file past it is reported as *not
+searched* rather than as "made no difference" — the two are different findings
+and only one of them clears the file.
 
 The halving assumes the failure survives every superset of its cause, which is
 usually true and not always. When neither half reproduces alone the cause spans
@@ -814,6 +906,49 @@ CI_PROTECTED_DATABASES="wakili,staging" llocal-ci
 An **empty** DSN is a refusal, not a skip: a gate handed no database measures
 nothing, and a check that measures nothing must fail rather than report success.
 
+The guard sees every DSN the runner *exports*. It cannot see one written into
+the source, which is the recorded incident: ten test modules hardcoding the
+production DSN, two of them seeding it. So before any gate runs, the tree is
+scanned for connection strings and the run is refused if one is found. Turn it
+off per project with `scan_dsns = false` — but a guard covers the paths that
+read the variable, and a hardcoded one is exactly the path that does not.
+
+## Running someone else's commands
+
+A gate's `run` is an arbitrary shell command read from a file in the repository.
+Checking out a branch someone else wrote and running `llocal-ci` executes their
+commands with your environment, your SSH agent, your credentials — and the
+config is the last thing anyone reads, because it looks like configuration.
+
+The environment allowlist, the DSN guard and the log redaction all bound what a
+gate can *reach*. None of them covers *which commands you agreed to run*, so the
+config is hashed and compared against the hash this operator last acknowledged:
+
+```bash
+llocal-ci --trust          # acknowledge the current ci.toml's commands
+```
+
+The hash covers what executes — each gate's name, `run`, `uses`, `env` and
+`timeout` — not the whole file. A comment edit is not a change to what runs, and
+a gate that stops the run for a comment is a gate that gets acknowledged without
+being read, which is worse than none because it trains the reflex the gate
+exists to interrupt. An unacknowledged change stops the run and prints the gates
+that were added, removed or rewritten: "something changed" is not actionable and
+"these three commands are new" is.
+
+**A run with no acknowledgement yet is not refused.** Refusing the first run on
+a fresh clone would make the tool unusable in the one case where the operator is
+obviously reading the file — they just wrote it. The record is written on that
+run, so the *next* change is the one that stops.
+
+The check runs before the cache and before any gate. The modes that execute the
+project's gates as declared — `--observe`, `--replay`, `--falsify` — pass
+through it, because a mode that runs a repository's commands while exempting
+itself from the acknowledgement governing them is the trust check's own blind
+spot. `--mutate` and `--attribute` are exempt: neither runs the declared gate
+set, both mutate or bisect a scratch copy instead. The modes that only read the
+run directory are exempt for the plainer reason that they execute nothing.
+
 ## What it will not do
 
 - Report a **skip** as a pass. A gate whose `needs` is absent is printed as
@@ -916,5 +1051,36 @@ requires the refusal.
 ## Tests
 
 ```bash
-cd ~/src/pjs/llocal-ci && uv run pytest -q
+cd ~/src/pjs/llocal-ci && uv run pytest -q     # the whole suite
+uv run pyright                                  # types
 ```
+
+The suite is in `tests/`, one file per module. Gates are real subprocesses
+against a `tmp_path` repo — the only things patched are the environment
+(`monkeypatch.setenv`) and the two probes that would otherwise need the network,
+`registry._tcp` and `shutil.which`. That is deliberate: every defect this tool
+has had was a control that reported clean, and a test that stubs the control
+cannot see one.
+
+`--json` and `--events` are the machine-readable pair: the first is one document
+for the run, the second one JSON object per line as gates start and finish, so a
+wrapper can stream it. Both go to stdout, which is why `--ui` draws on stderr.
+
+The tool canary-tests itself, and so should anything built on it:
+
+```bash
+llocal-ci --canary         # every command becomes `false`; every gate must FAIL
+llocal-ci --canary-guard   # a protected DSN is planted; the guard must refuse
+```
+
+Exit `0` from a check you have never watched fail is not evidence the check
+runs. `--canary` proves the dispatcher reports failure; `--canary-guard` proves
+the guard refuses, including on a gate that overrides `DATABASE_URL`, which is
+the path the guard exists for.
+
+## Docs
+
+`docs/improvements/` carries the defect register, the feature register, and
+`STATUS.md` — every entry with the test and commit that discharges it. Every
+"where" cell names a construct rather than a line number, because a line number
+in a register rots silently the first time the file is edited.
