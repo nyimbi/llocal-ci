@@ -89,10 +89,32 @@ def latest(run_dir: Path) -> dict[str, Proof]:
             row = json.loads(line)
         except json.JSONDecodeError:
             continue  # a truncated write must not take the reader down
-        out[row["gate"]] = Proof(
-            gate=row["gate"],
+        # A line that parses is not a line that is a proof. `row["gate"]` was
+        # subscripted unguarded, so a well-formed JSON object of the wrong
+        # *shape* — an array, a string, `{}`, an older format, a hand-edit —
+        # raised `KeyError` out of `unproven`, which `runner._report_unproven`
+        # calls on the ordinary run path with nothing catching it. A ledger a
+        # reader cannot read is worse than one it can partially read, and the
+        # parse guard above already took this stance for the other way a line
+        # can be bad; this is the second way, and it was the one left open.
+        # A row with no `gate` is not a claim about any gate, so it is no
+        # evidence — the same reading as the corrupt-manifest `continue`.
+        name = row.get("gate") if isinstance(row, dict) else None
+        if not isinstance(name, str) or not name:
+            continue
+        # `bool("false")` is `True`, so a `proven` written as a *string* — which
+        # `record` never does, but a hand-edit or a foreign producer can — read
+        # as a proof. The ledger's whole job is to say whether a gate was shown
+        # to fail, and this answered "yes" to the spelling that means "no".
+        # Accept a real boolean only; anything else is a row this reader does
+        # not understand, and an unreadable proof is an absent one.
+        proven = row.get("proven")
+        if not isinstance(proven, bool):
+            continue
+        out[name] = Proof(
+            gate=name,
             declaration=row.get("declaration", ""),
-            proven=bool(row.get("proven")),
+            proven=proven,
             when=row.get("when", ""),
             detail=row.get("detail", ""),
         )

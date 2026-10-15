@@ -1043,7 +1043,14 @@ def main(argv: list[str] | None = None) -> int:
         except SignError as exc:
             print(f"signing error: {exc}", file=sys.stderr)
             return 2
-        verdict, detail = verify(document, key)
+        try:
+            verdict, detail = verify(document, key)
+        except SignError as exc:
+            # `verify` raises for a document it cannot read — a manifest that
+            # parses as a list, say. That is "cannot check", not "tampered", and
+            # the same `2` the unreadable-file case above gets.
+            print(f"signing error: {exc}", file=sys.stderr)
+            return 2
         print(f"{manifest}\n  {describe(verdict, detail, trusted_key=key is not None)}")
         # `UNSIGNED` exits 3, not 1. Nothing was verified and nothing was
         # disproved, which is the tool's own distinction: an unconfigured

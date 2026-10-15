@@ -34,6 +34,7 @@ import json
 import subprocess
 from pathlib import Path
 
+from .history import gate_rows, seconds_of
 from .runner import redact_log
 
 #: How much of each log to embed. The failing line is almost always near the
@@ -148,9 +149,9 @@ def _changed_files(root: Path | None) -> list[str]:
 
 def _gate_rows(data: dict, run_dir: Path) -> list[str]:
     rows: list[str] = []
-    for entry in data.get("gates", []):
+    for entry in gate_rows(data):
         status = str(entry.get("status", ""))
-        seconds = entry.get("seconds") or 0.0
+        seconds = seconds_of(entry) or 0.0
         detail = entry.get("detail") or entry.get("reason") or ""
         rows.append(
             "<tr>"
@@ -197,6 +198,17 @@ def render(run_dir: Path, run_id: str) -> str:
         data = json.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise ReportError(f"cannot read {manifest}: {exc}") from exc
+    # A manifest that parses is not a manifest that is an object. `[1,2,3]` is
+    # valid JSON and `data.get` on it raised `AttributeError` out of the CLI as
+    # a traceback, which `main` reports as exit **1** — the tool's own code for
+    # "a gate failed, the tree is broken". A malformed manifest is a fact about
+    # the run directory, not about the tree, and it is a `ReportError` like the
+    # unreadable case one line up.
+    if not isinstance(data, dict):
+        raise ReportError(
+            f"{manifest} is not a manifest: it parses as {type(data).__name__}, "
+            "not an object. Delete the run or re-run it."
+        )
 
     counts = data.get("counts", {})
     gates = data.get("gates", [])

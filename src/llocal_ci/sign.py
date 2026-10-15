@@ -283,7 +283,7 @@ UNSIGNED = "UNSIGNED"
 INVALID = "INVALID"
 
 
-def verify(manifest: dict, public_b64: str | None) -> tuple[str, str]:
+def verify(manifest: object, public_b64: str | None) -> tuple[str, str]:
     """Verify a manifest against a public key. Returns `(verdict, detail)`.
 
     The verdict is one of `SIGNED`, `UNSIGNED`, `INVALID` — three states, not a
@@ -296,6 +296,17 @@ def verify(manifest: dict, public_b64: str | None) -> tuple[str, str]:
     returned detail says which of the two was done.
     """
     _, _, InvalidSignature = _crypto()
+    # A document that parses is not a document that is an object. `[1,2,3]` is
+    # valid JSON and `manifest.get` on it raised `AttributeError`, which `main`
+    # reports as exit **1** — "a gate failed, the tree is broken". This is not a
+    # failed verification: nothing was verified, because there was nothing to
+    # verify. `SignError` is the module's own answer for a document it cannot
+    # read, and both callers already treat it as "cannot check", not "tampered".
+    if not isinstance(manifest, dict):
+        raise SignError(
+            f"the document is not a manifest: it parses as "
+            f"{type(manifest).__name__}, not an object"
+        )
     block = manifest.get(SIG_FIELD)
     if not isinstance(block, dict) or not block.get("value"):
         return UNSIGNED, "the manifest carries no signature"

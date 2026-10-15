@@ -322,6 +322,23 @@ def test_a_truncated_record_is_an_empty_list(tmp_path):
     assert observe.load_recorded(tmp_path) == []
 
 
+def test_a_record_that_is_not_a_list_is_an_empty_list(tmp_path):
+    """`null` and `42` parse, and iterating them raised `TypeError`.
+
+    The truncated-record test above covers the file that does not parse. These
+    do parse and are not lists — what a hand-written or half-replaced file
+    looks like — and the `TypeError` escaped the ordinary run path, where
+    `main` reports it as exit **1**: "a gate failed, the tree is broken", from
+    a file in the run directory. Same reading as the parse failure: no rows
+    that can be read means no observations.
+
+    Canary: drop the `isinstance(rows, list)` guard and this raises.
+    """
+    for body in ("null", "42", '"a string"', '{"gate": "g"}'):
+        (tmp_path / observe.OBSERVATIONS_NAME).write_text(body, encoding="utf-8")
+        assert observe.load_recorded(tmp_path) == [], body
+
+
 def test_the_json_shape_is_stable():
     document = observe.as_json([_observation(reads=["a"])], [])
     assert set(document) == {"observations", "discrepancies"}

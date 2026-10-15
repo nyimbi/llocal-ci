@@ -25,7 +25,7 @@ def _run_dir(tmp_path: Path) -> Path:
     return run_dir
 
 
-def _manifest(run_dir: Path, run_id: str, gates: list[dict], **extra) -> Path:
+def _manifest(run_dir: Path, run_id: str, gates: list, **extra) -> Path:
     directory = run_dir / run_id
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / "manifest.json"
@@ -278,6 +278,44 @@ def test_render_raises_on_a_corrupt_manifest(tmp_path):
         assert "cannot read" in str(exc)
     else:
         raise AssertionError("a corrupt manifest must not render as an empty report")
+
+
+def test_render_refuses_a_manifest_that_is_not_an_object(tmp_path):
+    """`[1, 2, 3]` parses, and `data.get` on it raised `AttributeError`.
+
+    The CLI reports an escaping exception as exit **1** — "a gate failed, the
+    tree is broken" — so a stray file in the run directory sent a wrapper
+    looking for a failure that does not exist. A malformed manifest is a
+    `ReportError`, like the unreadable case above: the run directory is not the
+    tree, and the operator's fix is to delete the run or re-run it.
+
+    Canary: drop the `isinstance(data, dict)` guard and this raises
+    `AttributeError` instead of `ReportError`.
+    """
+    run_dir = _run_dir(tmp_path)
+    bad = run_dir / "r1"
+    bad.mkdir()
+    (bad / "manifest.json").write_text("[1, 2, 3]", encoding="utf-8")
+    try:
+        render(run_dir, "r1")
+    except ReportError as exc:
+        assert "not a manifest" in str(exc)
+    else:
+        raise AssertionError("a non-object manifest must not render as a report")
+
+
+def test_a_gate_entry_that_is_not_an_object_does_not_break_the_report(tmp_path):
+    """The nested shape: a `gates` list holding something that is not a gate.
+
+    `_gate_rows` called `entry.get` on every element, so one string in the list
+    took down the whole report. The entries that are mappings are still
+    rendered; the ones that are not are dropped, which is what `history` does
+    with the same list.
+    """
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", ["a string", 42, _gate("alpha-gate", "PASS")])
+    document = render(run_dir, "r1")
+    assert "alpha-gate" in document
 
 
 # ── the CLI ─────────────────────────────────────────────────────────────────

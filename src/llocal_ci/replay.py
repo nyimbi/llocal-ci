@@ -45,6 +45,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import Gate, Project
+from .history import seconds_of
 from .registry import decide
 from .runner import Run, run_gates, tree_hash, write_manifest
 
@@ -147,6 +148,17 @@ def load(run_dir: Path, run_id: str) -> Recorded:
         raise ReplayError(f"no manifest at {path}") from None
     except (OSError, ValueError) as exc:
         raise ReplayError(f"{path} is not readable as a manifest: {exc}") from None
+    # A manifest that parses is not a manifest that is an object. The entry
+    # check below is already strict — a gate entry with no name is refused — but
+    # `data.get` on a top-level list raised `AttributeError` before it was
+    # reached, and `main` reports an escaping exception as exit **1**, the code
+    # for "a gate failed, the tree is broken". A malformed manifest is a
+    # `ReplayError`, like the unreadable case one line up.
+    if not isinstance(data, dict):
+        raise ReplayError(
+            f"{path} is not a manifest: it parses as {type(data).__name__}, not "
+            "an object."
+        )
     gates = data.get("gates")
     if not isinstance(gates, list) or not gates:
         raise ReplayError(f"{path} records no gate, so there is nothing to replay")
@@ -156,7 +168,7 @@ def load(run_dir: Path, run_id: str) -> Recorded:
         if not isinstance(entry, dict) or not entry.get("name"):
             raise ReplayError(f"{path} has a gate entry with no name")
         statuses[str(entry["name"])] = str(entry.get("status", ""))
-        seconds[str(entry["name"])] = float(entry.get("seconds") or 0.0)
+        seconds[str(entry["name"])] = seconds_of(entry) or 0.0
     return Recorded(
         run_id=run_id,
         path=path,

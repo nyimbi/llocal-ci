@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import Gate
+from .history import seconds_of
 
 CACHE_DIR = "cache"
 
@@ -246,6 +247,14 @@ def lookup(
         row = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None  # an unreadable entry is no entry; it must not fail the run
+    # An entry that parses is not an entry that is an object. `[1,2,3]` and
+    # `null` are valid JSON, and `row.get` on either raised `AttributeError` out
+    # of the runner's ordinary path — where `main` reports an escaping exception
+    # as exit **1**, "a gate failed, the tree is broken", for a corrupt cache
+    # file. An unreadable entry is no entry, which is the stance the parse guard
+    # one line up already takes and the one the whole cache is built on.
+    if not isinstance(row, dict):
+        return None
     if row.get("key") != wanted:
         return None
     return Entry(
@@ -253,7 +262,7 @@ def lookup(
         gate=row.get("gate", gate.name),
         status=row.get("status", ""),
         detail=row.get("detail", ""),
-        seconds=float(row.get("seconds", 0.0)),
+        seconds=seconds_of(row) or 0.0,
         when=row.get("when", ""),
     )
 

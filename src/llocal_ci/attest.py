@@ -47,7 +47,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import sign
-from .history import _manifests
+from .history import _manifests, gate_rows
 
 #: The in-toto statement type. Fixed by the spec; a consumer switches on it.
 STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
@@ -117,6 +117,16 @@ def load(run_dir: Path, run_id: str) -> RunFacts:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise AttestError(f"cannot read {path}: {exc}") from exc
+    # `[1,2,3]` is valid JSON, and `data.get` on it raised `AttributeError` out
+    # of the CLI as a traceback — exit **1**, "a gate failed, the tree is
+    # broken", for a malformed file in the run directory. An attestation is a
+    # statement about a tree; one built from a non-manifest would name a subject
+    # that does not exist, which is the failure this module exists to refuse.
+    if not isinstance(data, dict):
+        raise AttestError(
+            f"{path} is not a manifest: it parses as {type(data).__name__}, not "
+            "an object, so there is nothing to attest."
+        )
     tree = str(data.get("tree") or "")
     if not tree or tree == "nogit":
         # An attestation whose subject has no digest attests nothing. Emitting
@@ -135,7 +145,7 @@ def load(run_dir: Path, run_id: str) -> RunFacts:
         started=str(data.get("started") or ""),
         finished=str(data.get("finished") or ""),
         exit_code=int(data.get("exit_code") or 0),
-        gates=list(data.get("gates") or []),
+        gates=gate_rows(data),
     )
 
 

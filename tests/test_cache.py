@@ -141,6 +141,27 @@ def test_a_corrupt_entry_does_not_fail_the_run(tmp_path):
     assert lookup(cache_dir, root, _gate(touches=("src/**",))) is None
 
 
+def test_an_entry_that_is_not_an_object_does_not_fail_the_run(tmp_path):
+    """The corrupt-entry test above covers the file that does not parse.
+
+    `[1, 2, 3]`, `null` and `42` do parse, and `row.get` on any of them raised
+    `AttributeError` out of the runner's ordinary path — where `main` reports an
+    escaping exception as exit **1**, "a gate failed, the tree is broken", for a
+    corrupt cache file. An unreadable entry is no entry, which is the stance the
+    parse guard already takes.
+
+    Canary: drop the `isinstance(row, dict)` guard and this raises.
+    """
+    from llocal_ci.cache import _path
+
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    for body in ("[1, 2, 3]", "null", "42", '"a string"'):
+        _path(cache_dir, "g").write_text(body, encoding="utf-8")
+        assert lookup(cache_dir, root, _gate(touches=("src/**",))) is None, body
+
+
 # ── the statuses, end to end ────────────────────────────────────────────────
 
 

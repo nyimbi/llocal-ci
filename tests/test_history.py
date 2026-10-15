@@ -28,7 +28,7 @@ from llocal_ci.history import (
 from llocal_ci.ledger import Proof, declaration_hash, latest, record, unproven
 
 
-def _manifest(run_dir: Path, run_id: str, gates: list[dict], when: str = "2026-01-01T00:00:00Z"):
+def _manifest(run_dir: Path, run_id: str, gates: list, when: str = "2026-01-01T00:00:00Z"):
     d = run_dir / run_id
     d.mkdir(parents=True, exist_ok=True)
     (d / "manifest.json").write_text(
@@ -120,6 +120,91 @@ def test_history_survives_a_corrupt_manifest(tmp_path):
     assert load(run_dir)["g"].runs == 1
 
 
+def test_history_survives_a_manifest_that_is_not_an_object(tmp_path):
+    """A manifest that parses is not a manifest that is an object.
+
+    `test_history_survives_a_corrupt_manifest` above covers the line that does
+    not parse. `[1, 2, 3]` and `"a string"` do parse, and `_manifests` called
+    `row.setdefault` on them unguarded — an `AttributeError` out of the central
+    reader that `load`, `cost`, `metrics`, `blame`, `attest` and `requires` all
+    sit on. At the CLI it was a traceback and exit **1**, the tool's own code
+    for "a gate failed, the tree is broken", from a stray file in the run
+    directory.
+
+    Canary: drop the `isinstance(row, dict)` guard and this raises.
+    """
+    run_dir = tmp_path / "runs"
+    _manifest(run_dir, "good", [{"name": "g", "status": "PASS", "seconds": 1.0}])
+    for name, body in (("list", "[1, 2, 3]"), ("string", '"a string"'), ("null", "null")):
+        bad = run_dir / name
+        bad.mkdir()
+        (bad / "manifest.json").write_text(body)
+    assert load(run_dir)["g"].runs == 1
+
+
+def test_a_gate_entry_that_is_not_an_object_is_dropped(tmp_path):
+    """The third shape: a `gates` list whose entries are not objects.
+
+    Ten readers walk `manifest["gates"]` and call `.get` on each element, and a
+    manifest is a file anything can write. `["a string", 42]` is legal JSON and
+    every one of them raised `AttributeError` on it. They now share
+    `history.gate_rows`, which keeps the entries that are mappings — a
+    malformed entry is evidence that cannot be read, the same reading
+    `_manifests` takes for a file it cannot parse.
+
+    Canary: return `entries` unchecked and this raises.
+    """
+    from llocal_ci.history import gate_rows
+
+    run_dir = tmp_path / "runs"
+    _manifest(
+        run_dir,
+        "r1",
+        ["a string", 42, None, {"name": "g", "status": "PASS", "seconds": 2.0}],
+    )
+    assert load(run_dir)["g"].runs == 1
+    assert gate_rows({"gates": ["x", {"name": "g"}]}) == [{"name": "g"}]
+    assert gate_rows({}) == []
+    assert gate_rows({"gates": "not a list"}) == []
+
+
+def test_a_duration_that_cannot_be_read_is_an_absent_one(tmp_path):
+    """A duration recorded as a string raised `ValueError` out of `load`.
+
+    `load` is the reader behind `--history`, `--cost`, `--metrics` and
+    `--timeouts`, and `main` reports an escaping exception as exit **1** — "a
+    gate failed, the tree is broken" — for a stray field in a manifest. An
+    unreadable duration is an absent one: a gate with no recorded time
+    contributes nothing to a total, and is not reported as slow. Reading it as
+    a real `0.0` would be the other answer, and it is wrong — `0.0` is a
+    measurement and this is the absence of one.
+
+    Canary: restore `float(entry["seconds"])` in `load` and this raises.
+    """
+    from llocal_ci.history import seconds_of
+
+    run_dir = tmp_path / "runs"
+    _manifest(
+        run_dir,
+        "r1",
+        [
+            {"name": "bad", "status": "PASS", "seconds": "not a number"},
+            {"name": "also", "status": "PASS", "seconds": True},
+            {"name": "good", "status": "PASS", "seconds": 2.5},
+            {"name": "strnum", "status": "PASS", "seconds": "3.5"},
+        ],
+    )
+    loaded = load(run_dir)
+    assert loaded["bad"].durations == []
+    assert loaded["also"].durations == []
+    assert loaded["good"].durations == [2.5]
+    assert loaded["strnum"].durations == [3.5], "a numeric string is readable"
+    assert seconds_of({"seconds": "oops"}) is None
+    assert seconds_of({}) is None
+    assert seconds_of({"seconds": True}) is None, "a bool is not a duration"
+    assert seconds_of({"seconds": 0.0}) == 0.0, "a real zero is a measurement"
+
+
 # ── the ledger ──────────────────────────────────────────────────────────────
 
 
@@ -160,6 +245,61 @@ def test_a_truncated_ledger_line_does_not_break_the_reader(tmp_path):
         handle.write('{"gate": "h", "prove')  # a killed write
     assert "g" in latest(run_dir)
     assert unproven((gate,), run_dir) == []
+
+
+def test_a_ledger_line_of_the_wrong_shape_does_not_break_the_reader(tmp_path):
+    """A line that parses is not a line that is a proof.
+
+    `latest` guarded `json.JSONDecodeError` and then subscripted `row["gate"]`
+    unguarded, so a well-formed JSON object with no `gate` key raised
+    `KeyError` — and `unproven` calls `latest` on the ordinary run path, from
+    `runner._report_unproven`, with nothing catching it. The truncated line
+    above is one of the two ways a row can be bad; this is the other, and it
+    was the one left open.
+
+    Canary: restore `out[row["gate"]]` and this raises.
+    """
+    run_dir = tmp_path / "runs"
+    gate = Gate(name="g", run="true", tier="fast", falsify={"file": "f.py"})
+    record(run_dir, [Proof("g", declaration_hash(gate), True, "now", "ok")])
+    with (run_dir / "falsify.jsonl").open("a") as handle:
+        handle.write("[1, 2, 3]\n")  # parses; is not a proof
+        handle.write("{}\n")  # parses; names no gate
+        handle.write('"a bare string"\n')
+    assert "g" in latest(run_dir)
+    assert unproven((gate,), run_dir) == []
+
+
+def test_a_proof_written_as_a_string_is_not_a_proof(tmp_path):
+    """`bool("false")` is `True`, so `"proven": "false"` read as a proof.
+
+    The ledger's whole job is to say whether a gate was shown to fail, and this
+    answered "yes" to the spelling that means "no" — a gate nobody ever watched
+    fail, reported PROVEN. `record` always writes a real boolean, so this is a
+    hand-edit or a foreign producer; either way the reader must not manufacture
+    a proof out of a string it does not understand. An unreadable proof is an
+    absent one, which is the reading the gate's own `unproven` already takes for
+    a missing row.
+
+    Canary: restore `bool(row.get("proven"))` and this fails.
+    """
+    run_dir = tmp_path / "runs"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    gate = Gate(name="g", run="true", tier="fast", falsify={"file": "f.py"})
+    (run_dir / "falsify.jsonl").write_text(
+        json.dumps(
+            {
+                "gate": "g",
+                "declaration": declaration_hash(gate),
+                "proven": "false",
+                "when": "now",
+                "detail": "hand-edited",
+            }
+        )
+        + "\n"
+    )
+    assert latest(run_dir) == {}, "a string is not a proof"
+    assert unproven((gate,), run_dir) == ["g"], "so the gate is unproven"
 
 
 def test_the_ledger_is_append_only(tmp_path):

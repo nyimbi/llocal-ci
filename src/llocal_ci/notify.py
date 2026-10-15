@@ -39,6 +39,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .history import gate_rows
 from .runner import redact_log
 
 #: Kinds, and the body shape each expects. Named rather than inferred from the
@@ -188,9 +189,18 @@ def payload_for(
         data = json.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return Payload(project, run_id, exit_code, 0, 0, 0, "")
+    # A manifest that parses is not a manifest that is an object, and the
+    # fallback above is for a file that could not be *read* — an unreadable
+    # record, where "I have no counts" is honest. `[1,2,3]` is readable and
+    # carries no counts either, but `data.get` on it raised `AttributeError`
+    # out of `--notify` as a traceback, and a notification is the last thing
+    # that should be able to take a finished run down. Treated as the same
+    # absence: a payload with no counts, which the reader can see is empty.
+    if not isinstance(data, dict):
+        return Payload(project, run_id, exit_code, 0, 0, 0, "")
     counts = data.get("counts", {})
     excerpts: list[str] = []
-    for entry in data.get("gates", []):
+    for entry in gate_rows(data):
         if entry.get("status") != "FAIL":
             continue
         if only and entry.get("name") not in only:

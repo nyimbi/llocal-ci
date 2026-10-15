@@ -60,7 +60,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import sign
-from .history import _manifests
+from .history import _manifests, gate_rows
 
 #: The shortest commit prefix a requirement may pin. Four hex characters match
 #: sixteen commits in a repository of a thousand; seven is where Git stops
@@ -126,8 +126,8 @@ def _short(commits: list[str]) -> str:
 
 
 def _status_of(row: dict, gate: str) -> str | None:
-    for entry in row.get("gates") or []:
-        if isinstance(entry, dict) and entry.get("name") == gate:
+    for entry in gate_rows(row):
+        if entry.get("name") == gate:
             return str(entry.get("status") or "")
     return None
 

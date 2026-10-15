@@ -44,7 +44,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import Project
-from .history import EXECUTED, _manifests
+from .history import EXECUTED, _manifests, gate_rows, seconds_of
 
 #: The weight of a resource class the config does not price. Not zero: an
 #: unpriced lease is still a lease, and pricing it at zero would recommend
@@ -122,7 +122,7 @@ def measure(project: Project, run_dir: Path) -> Ledger:
     runs: dict[str, int] = {}
     manifests = _manifests(run_dir)
     for manifest in manifests:
-        for entry in manifest.get("gates", []):
+        for entry in gate_rows(manifest):
             name = entry.get("name", "")
             if not name:
                 continue
@@ -134,7 +134,7 @@ def measure(project: Project, run_dir: Path) -> Ledger:
             # must not have to be added here too.
             if entry.get("status") not in EXECUTED:
                 continue
-            seconds[name] = seconds.get(name, 0.0) + float(entry.get("seconds") or 0.0)
+            seconds[name] = seconds.get(name, 0.0) + (seconds_of(entry) or 0.0)
             runs[name] = runs.get(name, 0) + 1
 
     costs: list[Cost] = []

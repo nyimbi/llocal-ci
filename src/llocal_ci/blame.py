@@ -372,11 +372,11 @@ def latest_log(run_dir: Path, gate: str) -> Path | None:
     manifest carries the status, which is what decides whether there is a
     failure to explain at all.
     """
-    from .history import _manifests
+    from .history import _manifests, gate_rows
 
     found: Path | None = None
     for manifest in _manifests(run_dir):
-        for entry in manifest.get("gates", []):
+        for entry in gate_rows(manifest):
             if entry.get("name") != gate or entry.get("status") != "FAIL":
                 continue
             raw = entry.get("log")

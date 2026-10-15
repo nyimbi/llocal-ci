@@ -48,6 +48,24 @@ def _document() -> dict:
     }
 
 
+def test_a_document_that_is_not_an_object_is_a_signing_error(keys):
+    """`[1, 2, 3]` parses, and `manifest.get` on it raised `AttributeError`.
+
+    The CLI reports an escaping exception as exit **1** — "a gate failed, the
+    tree is broken" — so a stray file sent a wrapper looking for tampering.
+    This is not a failed verification: nothing was verified, because there was
+    nothing to verify. `SignError` is what both callers already treat as "cannot
+    check", and the CLI maps it to `2`.
+
+    Canary: drop the `isinstance(manifest, dict)` guard and this raises
+    `AttributeError` instead of `SignError`.
+    """
+    for document in ([1, 2, 3], "a string", None, 42):
+        with pytest.raises(sign.SignError) as exc:
+            sign.verify(document, None)
+        assert "not an object" in str(exc.value)
+
+
 # ── the three verdicts are three ────────────────────────────────────────────
 
 

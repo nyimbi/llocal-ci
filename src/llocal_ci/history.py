@@ -277,6 +277,58 @@ def signature(detail: str) -> str:
     return hashlib.sha256(normalise(detail).encode("utf-8")).hexdigest()[:12]
 
 
+def seconds_of(entry: dict) -> float | None:
+    """A gate entry's recorded duration, or `None` when it cannot be read.
+
+    Every consumer of a manifest turns `entry["seconds"]` into a float, and a
+    manifest is a file anything can write. A duration recorded as a string — by
+    a hand-edit, a foreign producer, or a version that wrote it differently —
+    raised `ValueError: could not convert string to float` out of `load`, which
+    is the reader behind `--history`, `--cost`, `--metrics` and `--timeouts`.
+    `main` reports an escaping exception as exit **1**, "a gate failed, the tree
+    is broken", for a stray field.
+
+    `None`, not `0.0`. A gate that exits instantly records a real `0.0`, so a
+    zero sentinel would make an unreadable duration indistinguishable from a
+    measurement — and `durations` is what `--timeouts` samples from, where a
+    fabricated zero reads as a very fast gate. Absence is not a measurement, so
+    it has its own value and each caller says what it does with it: the totals
+    add nothing (`or 0.0`), and `durations` skips it.
+    """
+    value = entry.get("seconds")
+    if isinstance(value, bool):  # `True` is an `int`; it is not a duration
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            return None
+    return None
+
+
+def gate_rows(manifest: dict) -> list[dict]:
+    """The `gates` entries of a manifest that are actually entries.
+
+    Every reader of a manifest walks `manifest.get("gates", [])` and then calls
+    `.get` on each element, and a manifest is a file on disk that anything can
+    write. `["a string", 42]` is a legal value for that key and every one of
+    those readers raised `AttributeError` on it — ten places, each guarding a
+    different subset of the same three shapes (not a dict, no `gates`, a `gates`
+    element that is not a dict). One reader, here, is the only way they stay
+    consistent; a guard re-derived at each call site is a guard that drifts.
+
+    A non-dict entry is dropped rather than refused: a manifest is evidence, and
+    a malformed entry is one piece of evidence that cannot be read, which is the
+    same reading `_manifests` takes for a file it cannot parse.
+    """
+    entries = manifest.get("gates")
+    if not isinstance(entries, list):
+        return []
+    return [entry for entry in entries if isinstance(entry, dict)]
+
+
 def _manifests(run_dir: Path) -> list[dict]:
     """Every manifest under `run_dir`, oldest first **by its own clock**.
 
@@ -297,6 +349,17 @@ def _manifests(run_dir: Path) -> list[dict]:
             row = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
+        # A manifest that parses is not a manifest that is an object. `[1,2,3]`
+        # and `"a string"` are both valid JSON, and `row.setdefault` on either
+        # raised `AttributeError` out of the *central* manifest reader — which
+        # `load`, `cost`, `metrics`, `blame`, `attest` and `requires` all sit on,
+        # so one malformed file in the run directory took down every reader at
+        # once, on the ordinary path, with nothing catching it. Two of this
+        # function's siblings (`report._newest_run`, `replay._runs`) already
+        # guard this exact shape; the reader they both should have shared did
+        # not, and the guard is worth more here than in either of them.
+        if not isinstance(row, dict):
+            continue
         row.setdefault("_path", str(path))
         out.append(row)
     # A manifest with no stamp sorts first: unknown age is not recent.
@@ -309,7 +372,7 @@ def load(run_dir: Path) -> dict[str, GateHistory]:
     history: dict[str, GateHistory] = {}
     for manifest in _manifests(run_dir):
         when = manifest.get("finished") or manifest.get("started") or ""
-        for entry in manifest.get("gates", []):
+        for entry in gate_rows(manifest):
             name = entry.get("name", "")
             if not name:
                 continue
@@ -319,8 +382,9 @@ def load(run_dir: Path) -> dict[str, GateHistory]:
             if status == "PASS":
                 gate.passes += 1
                 gate.last_pass = when
-                if entry.get("seconds"):
-                    gate.durations.append(float(entry["seconds"]))
+                seconds = seconds_of(entry)
+                if seconds is not None:
+                    gate.durations.append(seconds)
             elif status == "FAIL":
                 gate.failures += 1
                 gate.last_fail = when
@@ -354,7 +418,7 @@ def seen_before(run_dir: Path, gate: str, detail: str, *, exclude_run: str = "")
     for manifest in _manifests(run_dir):
         if exclude_run and manifest.get("run_id") == exclude_run:
             continue
-        for entry in manifest.get("gates", []):
+        for entry in gate_rows(manifest):
             if entry.get("name") == gate and entry.get("status") == "FAIL":
                 if signature(f"{entry.get('detail','')} {entry.get('log','')}") == sig:
                     return True
@@ -441,7 +505,7 @@ def clusters(run_dir: Path, *, gate: str = "") -> list[Cluster]:
     for manifest in _manifests(run_dir):
         run_id = manifest.get("run_id") or manifest["_path"]
         when = manifest.get("finished") or manifest.get("started") or ""
-        for entry in manifest.get("gates", []):
+        for entry in gate_rows(manifest):
             name = entry.get("name", "")
             if not name or (gate and name != gate):
                 continue
@@ -631,7 +695,7 @@ def propose_dependencies(
     failed_in: dict[str, set[str]] = {}
     for manifest in _manifests(run_dir):
         run_id = manifest.get("run_id") or manifest["_path"]
-        for entry in manifest.get("gates", []):
+        for entry in gate_rows(manifest):
             if entry.get("status") == "FAIL" and entry.get("name"):
                 failed_in.setdefault(entry["name"], set()).add(run_id)
 
@@ -773,7 +837,7 @@ def predict_failures(
         # not a `files = files or []`.
         if not isinstance(files, list) or not files:
             continue
-        for entry in manifest.get("gates", []):
+        for entry in gate_rows(manifest):
             name = entry.get("name")
             if name not in candidates:
                 continue

@@ -29,7 +29,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from .history import EXECUTED
+from .history import EXECUTED, gate_rows
 
 #: Runs a pair must share before divergence means anything. Below this the
 #: answer is "not enough evidence", and reporting it anyway is how a diagnostic
@@ -68,10 +68,14 @@ def _observations(run_dir: Path) -> dict[str, list[tuple[str, str]]]:
             data = json.loads(manifest.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue  # a corrupt manifest is no evidence, and must not crash
+        # A manifest that parses is not a manifest that is an object; `[1,2,3]`
+        # is valid JSON. `gate_rows` assumes a mapping — that is what makes it
+        # the one place the `gates` shape is checked — so the top level is
+        # checked here, at the read, exactly as `history._manifests` does.
+        if not isinstance(data, dict):
+            continue
         run_id = manifest.parent.name
-        for entry in data.get("gates") or []:
-            if not isinstance(entry, dict):
-                continue
+        for entry in gate_rows(data):
             # `EXECUTED`, not a fourth spelling of it. This set used to be
             # `("PASS", "FAIL", "FLAKY")` — `EXECUTED` minus `UNSTABLE` — and the
             # omission is the whole defect: an `UNSTABLE` result is a gate that

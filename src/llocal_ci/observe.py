@@ -483,6 +483,16 @@ def load_recorded(run_dir: Path) -> list[Observation]:
         rows = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return []
+    # A file that parses is not a list of observations. The rows are already
+    # filtered to mappings below, but a top level of `null` or `42` — valid
+    # JSON, and what a truncated or hand-written file looks like — raised
+    # `TypeError: 'NoneType' object is not iterable` out of the ordinary run
+    # path, which `main` reports as exit **1**: "a gate failed, the tree is
+    # broken", from a file in the run directory. The run directory is not the
+    # tree, and the same reading as the parse failure above applies — no rows
+    # that can be read means no observations.
+    if not isinstance(rows, list):
+        return []
     return [
         Observation(
             gate=str(row.get("gate", "")),
