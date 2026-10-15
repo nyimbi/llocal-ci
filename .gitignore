@@ -5,3 +5,6 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+
+# Run history: logs, manifests, the cache. Evidence about a machine, not source.
+.ci-runs/
