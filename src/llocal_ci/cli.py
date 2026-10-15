@@ -552,17 +552,21 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         project = _resolve_uses(config_mod.load(path), path)
+        # Selection is part of the same boundary, and it raises the same error
+        # from the same module. It used to be outside the `try`: `--tier
+        # nonsense` — a typo in the command, not a fact about the tree — escaped
+        # as a traceback and exited **1**, which the tool's own table defines as
+        # "a gate failed, the tree is broken". The message naming the seven
+        # valid tiers was in the traceback, so the operator's fix was readable;
+        # what was wrong was the exit code, and it sent a wrapper looking for a
+        # failure that does not exist. `--only nope` already answered `2` for the
+        # identical mistake one line below, and `config.load` one line above.
+        gates = project.tier(args.tier)
+        if args.only:
+            gates = (project.by_name(args.only),)
     except ConfigError as exc:
         print(f"ci.toml error: {exc}", file=sys.stderr)
         return 2
-
-    gates = project.tier(args.tier)
-    if args.only:
-        try:
-            gates = (project.by_name(args.only),)
-        except ConfigError as exc:
-            print(str(exc), file=sys.stderr)
-            return 2
 
     # The diff, computed once and carried into the run so the manifest records
     # what was under test. Without it a later run holds verdicts with no record
@@ -609,7 +613,12 @@ def main(argv: list[str] | None = None) -> int:
     # changed", because the latter is not actionable and gets acknowledged
     # unread.
     run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
-    if not (
+    # Modes that answer a question about the run directory rather than adding to
+    # it. Named once because two decisions below read it: the trust check skips
+    # them (they execute nothing), and so does the writability probe — refusing
+    # `--history` on a read-only checkout would be a check whose jurisdiction
+    # exceeded its subject, and it answered honestly there before.
+    reads_only = (
         args.list
         or args.history
         or args.coverage
@@ -625,7 +634,33 @@ def main(argv: list[str] | None = None) -> int:
         or args.attribute is not None
         or args.timeouts
         or args.blame
-    ):
+    )
+    # `--mutate` is in that list for the trust check, which it skips because it
+    # never runs the project's gates as declared — but it still writes its
+    # campaigns to the run directory, so it is a writer here.
+    if not reads_only or args.mutate:
+        # Probed rather than inferred, and here rather than at each writer. Five
+        # modes create this directory and all five failed the same way: `mkdir`
+        # raised `OSError`, which escaped `main` as a traceback and exited **1**.
+        # `--run-dir /root/nope` — a mistyped path, a read-only mount, a full
+        # disk — reported "a gate failed, the tree is broken", the tool's own
+        # definition of `1`, which is not what happened and sends a wrapper
+        # looking for a failure that does not exist. The run directory is part
+        # of the invocation, so an unusable one is `2`, the code a bad
+        # `--config` already gets. Creating it is the probe: an unwritable path
+        # has a dozen causes and `os.access` answers a different question.
+        try:
+            run_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            print(
+                f"cannot use run directory {run_dir}: {exc.strerror or exc}. "
+                "It is where gate logs and the run history go; point --run-dir "
+                "somewhere writable.",
+                file=sys.stderr,
+            )
+            return 2
+
+    if not reads_only:
         from . import trust
 
         known = trust.load(run_dir)

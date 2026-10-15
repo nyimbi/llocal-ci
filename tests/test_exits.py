@@ -235,6 +235,78 @@ def test_an_empty_selection_is_three_in_the_document_and_the_shell(tmp_path, cap
     assert document["exit_code"] == code, "$? and the document must agree"
 
 
+def test_a_tier_typo_is_a_config_error_and_not_a_broken_tree(tmp_path, capsys):
+    """`--tier nonsense` exited `1` with a raw traceback.
+
+    `1` is the tool's own code for "a gate failed, the tree is broken", so a
+    wrapper reading it goes looking for a failure that does not exist — the same
+    misdirection the empty selection gave, from a different cause. The tier
+    expression is resolved one line below `config.load`, which already answers
+    `2` for a malformed config, and `--only nope` already answered `2` for the
+    identical mistake. The message was fine; the exit code was not.
+
+    Canary: move `project.tier(...)` back outside the `try` and this fails with
+    a traceback.
+    """
+    from llocal_ci.cli import main
+
+    config = _write(tmp_path, HEAD + '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n')
+    assert main(["--config", str(config), "--tier", "nonsense"]) == 2
+    err = capsys.readouterr().err
+    assert "nonsense" in err
+    assert "fast" in err, "the message must name the tiers that do exist"
+    assert "Traceback" not in err
+
+
+def test_an_unusable_run_directory_is_a_config_error(tmp_path, capsys, monkeypatch):
+    """`--run-dir` on an unwritable path exited `1` with a traceback.
+
+    Five modes create the run directory — the run itself, `--observe`,
+    `--falsify`, `--sign` and `--mutate` — and every one of them let the
+    `OSError` from `mkdir` escape `main`. A mistyped path, a read-only mount and
+    a full disk are all the same mistake, and all three reported "a gate failed,
+    the tree is broken": the tool's own definition of `1`, which sends a wrapper
+    looking for a failure that does not exist. It is part of the invocation, so
+    it is `2`.
+
+    Canary: delete the `run_dir.mkdir` probe and this raises out of `main`.
+    """
+    from llocal_ci.cli import main
+
+    config = _write(tmp_path, HEAD + '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n')
+    monkeypatch.setattr(Path, "mkdir", _refuse_mkdir)
+
+    assert main(["--config", str(config), "--trust", "--run-dir", str(tmp_path / "x")]) == 2
+    err = capsys.readouterr().err
+    assert "run directory" in err and "--run-dir" in err
+    assert "Traceback" not in err
+
+
+def test_a_read_only_query_is_not_refused_for_an_unwritable_run_dir(
+    tmp_path, capsys, monkeypatch
+):
+    """The other side of the bound above, and the reason the probe is scoped.
+
+    `--history` answers a question about the run directory rather than adding to
+    it, so an unwritable one is not a reason to refuse it: it says "no history"
+    and exits `0`, which is true. A probe applied to every mode would have
+    turned a working read-only query into a config error — a check scoped wider
+    than its jurisdiction, which is how a check teaches people to bypass it.
+    """
+    from llocal_ci.cli import main
+
+    config = _write(tmp_path, HEAD + '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n')
+    monkeypatch.setattr(Path, "mkdir", _refuse_mkdir)
+
+    assert main(["--config", str(config), "--run-dir", str(tmp_path / "x"), "--history"]) == 0
+    assert "no history" in capsys.readouterr().out
+
+
+def _refuse_mkdir(self, *args, **kwargs):
+    """Every `mkdir` fails, as it would on a read-only mount."""
+    raise OSError(30, "Read-only file system")
+
+
 def test_an_unproven_gate_escalates_both_the_shell_and_the_document(tmp_path, capsys):
     """Under `require_falsification` the run is fine and the exit is `2`. The
     escalation happened *after* the document was printed, so `--json` published
