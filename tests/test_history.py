@@ -14,6 +14,7 @@ from llocal_ci.config import Gate
 from llocal_ci.history import (
     MIN_PREDICTION_SUPPORT,
     GateHistory,
+    _manifests,
     clusters,
     load,
     predict_failures,
@@ -24,6 +25,7 @@ from llocal_ci.history import (
     seen_before,
     signature,
     slow_gates,
+    unreadable_manifests,
 )
 from llocal_ci.ledger import Proof, declaration_hash, latest, record, unproven
 
@@ -1352,3 +1354,56 @@ def test_a_failing_gate_gets_a_suggested_timeout(tmp_path):
     stats = suggested_timeouts(run_dir)
     assert "g" in stats, "a gate with 50 observed runs must have a p99"
     assert stats["g"]["p99"] == 42.0
+
+
+# ── a manifest that is there but cannot be read ──────────────────────────────
+
+
+def test_a_damaged_manifest_is_named_not_silently_dropped(tmp_path):
+    """Every count derived from `_manifests` is a count of the *readable* runs.
+
+    Dropping a damaged manifest is right — one bad file must not take down
+    `--health`, `--cost` and `--metrics` at once — but dropping it silently made
+    the count of readable runs read as the count of runs. Reproduced:
+    `llocal_ci_run_runs_total 3` over a directory holding five runs, two of them
+    corrupt.
+    """
+    from llocal_ci.history import unreadable_manifests
+
+    run_dir = tmp_path / ".ci-runs"
+    for i in range(3):
+        good = run_dir / f"r{i}"
+        good.mkdir(parents=True)
+        (good / "manifest.json").write_text(
+            json.dumps({"run_id": f"r{i}", "gates": []}), encoding="utf-8"
+        )
+    for i in (3, 4):
+        bad = run_dir / f"r{i}"
+        bad.mkdir(parents=True)
+        (bad / "manifest.json").write_text("{ truncated", encoding="utf-8")
+
+    assert unreadable_manifests(run_dir) == ["r3", "r4"]
+    # The control: the reader still returns the three it *can* read, so the
+    # count stays a real number rather than being abandoned.
+    assert len(_manifests(run_dir)) == 3
+
+
+def test_a_non_object_manifest_is_also_unreadable(tmp_path):
+    """`[1,2,3]` parses and records nothing. The reader drops it, so the
+    reporting has to name it too or the two disagree."""
+    from llocal_ci.history import unreadable_manifests
+
+    run_dir = tmp_path / ".ci-runs" / "r1"
+    run_dir.mkdir(parents=True)
+    (run_dir / "manifest.json").write_text("[1,2,3]", encoding="utf-8")
+    assert unreadable_manifests(run_dir.parent) == ["r1"]
+
+
+def test_an_empty_run_dir_has_nothing_unreadable(tmp_path):
+    """The control that keeps the two absences apart: no runs at all is not the
+    same as runs that could not be read, and only one of them is a warning."""
+    from llocal_ci.history import unreadable_manifests
+
+    assert unreadable_manifests(tmp_path / "nothing") == []
+    (tmp_path / ".ci-runs").mkdir()
+    assert unreadable_manifests(tmp_path / ".ci-runs") == []

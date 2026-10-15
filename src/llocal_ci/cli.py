@@ -869,11 +869,22 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.health:
-        from .history import load, score
+        from .history import load, score, unreadable_manifests
         from .ledger import unproven
 
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         history = load(run_dir)
+        # A score is computed from the runs that could be read. A damaged
+        # manifest is not a low score for that gate — it is no evidence, which
+        # is a different verdict, and the reader has to be told which.
+        damaged = unreadable_manifests(run_dir)
+        if damaged:
+            print(
+                f"warning: {len(damaged)} manifest(s) under {run_dir} cannot be read "
+                f"({', '.join(sorted(damaged))}), so every score below rests on "
+                "fewer runs than the directory holds",
+                file=sys.stderr,
+            )
         unproven_names = set(unproven(gates, run_dir))
         assessments = [
             score(gate, history.get(gate.name), proven=gate.name not in unproven_names)
@@ -894,11 +905,27 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.history:
-        from .history import load, slow_gates
+        from .history import load, slow_gates, unreadable_manifests
 
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         history = load(run_dir)
+        # Named before the table, not after: every rate below is computed over
+        # the readable runs, and a reader who sees "3 runs" needs to know a
+        # fourth exists and could not be counted.
+        damaged = unreadable_manifests(run_dir)
+        if damaged:
+            print(
+                f"warning: {len(damaged)} manifest(s) under {run_dir} cannot be read "
+                f"and are not in the counts below ({', '.join(sorted(damaged))})",
+                file=sys.stderr,
+            )
         if not history:
+            if damaged:
+                print(
+                    f"no readable history under {run_dir}: "
+                    f"{len(damaged)} manifest(s) are there but damaged"
+                )
+                return 3
             print(f"no history under {run_dir} yet")
             return 0
         print(

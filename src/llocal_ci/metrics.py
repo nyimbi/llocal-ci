@@ -35,7 +35,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .history import GateHistory, _manifests, load
+from .history import GateHistory, _manifests, load, unreadable_manifests
 
 #: The metric namespace. Prefixed so it cannot collide with whatever else is
 #: scraped from the same host, and stable because a renamed metric silently
@@ -147,9 +147,21 @@ def _runs(run_dir: Path) -> list[str]:
     the samples — a scrape that says "two hundred runs" over series built from
     one, which is the wrong kind of confidence in exactly the way this tool
     exists to refuse.
+
+    The dropped ones are still named, in a comment line beside the sample. The
+    count is the best available answer and stays a number; a directory with five
+    runs and two damaged manifests scraped `3` as though three were all there
+    were, and a monitoring system has no other place to learn otherwise.
     """
     recorded = len(_manifests(run_dir))
-    return _block("run_runs_total", "counter", [_sample("run_runs_total", {}, recorded)])
+    lines = _block("run_runs_total", "counter", [_sample("run_runs_total", {}, recorded)])
+    unreadable = unreadable_manifests(run_dir)
+    if unreadable:
+        lines.append(
+            f"# {len(unreadable)} manifest(s) under {run_dir} could not be read and "
+            "are not counted above: " + ", ".join(sorted(unreadable))
+        )
+    return lines
 
 
 def render(run_dir: Path) -> str:

@@ -338,3 +338,86 @@ def test_metrics_does_not_require_the_trust_check(tmp_path, capsys):
         encoding="utf-8",
     )
     assert main(["--config", str(config), "--run-dir", str(run_dir), "--metrics"]) == 0
+
+
+def test_a_damaged_manifest_is_named_in_the_scrape(tmp_path):
+    """`llocal_ci_run_runs_total 3` over a directory holding five runs scraped
+    as fact. The count is the best available answer and stays a number; the
+    dropped ones are named in a comment beside it, because a monitoring system
+    has no other place to learn they exist."""
+    run_dir = tmp_path / ".ci-runs"
+    for i in range(3):
+        good = run_dir / f"r{i}"
+        good.mkdir(parents=True)
+        (good / "manifest.json").write_text(
+            json.dumps({"run_id": f"r{i}", "gates": []}), encoding="utf-8"
+        )
+    for i in (3, 4):
+        bad = run_dir / f"r{i}"
+        bad.mkdir(parents=True)
+        (bad / "manifest.json").write_text("{ truncated", encoding="utf-8")
+
+    text = render(run_dir)
+    assert "llocal_ci_run_runs_total 3" in text
+    assert "could not be read" in text
+    assert "r3" in text and "r4" in text
+
+
+def test_a_clean_history_scrape_says_nothing_extra(tmp_path):
+    """The control: the comment must mean something, so it cannot appear when
+    every manifest was read."""
+    run_dir = tmp_path / ".ci-runs"
+    good = run_dir / "r0"
+    good.mkdir(parents=True)
+    (good / "manifest.json").write_text(
+        json.dumps({"run_id": "r0", "gates": []}), encoding="utf-8"
+    )
+    text = render(run_dir)
+    assert "llocal_ci_run_runs_total 1" in text
+    assert "could not be read" not in text
+
+
+def test_the_cli_history_says_how_many_manifests_it_could_not_read(tmp_path, capsys):
+    """The table's `runs` column is a count of readable runs. A reader who sees
+    "3" needs to know a fourth exists and could not be counted."""
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        'project = "d"\nschema_version = 12\n'
+        '[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
+        encoding="utf-8",
+    )
+    run_dir = tmp_path / ".ci-runs"
+    good = run_dir / "r0"
+    good.mkdir(parents=True)
+    (good / "manifest.json").write_text(
+        json.dumps({"run_id": "r0", "started": "2026-01-01T00:00:00Z",
+                    "gates": [{"name": "a", "status": "PASS", "seconds": 1.0}]}),
+        encoding="utf-8",
+    )
+    bad = run_dir / "r1"
+    bad.mkdir(parents=True)
+    (bad / "manifest.json").write_text("{ truncated", encoding="utf-8")
+
+    assert main(["--config", str(config), "--history", "--run-dir", str(run_dir)]) == 0
+    err = capsys.readouterr().err
+    assert "r1" in err and "cannot be read" in err
+
+
+def test_a_history_of_only_damaged_manifests_is_not_no_history(tmp_path, capsys):
+    """An empty run directory genuinely has no runs; a directory of damaged
+    manifests does not. Only one of those supports "no history yet"."""
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        'project = "d"\nschema_version = 12\n'
+        '[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
+        encoding="utf-8",
+    )
+    run_dir = tmp_path / ".ci-runs" / "r1"
+    run_dir.mkdir(parents=True)
+    (run_dir / "manifest.json").write_text("{ truncated", encoding="utf-8")
+
+    code = main(["--config", str(config), "--history", "--run-dir", str(run_dir.parent)])
+    out = capsys.readouterr()
+    assert code == 3, "nothing could be read, so nothing was verified"
+    assert "no readable history" in out.out
+    assert "no history under" not in out.out

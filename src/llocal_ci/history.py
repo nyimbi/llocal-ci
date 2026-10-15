@@ -434,6 +434,36 @@ def _manifests(run_dir: Path) -> list[dict]:
     return out
 
 
+def unreadable_manifests(run_dir: Path) -> list[str]:
+    """Run ids whose manifest is there but cannot be read as one.
+
+    The reader above drops these, and dropping them is right — a damaged file
+    must not take down `--health`, `--cost` and `--metrics` at once. What was
+    wrong is that it dropped them *silently*, so every count derived from the
+    reader is a count of the readable runs presented as a count of the runs.
+    `llocal_ci_run_runs_total 3` over a directory holding five runs, two of them
+    corrupt, is a sample size a dashboard scrapes as fact.
+
+    This is the same distinction the rest of the tool already draws between an
+    absence and a measurement: an empty run directory genuinely has no runs, and
+    a directory full of damaged manifests does not. Callers print this beside
+    their numbers rather than folding it in, because the number itself is still
+    the best available answer — it is only the *labelling* that was false.
+    """
+    if not run_dir.is_dir():
+        return []
+    out: list[str] = []
+    for path in sorted(run_dir.glob("*/manifest.json")):
+        try:
+            row = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            out.append(path.parent.name)
+            continue
+        if not isinstance(row, dict):
+            out.append(path.parent.name)
+    return out
+
+
 def load(run_dir: Path) -> dict[str, GateHistory]:
     """Per-gate history from every manifest under `run_dir`, oldest first."""
     history: dict[str, GateHistory] = {}
