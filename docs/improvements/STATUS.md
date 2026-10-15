@@ -297,6 +297,7 @@ a swallow that makes a report cleaner is the defect.
 | `notify.py` `payload_for` | Every count was a literal `0` for a manifest that could not be read, so a failed run with a corrupt record — the case a notification matters most for — arrived titled "**0 failed**". A push that contradicts its own exit code is worse than no push. | `test_notify.py::test_an_unreadable_manifest_is_not_pushed_as_zero_failed` | `5dc52b1` |
 | `report.py` `latest` | An unreadable manifest was skipped silently, so `--report` rendered the *second*-newest run and said nothing — and the newest run is usually the one being asked for precisely because it went wrong. | `test_report.py::test_an_unreadable_newest_run_is_not_silently_skipped` | `087cc94` |
 | `history.py` `_manifests` | A damaged manifest was dropped with a bare `continue`, so every count derived from the reader was a count of the *readable* runs presented as a count of the runs: `llocal_ci_run_runs_total 3` over a directory holding five, `--history` printing `runs 3` and `healthy`, `--health` scoring from three while others sat unreadable. | `test_metrics.py::test_a_damaged_manifest_is_named_in_the_scrape` | `1e13c1b` |
+| ↑ same reader, eight call sites | The fix above covered three modes and left five more printing a number from the same reader. `--cost` totalled fewer runs than the directory held (`0ad1158`); `--clusters` and `--order` printed "there are none to make it from" over a directory that had five (`83180ad`); `--predict` gave a conditional frequency over a denominator with holes in it (`141cb48`). | `test_cost.py::test_the_cli_cost_says_how_many_manifests_it_could_not_read`, `test_history.py::test_clusters_says_unreadable_not_absent` | `0ad1158`…`141cb48` |
 
 Two rules this pass produced that the first did not need:
 
@@ -317,3 +318,14 @@ carries a `+` marker on the row, and the marker is what the canary now tests.
 What this does not establish: the same thing the first pass did not. These were
 found by reading the readers, and a reader nobody has questioned is not a reader
 that is correct.
+
+**A fix at one call site is a fix at one call site.** The `_manifests` row above
+was first written as a fix to `--history`, `--health` and `--metrics`, because
+those are the three modes the sweep had open. Five more read the same function
+and printed the same kind of number from it, and each was found only by grepping
+for the *function* rather than for the defect. The lesson is the one the
+`resolve_sensitivity` incident already recorded — count the call sites of a gate
+and the ways to reach the thing it guards — applied to a reader instead of a
+guard: when you fix a shared function's contract, the fix is not done until every
+caller has been looked at, and the ones you did not open are exactly where the
+next instance is.
