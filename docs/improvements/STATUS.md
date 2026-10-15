@@ -216,16 +216,16 @@ the mark means.
 Every row above was re-read against the tree, and the two things a table like this
 can be wrong about were checked directly rather than trusted.
 
-**Every evidence artefact exists and runs.** All 37 test files named in the
-Evidence column exist, and all 57 named `test_file.py::test_name` ids resolve to a
-function of that name. Running exactly those 37 files gives **927 passed**; the
-whole suite is **939**. A table whose evidence cannot be found is a table that has
+**Every evidence artefact exists and runs.** All 38 test files named in the
+Evidence column exist, and all 60 named `test_file.py::test_name` ids resolve to a
+function of that name. Running exactly those 38 files gives **938 passed**; the
+whole suite is **950**. A table whose evidence cannot be found is a table that has
 rotted; this one has not. (The first re-check, before the third pass below,
 counted 35 files and 38 ids; each re-check since has recounted from the table
 rather than incremented by hand, and every count has moved — which is the point
 of recounting. The whole-suite figure is the one number here that is *not*
-derived from the table, so it moves whenever any test is added anywhere; 939 is
-`927` plus the tests in files the register does not cite.
+derived from the table, so it moves whenever any test is added anywhere; 950 is
+`938` plus the tests in files the register does not cite.
 
 The fifth pass made that count mechanical, which is the only way it stays true:
 `scripts/ci_register.py` extracts the ids and the constructs from the table rows
@@ -461,6 +461,9 @@ aspirations.
 | six test fixtures, `runner.py` `CANARY_DSN` | Each names the protected `postgres` database, which the tool's own `scan_dsns` refuses — correctly, and it refused the repo's own tests the first time the repo ran itself. Each now carries a reasoned `# ci-dsn-ok:` marker **on the DSN's own line**, which is the line the check reads: a marker on the preceding line does not count, and three needed the DSN bound to a local before the marker would fit. | `ci.toml` gate `secrets` (via `scan_dsns`) | `edcccf0` |
 | the register itself | Its own claim — that every cited test id resolves **and passes** — was checked by hand, in a scratch script, twice. Resolving is not passing, and the register's sentence claims the second. | `scripts/ci_register.py`, run by `ci.toml`'s `register` gate | `fe9d92e` |
 | ↑ and the canary | `--canary` and `--canary-guard` had in-process tests and no test through the CLI, which is the surface a user has. A guard canary that selected nothing printed a clean pass. | `scripts/ci_canary.py`, run by `ci.toml`'s `canary` gate | `fe9d92e` |
+| `scripts/ci_register.py` `_test_files` (new) | The register gate checked one of the **two ways** to cite a test file. `_test_ids` matched the `<file>::<test>` spelling; the bare `<file>` — 35 of them in the features table — was never extracted, so a row citing a file that does not exist passed. Planted a citation to a file that does not exist in a row, watched the gate exit **0**, and only then wrote the fix. Enumerating one spelling of a thing is the checker being the bug it was written to catch. | `test_register.py::test_a_bare_file_citation_is_extracted`, `::test_an_id_citation_also_yields_its_file`, `::test_main_fails_when_a_bare_citation_names_nothing` | `02803d8` |
+| `tests/test_register.py` (new) | Nothing in the repo exercised the register script, so the widened check was itself unpinned. The first version of the end-to-end test passed with the check **unwired** — the planted row was the register's only id-free row, so `_test_ids` came back empty, the empty-extraction guard fired, and `main` returned 1 for a reason unrelated to the planted file. A canary caught a test passing for the wrong reason; the fix gives the register a resolving id citation too, so the failure is attributable. | `test_register.py::test_main_fails_when_a_bare_citation_names_nothing`, `::test_the_register_this_repo_ships_names_files_that_exist` | `02803d8` |
+| `scripts/ci_register.py` `_check_constructs` | The construct search spanned `src/llocal_ci` and its `gates/` package only, so the first row to cite a construct in `scripts/` was reported as a missing file — a false alarm about correct content, which is how a checker teaches its operator to ignore it. Widened to `scripts/`, and a canary that removes the path fails two tests rather than one. | `test_register.py::test_a_construct_in_scripts_resolves`, `::test_a_construct_in_neither_tree_is_still_a_failure`, `::test_the_register_this_repo_ships_names_constructs_that_resolve` | `ddb61de` |
 
 What the fifth pass adds:
 
