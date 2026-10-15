@@ -83,6 +83,15 @@ default, because a project that has just adopted the tool has no proofs at all
 and a check that fails every gate on day one is one that gets turned off on day
 one. `--falsify` is the remedy, and it records where the next run reads.
 
+Two bounds on that refusal, both of which cost a defect to find. A gate that
+actually **failed** still exits `1`: the tree is broken, `1` sends the operator
+to a log that exists, and relabelling it `2` would tell a wrapper reading `2` as
+"not a tree failure" to ignore a real one. And the refusal governs the *run*
+only — `--falsify` is the remedy, `--canary-guard` tests the guard rather than
+the gates, and `--replay`, `--mutate` and `--attribute` each answer a different
+question with their own exit code, so demanding a proof inside them would
+conflate two findings in exactly the way the first bound avoids.
+
 Tiers, in execution order: `fast`, `default`, `e2e`, `a11y`, `live`,
 `security`, `docker`. `default` includes everything in `fast`.
 

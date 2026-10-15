@@ -1153,17 +1153,20 @@ def main(argv: list[str] | None = None) -> int:
     if not outcome.results:
         print("no gates ran. Refusing to report success.", file=sys.stderr)
         return 1
+    code = outcome.exit_code(allow_flaky=args.allow_flaky)
     if project.require_falsification:
         from .ledger import unproven
 
         stale = unproven(tuple(gates), run_dir)
         if stale:
-            # After the summary, and as its own exit code. A gate that has never
-            # been watched failing is not a gate that failed — the tree is
-            # fine — so `1` would send the operator to read a log that does not
-            # exist. `2` is the closest thing this alphabet has to "the
-            # configuration is the finding", and it is the code a wrapper
-            # already treats as not-a-tree-failure.
+            # Reported whatever the run's own verdict is — it is a fact about
+            # the config either way — but the exit code defers to a worse
+            # finding. A gate that actually failed is a failure of the *tree*,
+            # and `1` sends the operator to a log that exists; overriding it
+            # with `2` says "fix ci.toml" about a build that is broken, which is
+            # the wrong instruction, and a wrapper reading `2` as "not a tree
+            # failure" would ignore a real one. So the escalation applies only
+            # to a run that would otherwise report success.
             print(
                 f"\n{len(stale)} gate(s) have no falsification proof and "
                 "`require_falsification` is set: " + ", ".join(stale[:5])
@@ -1171,8 +1174,9 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             print("Run `llocal-ci --falsify` to record one.", file=sys.stderr)
-            return 2
-    return outcome.exit_code(allow_flaky=args.allow_flaky)
+            if code == 0:
+                return 2
+    return code
 
 
 if __name__ == "__main__":

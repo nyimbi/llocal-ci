@@ -223,6 +223,33 @@ def test_the_requirement_is_satisfied_by_running_the_falsification(tmp_path, cap
     assert main(["--config", str(config)]) == 0
 
 
+def test_a_broken_tree_is_not_relabelled_a_config_error(tmp_path, capsys):
+    """A failing gate outranks the falsification refusal.
+
+    The first version returned 2 unconditionally, so a run with a genuinely
+    broken build reported "fix your config" — and a wrapper reading 2 as
+    "not a tree failure" would ignore it. The refusal is a fact about the config
+    and is printed either way; only the exit code defers, because `1` sends the
+    operator to a log that exists and `2` sends them to the wrong file.
+
+    Canary: drop the `if code == 0` guard and this returns 2.
+    """
+    from llocal_ci.cli import main
+
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        'project = "d"\nschema_version = 12\nrequire_falsification = true\n'
+        '[[gates]]\nname = "g"\nrun = "false"\ntier = "fast"\n'
+        'falsify = { file = "a.py", find = "x = 1", replace = "x = 2" }\n',
+        encoding="utf-8",
+    )
+    _repo(tmp_path)
+
+    assert main(["--config", str(config)]) == 1
+    # The refusal is still reported — the two findings are not exclusive.
+    assert "require_falsification" in capsys.readouterr().err
+
+
 def test_a_non_bool_requirement_is_refused_at_load(tmp_path):
     """`require_falsification = "yes"` is truthy in Python and would read as
     enabled while the operator wrote a string. Refused rather than coerced."""
