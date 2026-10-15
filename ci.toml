@@ -84,7 +84,7 @@ run = "uv run python scripts/ci_canary.py"
 tier = "default"
 falsify = { file = "scripts/ci_canary.py", find = 'if code != 1:', replace = 'if code != 99:' }
 proves = "the dispatcher reports failure and the guard refuses — watched, not assumed"
-touches = ["src/**/*.py", "tests/test_canary.py"]
+touches = ["src/**/*.py", "tests/test_canary.py", "scripts/ci_canary.py"]
 exits = [0, 1]
 
 # The scanner's own proof, declared here so the gate can plant both directions.

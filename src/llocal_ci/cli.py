@@ -279,7 +279,10 @@ _NOTES: dict[str, str] = {
         "Two gates claiming the same `proves` whose declared inputs never moved "
         "together are two gates wearing one claim, and a defect in the intersection "
         "is caught by neither. Divergent inputs are not themselves a defect — read "
-        "each pair against what its `proves` line claims."
+        "each pair against what its `proves` line claims. Also reports a single "
+        "gate whose command or `falsify` proof depends on a path outside its "
+        "`touches`, which is a gate the selector will skip for a change that "
+        "alters what it checks; that finding exits 1."
     ),
     "--clusters": (
         "Signatures survive what differs between two runs of one defect — a "
@@ -1160,7 +1163,7 @@ def main(argv: list[str] | None = None) -> int:
         return _list_verbose(project, gates)
 
     if args.coverage:
-        from .coverage import examined_pairs, holes
+        from .coverage import examined_pairs, holes, jurisdiction_report, undeclared_inputs
         from .coverage import report as coverage_report
 
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
@@ -1168,13 +1171,25 @@ def main(argv: list[str] | None = None) -> int:
         found = holes(run_dir, claims)
         examined = examined_pairs(run_dir, claims)
         print(coverage_report(found, examined=examined))
+        # The single-gate half of the same question, and the one that needs no
+        # history: a gate whose command or proof touches a path outside its
+        # declared `touches` is a gate the selector will skip for a change that
+        # alters what it checks. Printed after the pair report because a hole is
+        # about history and this is about the declaration in force now.
+        undeclared = undeclared_inputs(project.gates)
+        print()
+        print(jurisdiction_report(undeclared))
         # `3` when no pair had enough history to compare, for the reason the
         # report itself gives: "no hole" and "the question was never put" are
         # different answers, and the report already distinguishes them in prose.
         # Exiting 0 there made the distinction unreadable to the only reader
         # that acts on it — a wrapper — and made a fresh clone report a clean
         # coverage result. `--recheck` and `--mutate` return 3 for the same
-        # condition.
+        # condition. An undeclared input is a *finding* about the config, which
+        # is `1`: the tree is fine, the declaration is wrong, and a wrapper must
+        # be able to tell that from a clean result.
+        if undeclared:
+            return 1
         if not found and not examined:
             return 3
         return 0

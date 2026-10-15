@@ -495,3 +495,96 @@ def test_a_hole_still_exits_0(tmp_path):
     run_dir = tmp_path / ".ci-runs"
     _pair(run_dir, ["x", "x", "x", "x", "x", "x"], ["y", "y", "y", "y", "y", "y"])
     assert main(["--config", str(_config(tmp_path)), "--coverage"]) == 0
+
+
+# ── undeclared inputs: the same question asked of one gate ──────────────────
+
+
+def _gate(**kw):
+    """A `Gate` with only the fields this check reads set."""
+    from llocal_ci.config import Gate
+
+    return Gate(**{"name": "g", "run": "true", "tier": "fast", **kw})
+
+
+def test_a_gate_whose_command_runs_a_script_it_does_not_declare():
+    """The live defect this was written for: `canary` ran `scripts/ci_canary.py`
+    and declared only `src/**` and a test file, so the selector skipped the gate
+    whenever its own script changed and the run read clean."""
+    from llocal_ci.coverage import undeclared_inputs
+
+    gate = _gate(run="uv run python scripts/ci_canary.py", touches=("src/**/*.py",))
+    found = undeclared_inputs([gate])
+    assert [f.path for f in found] == ["scripts/ci_canary.py"]
+    assert "runs this file" in found[0].why
+
+
+def test_a_gate_whose_proof_mutates_a_file_it_does_not_declare():
+    """`falsify` is a demonstration of dependence — the gate has been watched
+    failing on that file — so the path is inside its jurisdiction."""
+    from llocal_ci.coverage import undeclared_inputs
+
+    gate = _gate(
+        run="true",
+        touches=("src/**/*.py",),
+        falsify={"file": "docs/x.md", "find": "a", "replace": "b"},
+    )
+    found = undeclared_inputs([gate])
+    assert [f.path for f in found] == ["docs/x.md"]
+    assert "watched failing" in found[0].why
+
+
+def test_a_gate_that_declares_what_it_depends_on_reports_nothing():
+    """The default, verified against known-good input: a checker that flags
+    correct content teaches its operator to ignore it."""
+    from llocal_ci.coverage import undeclared_inputs
+
+    gate = _gate(
+        run="uv run python scripts/ci_canary.py",
+        touches=("scripts/**/*.py",),
+        falsify={"file": "scripts/ci_canary.py", "find": "a", "replace": "b"},
+    )
+    assert undeclared_inputs([gate]) == []
+
+
+def test_a_gate_declaring_no_inputs_is_not_a_finding():
+    """A gate with no `touches` runs every time by design — there is no
+    jurisdiction for a path to fall outside of."""
+    from llocal_ci.coverage import undeclared_inputs
+
+    assert undeclared_inputs([_gate(run="uv run python scripts/x.py")]) == []
+
+
+def test_the_report_says_what_to_do_when_it_finds_nothing():
+    from llocal_ci.coverage import jurisdiction_report
+
+    assert "every gate declares" in jurisdiction_report([])
+
+
+def test_coverage_reports_an_undeclared_input_and_exits_1(tmp_path, capsys):
+    """Through the CLI, not just the function: the check must be *wired*, and
+    its exit code must be distinguishable from both a clean run (0) and
+    "nothing to compare" (3)."""
+    from llocal_ci.cli import main
+
+    path = tmp_path / "ci.toml"
+    path.write_text(
+        'project = "d"\nschema_version = 13\n'
+        '[[gates]]\nname = "a"\nrun = "uv run python scripts/thing.py"\n'
+        'tier = "fast"\ntouches = ["src/**/*.py"]\n',
+        encoding="utf-8",
+    )
+    assert main(["--config", str(path), "--coverage"]) == 1
+    out = capsys.readouterr().out
+    assert "UNDECLARED INPUTS" in out
+    assert "scripts/thing.py" in out
+
+
+def test_this_repos_own_config_declares_every_gate_input():
+    """The live check, as an assertion: this tree's gates declare what they run
+    and what they have been shown to fail on."""
+    from llocal_ci.config import load
+    from llocal_ci.coverage import undeclared_inputs
+
+    root = Path(__file__).resolve().parent.parent
+    assert undeclared_inputs(load(root / "ci.toml").gates) == []

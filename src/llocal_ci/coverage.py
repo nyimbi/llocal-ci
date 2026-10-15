@@ -309,3 +309,103 @@ def report(found: list[Hole], *, examined: int = 0) -> str:
         "runs is not causation."
     )
     return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class Undeclared:
+    """A path a gate demonstrably depends on that its `touches` does not name.
+
+    The single-gate half of the same question `Hole` asks of a pair. A gate's
+    `touches` is its declared jurisdiction: the selector uses it to decide which
+    gates a diff can affect, the cache uses it to decide when a result is stale,
+    and `--observe` reports reads outside it. A path the gate reacts to but does
+    not declare is therefore a gate the tool will *skip* when that path changes,
+    and a run that skips a gate reads exactly like a run whose gate passed.
+
+    Unlike a `Hole` this is not a judgement call. A hole is two gates that may
+    legitimately watch different trees; an undeclared path is a gate that has
+    been *watched* depending on something outside the set it claims.
+    """
+
+    gate: str
+    path: str
+    why: str
+
+
+def undeclared_inputs(gates: object) -> list[Undeclared]:
+    """Paths a gate depends on by demonstration, outside its `touches`.
+
+    Two sources, both evidence rather than inference:
+
+    * The gate's own command, when it names a script (`scripts/ci_canary.py`).
+      The runner executes that file, so a change to it changes the verdict.
+    * Its `falsify` mutation's `file`. The gate has been watched failing on a
+      change to that path — that is what the proof *is* — so the path is inside
+      its jurisdiction by demonstration.
+
+    This closes the direction D24 left open. The spec asked for `proves` to be
+    validated against behaviour, and `proves` is a sentence no machine can read.
+    What a machine can read is the relation between the claim's two
+    machine-checkable halves: `touches` (what I depend on) and the two things
+    that demonstrate dependence (what I run, what I have been shown to fail on).
+    A gate whose `proves` is false about its own inputs is exactly the gate this
+    finds.
+
+    `gates` is a `config.Project`'s tuple; typed loosely to keep this module
+    free of a config import, which would be a cycle.
+    """
+    from .globs import matches
+
+    out: list[Undeclared] = []
+    for gate in gates:  # type: ignore[attr-defined]
+        touches = tuple(getattr(gate, "touches", ()) or ())
+        if not touches:
+            # A gate declaring no inputs runs every time by design; there is no
+            # jurisdiction for a path to fall outside of.
+            continue
+        # The script the command runs, when it names one.
+        for word in str(getattr(gate, "run", "")).split():
+            if word.endswith(".py") and "/" in word and not matches(word, touches):
+                out.append(
+                    Undeclared(
+                        gate.name,
+                        word,
+                        "the gate's own command runs this file, so a change to it "
+                        "changes the verdict — and `touches` does not name it, so the "
+                        "selector skips this gate when it changes and the run reads clean",
+                    )
+                )
+        # The file its falsification mutates.
+        falsify = getattr(gate, "falsify", None) or {}
+        target = falsify.get("file") if isinstance(falsify, dict) else None
+        if isinstance(target, str) and target and not matches(target, touches):
+            out.append(
+                Undeclared(
+                    gate.name,
+                    target,
+                    "the gate has been watched failing on a mutation to this file — "
+                    "that is what its `falsify` proof is — so the path is inside its "
+                    "jurisdiction by demonstration, and `touches` does not name it",
+                )
+            )
+    return out
+
+
+def jurisdiction_report(found: list[Undeclared]) -> str:
+    """The undeclared paths, or a statement that every gate declares its inputs."""
+    if not found:
+        return "every gate declares the paths its command and its proof depend on."
+    lines = [
+        "UNDECLARED INPUTS — a gate depends on a path its `touches` does not name:",
+        "",
+    ]
+    for item in found:
+        lines.append(f"  {item.gate}  <-  {item.path}")
+        lines.append(f"    {item.why}")
+    lines.append("")
+    lines.append(
+        "Fix the declaration, not the check: add the path to the gate's `touches` "
+        "globs. Until then the selector may skip this gate for a change that "
+        "alters what it checks."
+    )
+    return "\n".join(lines)
