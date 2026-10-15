@@ -225,6 +225,46 @@ def test_the_total_is_printed_beside_the_shares(tmp_path):
     assert "25.0%" in text and "75.0%" in text
 
 
+def test_an_unreadable_duration_is_excluded_not_priced_at_zero(tmp_path):
+    """`seconds_of(entry) or 0.0` priced an unmeasured run at zero.
+
+    A manifest whose `seconds` is a string is a duration nobody measured, and
+    the ledger is the document that decides which gate gets removed. Priced at
+    zero, a gate whose every duration was unreadable ranked last at `0.0s` —
+    so the recommendation read "remove the others". It is excluded from the sum
+    and the total is labelled a floor.
+    """
+    project = _project(tmp_path, _gate("a") + _gate("b"))
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [
+        _obs("a", 60.0),
+        {"name": "b", "status": "PASS", "seconds": "2m"},
+    ])
+    ledger = measure(project, run_dir)
+    by_name = {c.gate: c for c in ledger.costs}
+    assert by_name["a"].seconds == 60.0 and by_name["a"].unreadable == 0
+    assert by_name["b"].seconds == 0.0 and by_name["b"].unreadable == 1
+    assert by_name["b"].runs == 1, "it ran; the run is counted even unmeasured"
+
+    text = report(ledger)
+    assert "lower bound" in text
+    assert "b" in text and "not record" in text
+    # The row itself must not print a bare `0.0s` for a gate that ran.
+    row = next(line for line in text.splitlines() if line.startswith("b "))
+    assert "+" in row, row
+
+
+def test_a_fully_measured_ledger_is_not_labelled_a_floor(tmp_path):
+    """The control: "lower bound" must mean something, so a clean ledger must
+    not carry it."""
+    project = _project(tmp_path, _gate("a"))
+    run_dir = _run_dir(tmp_path)
+    _manifest(run_dir, "r1", [_obs("a", 60.0)])
+    text = report(measure(project, run_dir))
+    assert "lower bound" not in text
+    assert "1m00.0s of weighted gate time" in text
+
+
 def test_the_wall_clock_is_gate_duration_not_run_duration(tmp_path):
     """A parallel run's wall clock is shorter than the work it did, and a share
     computed against it would overstate every gate's part."""

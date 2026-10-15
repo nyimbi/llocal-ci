@@ -55,6 +55,8 @@ DEFAULT_WEIGHT = 1.0
 @dataclass(frozen=True)
 class Cost:
     gate: str
+    #: Weighted seconds. A **lower bound** whenever `unreadable` is non-zero:
+    #: an unreadable duration is left out of the sum rather than added as zero.
     seconds: float
     runs: int
     resource: str = ""
@@ -62,6 +64,9 @@ class Cost:
     #: Whether the weight came from the config or from the default. Reported, so
     #: a reader can tell a priced lease from an assumed one.
     weighted: bool = False
+    #: Runs of this gate whose recorded duration could not be read. Counted so
+    #: the total can be labelled a floor instead of a measurement.
+    unreadable: int = 0
 
     @property
     def total(self) -> float:
@@ -82,6 +87,10 @@ class Ledger:
     @property
     def total(self) -> float:
         return sum(c.total for c in self.costs)
+
+    def unmeasured(self) -> list[Cost]:
+        """Gates with a run whose duration the manifest does not record."""
+        return [c for c in self.costs if c.unreadable]
 
     def share(self, cost: Cost) -> float:
         """This gate's fraction of the weighted total, 0 when nothing measured."""
@@ -120,6 +129,7 @@ def measure(project: Project, run_dir: Path) -> Ledger:
     declared = {gate.name: gate for gate in project.gates}
     seconds: dict[str, float] = {}
     runs: dict[str, int] = {}
+    unreadable: dict[str, int] = {}
     manifests = _manifests(run_dir)
     for manifest in manifests:
         for entry in gate_rows(manifest):
@@ -134,11 +144,21 @@ def measure(project: Project, run_dir: Path) -> Ledger:
             # must not have to be added here too.
             if entry.get("status") not in EXECUTED:
                 continue
-            seconds[name] = seconds.get(name, 0.0) + (seconds_of(entry) or 0.0)
+            duration = seconds_of(entry)
+            if duration is None:
+                # Left out of the sum, not added as zero. A manifest whose
+                # `seconds` is a string, or missing, is a duration nobody
+                # measured; the old `or 0.0` priced it at zero, so a gate whose
+                # every duration was unreadable ranked last at `0.0s` and the
+                # recommendation read "remove the others". Counted, so the
+                # total is reported as the floor it is.
+                unreadable[name] = unreadable.get(name, 0) + 1
+            else:
+                seconds[name] = seconds.get(name, 0.0) + duration
             runs[name] = runs.get(name, 0) + 1
 
     costs: list[Cost] = []
-    for name, total in seconds.items():
+    for name in runs:
         gate = declared.get(name)
         resource = gate.resource if gate else ""
         klass = _resource_class(resource)
@@ -146,11 +166,12 @@ def measure(project: Project, run_dir: Path) -> Ledger:
         costs.append(
             Cost(
                 gate=name,
-                seconds=total,
+                seconds=seconds.get(name, 0.0),
                 runs=runs[name],
                 resource=resource,
                 weight=weight,
                 weighted=klass in weights,
+                unreadable=unreadable.get(name, 0),
             )
         )
     costs.sort(key=lambda c: (-c.total, c.gate))
@@ -178,17 +199,39 @@ def report(ledger: Ledger) -> str:
         f"{'gate':24} {'total':>10} {'runs':>5} {'per run':>9} {'share':>7}  resource",
     ]
     for cost in ledger.costs:
+        # A gate with an unreadable run prints its total with a `+` rather than a
+        # bare number. Excluding the unmeasured runs from the sum is right, but
+        # the row is what a reader scans and ranks by: `0.0s` beside a gate that
+        # ran reads as a measurement of zero, which is the same substitution the
+        # module refuses everywhere else. `+` says "at least this much".
+        floor = "+" if cost.unreadable else " "
         marker = "" if cost.weighted or not cost.resource else " (unweighted)"
         lines.append(
-            f"{cost.gate:24} {_seconds(cost.total):>10} {cost.runs:>5} "
+            f"{cost.gate:24} {floor}{_seconds(cost.total):>9} {cost.runs:>5} "
             f"{_seconds(cost.per_run):>9} {ledger.share(cost) * 100:>6.1f}%  "
             f"{cost.resource or '—'}{marker}"
         )
     lines.append("")
+    unmeasured = ledger.unmeasured()
     lines.append(
         f"{_seconds(ledger.total)} of weighted gate time over {ledger.runs} recorded "
-        f"run(s); {_seconds(ledger.wall_seconds)} of it was gate duration."
+        f"run(s); {_seconds(ledger.wall_seconds)} of it was gate duration"
+        + (
+            f". {sum(c.unreadable for c in unmeasured)} run(s) record no readable "
+            "duration, so this total is a lower bound — not a measurement of what "
+            "the suite cost."
+            if unmeasured
+            else "."
+        )
     )
+    if unmeasured:
+        lines.append(
+            f"{len(unmeasured)} gate(s) have a run whose duration the manifest does "
+            "not record ("
+            + ", ".join(sorted(c.gate for c in unmeasured))
+            + "). They are excluded from the total rather than priced at zero, so "
+            "their rank below every measured gate is not a comparison."
+        )
     unpriced = ledger.unweighted()
     if unpriced:
         lines.append(
