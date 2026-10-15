@@ -35,6 +35,21 @@ is readable, and the resource leases make concurrency *safe* rather than making
 it correct by luck. `--no-cache` re-runs every gate, ignoring results cached for
 identical inputs.
 
+Once gates overlap, the summary adds the critical path — the longest chain by
+wall-clock, which is the floor a perfect scheduler could reach — and the
+unattributed time, the wall clock minus the union of the gate intervals. Tuning
+by "slowest gate" optimises the wrong thing whenever the answer is the schedule
+rather than the gate, and three 10s gates are 30s serially and 10s in parallel
+with identical per-gate durations. The path is computed over the *observed*
+intervals, so a gate that was slow because it queued behind a resource lease is
+on it for a reason a duration-only analysis would miss.
+
+`--repeat N` runs each gate N times and reports the fraction that passed.
+Anything below 1.0 is `UNSTABLE` — neither a pass nor a failure, and it fails the
+run, because a gate whose verdict is a coin flip is not evidence either way.
+`--allow-flaky` is the narrower escape: it exits `0` when the only non-passes
+are gates that passed on a retry. It does not reach `UNSTABLE`.
+
 `--only <name>` replaces the tier selection entirely, so it runs a gate of any
 tier — `--tier fast --only an-a11y-gate` runs the a11y gate. That is the useful
 reading for the inner loop, and it is a replacement rather than a filter: the
