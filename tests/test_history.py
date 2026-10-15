@@ -168,6 +168,44 @@ def test_a_gate_entry_that_is_not_an_object_is_dropped(tmp_path):
     assert gate_rows({"gates": "not a list"}) == []
 
 
+def test_a_gate_entry_whose_name_is_not_a_string_is_dropped(tmp_path):
+    """The fourth shape, one layer in: the entry is an object and its `name` is not.
+
+    `{"name": [1, 2]}` and `{"name": 42}` are objects, so `gate_rows` kept them,
+    and the name is the entry's identity to every reader. `[1, 2]` raised
+    `TypeError: unhashable type: 'list'` out of `load`'s `setdefault`; `42` is
+    hashable, so it went in as a key and came back out as `sorted()`'s
+    `'<' not supported between instances of 'str' and 'int'` in
+    `propose_dependencies` and `clusters`. Both escape `main` as exit **1**, the
+    code for a broken tree, for a stray field.
+
+    Dropped, not stringified: `str(42)` would invent a gate named `"42"` and
+    report history for a gate that was never declared, which is a worse answer
+    than saying this entry could not be read.
+
+    Canary: drop the name check in `gate_rows` and this raises `TypeError`.
+    """
+    from llocal_ci.history import gate_rows
+
+    run_dir = tmp_path / "runs"
+    _manifest(
+        run_dir,
+        "r1",
+        [
+            {"name": [1, 2], "status": "FAIL"},
+            {"name": 42, "status": "FAIL"},
+            {"name": None, "status": "FAIL"},
+            {"name": "g", "status": "PASS", "seconds": 2.0},
+        ],
+    )
+    assert list(load(run_dir)) == ["g"]
+    assert propose_dependencies(run_dir) == []
+    assert clusters(run_dir) == []
+    assert gate_rows({"gates": [{"name": 1}]}) == []
+    assert gate_rows({"gates": [{"name": ""}]}) == []
+    assert gate_rows({"gates": [{"name": "g"}]}) == [{"name": "g"}]
+
+
 def test_a_duration_that_cannot_be_read_is_an_absent_one(tmp_path):
     """A duration recorded as a string raised `ValueError` out of `load`.
 

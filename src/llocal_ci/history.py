@@ -322,11 +322,28 @@ def gate_rows(manifest: dict) -> list[dict]:
     A non-dict entry is dropped rather than refused: a manifest is evidence, and
     a malformed entry is one piece of evidence that cannot be read, which is the
     same reading `_manifests` takes for a file it cannot parse.
+
+    An entry whose `name` is not a non-empty string is dropped for the same
+    reason, and this is the fourth shape in the same family. The entry is a
+    mapping and its identity is not: `{"name": [1, 2]}` raised
+    `TypeError: unhashable type: 'list'` from `load`'s `setdefault`, and
+    `{"name": 42}` — hashable, so it passed — reached `sorted()` and raised
+    `'<' not supported between instances of 'str' and 'int'` in
+    `propose_dependencies` and `clusters`. Both escape `main` as exit **1**.
+
+    Dropped, not coerced. `str(42)` would invent a gate named `"42"` and report
+    history for one that was never declared, which is a worse answer than
+    saying this entry could not be read — the same reason `_inputs` returns
+    `None` rather than `[]` for a gate that declares no `touches`.
     """
     entries = manifest.get("gates")
     if not isinstance(entries, list):
         return []
-    return [entry for entry in entries if isinstance(entry, dict)]
+    return [
+        entry
+        for entry in entries
+        if isinstance(entry, dict) and isinstance(entry.get("name"), str) and entry["name"]
+    ]
 
 
 def _manifests(run_dir: Path) -> list[dict]:
