@@ -164,3 +164,39 @@ def test_a_fractional_timeout_is_not_rounded_into_a_lie(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "0.6s timeout" in out
     assert "1s timeout" not in out
+
+
+# ── a cached result is not an interval this run observed ────────────────────
+
+
+def test_cached_results_are_not_reported_as_overlapping():
+    """A CACHED result carries the *earlier* run's duration with a
+    `start_offset` of 0.0. Admitting it made every cached gate trivially
+    overlap every other, so a run that verified nothing printed "N gates
+    overlapped" and a critical path — a report of work that did not happen."""
+    from llocal_ci.critical import analyze, render
+    from llocal_ci.runner import Result
+
+    cached = [
+        Result("a", "CACHED", 0.6, start_offset=0.0),
+        Result("b", "CACHED", 0.6, start_offset=0.0),
+    ]
+    report = analyze(cached, wall=0.0)
+    assert report.serial == 0.0
+    assert report.overlapped == ()
+    assert report.path == ()
+    assert render(report) == "", "a run that did nothing has nothing to report"
+
+
+def test_a_cached_gate_is_not_on_the_critical_path_of_a_real_one():
+    from llocal_ci.critical import analyze, render
+    from llocal_ci.runner import Result
+
+    results = [
+        Result("real", "PASS", 2.0, start_offset=0.1),
+        Result("cached", "CACHED", 5.0, start_offset=0.0),
+    ]
+    report = analyze(results, wall=2.1)
+    assert report.serial == 2.0, "the cached gate's 5.0s was a previous run"
+    assert report.path == ("real",)
+    assert "cached" not in render(report)

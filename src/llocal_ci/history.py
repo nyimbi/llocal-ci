@@ -86,8 +86,17 @@ class GateHistory:
 
     @property
     def pass_rate(self) -> float:
-        ran = self.passes + self.failures
-        return self.passes / ran if ran else 0.0
+        """Passes over runs the gate actually executed.
+
+        The denominator is `observed`, not `passes + failures`. An `UNSTABLE`
+        result is a run the gate executed and did not agree with itself on, and
+        it was in `observed` but not here — so ten passes and ten unstable runs
+        reported a 100% pass rate for a gate that agreed with itself half the
+        time, and `health()` called it healthy. `observed`'s own docstring says
+        it is "the denominator for every rate below"; this was the one that was
+        not.
+        """
+        return self.passes / self.observed if self.observed else 0.0
 
     @property
     def p95_seconds(self) -> float:
@@ -207,20 +216,35 @@ def score(gate: Gate, history: GateHistory | None, *, proven: bool) -> Assessmen
             points -= 40
             hollow = True
         if history.observed >= 20 and not history.failures and not history.flakes and not proven:
-            reasons.append(
-                f"passed all {history.observed} runs it executed and has no falsification "
-                "proof — passing is equally consistent with checking nothing"
-            )
+            # `not history.unstable` too. Ten passes and ten unstable runs is
+            # "passed all 20" only if disagreeing with yourself counts as
+            # passing, and the sentence is read as evidence the gate is at least
+            # exercised. It is not: an unstable run is one the gate could not
+            # make up its mind about.
+            if history.unstable:
+                reasons.append(
+                    f"{history.passes} of {history.observed} runs passed and "
+                    f"{history.unstable} were unstable — the gate disagreed with "
+                    "itself on the majority of what it ran, and has no "
+                    "falsification proof"
+                )
+            else:
+                reasons.append(
+                    f"passed all {history.observed} runs it executed and has no falsification "
+                    "proof — passing is equally consistent with checking nothing"
+                )
             points -= 40
             covered_proof = True
-        # The pass rate's denominator excludes flakes, so the two rates are
-        # disjoint and `max` is the honest combination: a gate that fails half
+        # `1 - pass_rate` is the share of executed runs that were not a clean
+        # pass: failures, flakes and unstable runs together, since `pass_rate`'s
+        # denominator is now `observed`. `flake_rate` is a subset of that, so
+        # `max` combines them without double-counting — a gate that fails half
         # the time and one that flakes half the time are equally uninformative.
         rate = max(history.flake_rate, 1.0 - history.pass_rate)
         if history.observed >= 5 and rate > 0.1:
             reasons.append(
-                f"{rate * 100:.0f}% of {history.observed} runs were a flake or a failure "
-                "— the verdict is noise"
+                f"{rate * 100:.0f}% of {history.observed} runs were not a clean pass "
+                "(a failure, a flake, or an unstable run) — the verdict is noise"
             )
             points -= 25
     if not proven and not covered_proof:
@@ -422,12 +446,19 @@ def load(run_dir: Path) -> dict[str, GateHistory]:
             gate = history.setdefault(name, GateHistory(name))
             gate.runs += 1
             status = entry.get("status")
-            if status == "PASS":
-                gate.passes += 1
-                gate.last_pass = when
+            # Every status the gate *executed* contributes its duration, not
+            # only PASS. A gate that fails every run is exactly the gate whose
+            # runtime you need a bound on, and recording durations only on PASS
+            # gave it a fabricated `0.00s` median while `--timeouts` reported
+            # "fewer than 10 observed runs" for a gate with fifty of them. The
+            # sample is what the run took, whatever the run concluded.
+            if status in EXECUTED:
                 seconds = seconds_of(entry)
                 if seconds is not None:
                     gate.durations.append(seconds)
+            if status == "PASS":
+                gate.passes += 1
+                gate.last_pass = when
             elif status == "FAIL":
                 gate.failures += 1
                 gate.last_fail = when

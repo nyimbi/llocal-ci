@@ -1247,3 +1247,108 @@ def test_the_strongest_rate_sorts_first(tmp_path):
     )
     assert [p.gate for p in found] == ["always", "often"]
     assert found[0].rate == 1.0 and found[1].rate == 0.8
+
+
+# ── an unstable run is a run the gate executed ──────────────────────────────
+
+
+def test_an_unstable_run_is_in_the_pass_rate_denominator(tmp_path):
+    """`observed` counts unstable runs; `pass_rate` did not.
+
+    Ten passes and ten unstable runs is a gate that agreed with itself half the
+    time. The rate read 100% and `health()` called it healthy, because the
+    denominator was `passes + failures` while `observed` — "the denominator for
+    every rate below", by its own docstring — also counted `unstable`.
+    """
+    run_dir = tmp_path / "runs"
+    for i in range(20):
+        status = "UNSTABLE" if i >= 10 else "PASS"
+        _manifest(run_dir, f"r{i:02d}", [{"name": "g", "status": status, "seconds": 1.0}])
+    gate = load(run_dir)["g"]
+    assert gate.observed == 20
+    assert gate.pass_rate == 0.5, "half the runs did not agree with themselves"
+    assert gate.health() != "healthy"
+
+
+def test_an_unstable_gate_is_not_reported_as_passing_every_run(tmp_path):
+    """The sentence `--health` printed was false: "passed all 20 runs it
+    executed" for a gate that passed 10 and disagreed with itself on 10."""
+    from llocal_ci.config import Gate
+    from llocal_ci.history import score
+
+    run_dir = tmp_path / "runs"
+    for i in range(20):
+        status = "UNSTABLE" if i >= 10 else "PASS"
+        _manifest(run_dir, f"r{i:02d}", [{"name": "g", "status": status, "seconds": 1.0}])
+    history = load(run_dir)["g"]
+    reasons = score(
+        Gate(name="g", run="pytest", tier="fast"), history, proven=False
+    ).reasons
+    joined = " ".join(reasons)
+    assert "passed all 20" not in joined, joined
+    assert "unstable" in joined
+
+
+def test_a_gate_that_really_did_pass_every_run_still_says_so(tmp_path):
+    """The guard must not swallow the finding it was written for."""
+    from llocal_ci.config import Gate
+    from llocal_ci.history import score
+
+    run_dir = tmp_path / "runs"
+    for i in range(20):
+        _manifest(run_dir, f"r{i:02d}", [{"name": "g", "status": "PASS", "seconds": 1.0}])
+    history = load(run_dir)["g"]
+    assert history.pass_rate == 1.0
+    reasons = score(
+        Gate(name="g", run="pytest", tier="fast"), history, proven=False
+    ).reasons
+    assert any("passed all 20 runs" in r for r in reasons), reasons
+
+
+# ── a gate that fails every run still has a runtime ─────────────────────────
+
+
+def test_a_failing_gate_still_records_its_durations(tmp_path):
+    """Durations were appended only on PASS, so a gate that failed every run
+    reported a fabricated `0.00s` median — and `--timeouts` said it had "fewer
+    than 10 observed runs" when it had fifty. A gate that fails is exactly the
+    gate whose runtime needs a bound."""
+    run_dir = tmp_path / "runs"
+    for i in range(50):
+        _manifest(
+            run_dir, f"r{i:02d}",
+            [{"name": "g", "status": "FAIL", "seconds": 42.0, "detail": "x"}],
+        )
+    gate = load(run_dir)["g"]
+    assert gate.observed == 50
+    assert len(gate.durations) == 50, "a failure took time too"
+    assert gate.median_seconds == 42.0
+    assert gate.p95_seconds == 42.0
+
+
+def test_a_cached_or_skipped_run_contributes_no_duration(tmp_path):
+    """The fix must not fold non-runs into the sample: a cached result is a
+    claim about an earlier tree, and its `seconds` is not this gate's runtime."""
+    run_dir = tmp_path / "runs"
+    _manifest(run_dir, "r1", [{"name": "g", "status": "CACHED", "seconds": 99.0}])
+    _manifest(run_dir, "r2", [{"name": "g", "status": "SKIP", "seconds": 99.0}])
+    _manifest(run_dir, "r3", [{"name": "g", "status": "FAIL", "seconds": 3.0}])
+    gate = load(run_dir)["g"]
+    assert gate.durations == [3.0], gate.durations
+    assert gate.observed == 1
+
+
+def test_a_failing_gate_gets_a_suggested_timeout(tmp_path):
+    """The end-to-end consequence: `--timeouts` derives a bound for a gate that
+    has only ever failed."""
+    from llocal_ci.history import suggested_timeouts
+
+    run_dir = tmp_path / "runs"
+    for i in range(50):
+        _manifest(
+            run_dir, f"r{i:02d}",
+            [{"name": "g", "status": "FAIL", "seconds": 42.0, "detail": "x"}],
+        )
+    stats = suggested_timeouts(run_dir)
+    assert "g" in stats, "a gate with 50 observed runs must have a p99"
+    assert stats["g"]["p99"] == 42.0

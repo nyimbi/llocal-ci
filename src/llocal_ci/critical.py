@@ -81,7 +81,11 @@ def _longest_chain(results: list[Result]) -> tuple[str, ...]:
     timed = sorted(results, key=lambda r: (r.start_offset, r.name))
     chain: list[Result] = []
     for result in timed:
-        if result.seconds <= 0 and result.status != "CACHED":
+        # A cached result carries the *earlier* run's duration with a
+        # `start_offset` of 0.0, so it is not an interval this run observed —
+        # and admitting it made every cached gate trivially overlap every other
+        # and appear on the critical path of a run that did no work at all.
+        if result.seconds <= 0 or result.status == "CACHED":
             continue
         if not chain or result.start_offset >= chain[-1].start_offset + chain[-1].seconds:
             chain.append(result)
@@ -92,7 +96,7 @@ def _longest_chain(results: list[Result]) -> tuple[str, ...]:
 
 def analyze(results: list[Result], wall: float) -> Report:
     """The timing report for one run's results."""
-    timed = [r for r in results if r.seconds > 0 or r.status == "CACHED"]
+    timed = [r for r in results if r.seconds > 0 and r.status != "CACHED"]
     intervals = [(r.start_offset, r.start_offset + r.seconds) for r in timed]
     busy = _union(intervals)
 
