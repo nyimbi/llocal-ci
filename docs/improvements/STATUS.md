@@ -208,3 +208,35 @@ For a claim about a module rather than a behaviour, the honest check is to run t
 suite against a deliberately broken copy — the canary discipline the tests themselves
 document. A row marked *none* in the Evidence column has no such command, and that is what
 the mark means.
+
+## The register re-checked (2026-10-15)
+
+Every row above was re-read against the tree, and the two things a table like this
+can be wrong about were checked directly rather than trusted.
+
+**Every evidence artefact exists and runs.** All 35 test files named in the
+Evidence column exist, and all 19 rows that name a `test_file.py::test_name` id
+resolve to a function of that name. Running exactly those 35 files —
+`uv run pytest -q $(grep -oE 'test_[a-z0-9_]+\.py' STATUS.md | sort -u | sed 's|^|tests/|')`
+— gives **779 passed**. A table whose evidence cannot be found is a table that has
+rotted; this one has not.
+
+**Every item in both registers has a row.** `DEFECTS.md`'s 26 `###` headings and
+`FEATURES.md`'s 50 `**Xn.**` headings are each present in the tables above; nothing
+was silently dropped from either spec. (The two documents share a `D` prefix —
+`DEFECTS.md` uses D1–D26 and `FEATURES.md` reuses D22–D28 for capabilities — so a
+naive count of `D` rows in this file reads high. The ID collision is real and
+worth knowing about when grepping either document.)
+
+**The two rows with no evidence command are accurate.** D9's help string reads
+`"run one gate by name, whatever its tier (overrides --tier)"` at `cli.py:179`,
+and D14's `dataclasses.replace` is at `cli.py:54` and `cli.py:56` — two calls, as
+the audit described. Both rows say what the tree says.
+
+What this does not establish: that a passing test is the *right* test. The
+session that wrote this section found five defects in readers whose suites were
+green — a manifest that parses as a list, a gate entry whose `name` is not a
+string, a stamp that is not a string, a duration that is not a number, and a
+`reads` field that is a string. Each was reachable from a file in the run
+directory and none had a test that failed. A row's evidence is a test that the
+row's claim *holds*, not proof that the claim is complete.
