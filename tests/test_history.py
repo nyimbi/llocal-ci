@@ -582,11 +582,54 @@ def test_no_failures_says_so_rather_than_printing_an_empty_table(tmp_path, capsy
     no history to be fine about, and those are different claims."""
     from llocal_ci.cli import main
 
+    run_dir = tmp_path / ".ci-runs"
+    _manifest(run_dir, "r1", [{"name": "a", "status": "PASS"}])
     assert main(["--config", str(tmp_path / "ci.toml"), "--clusters",
-                 "--run-dir", str(tmp_path / ".ci-runs")]) == 0
+                 "--run-dir", str(run_dir)]) == 0
     out = capsys.readouterr().out
     assert "no failures" in out
     assert "gate" not in out, "an empty table was printed"
+
+
+def test_no_history_to_cluster_exits_3_rather_than_calling_it_clean(tmp_path, capsys):
+    """The other side of the bound above, and the one that was wrong.
+
+    The test before this one asserted the distinction in its docstring and then
+    pinned the conflation in its exit code: a run directory holding nothing
+    printed "no failures in the history" — a fact about the *tree* — and exited
+    `0`. An operator reading that stops looking. The fact was about the absence
+    of data, so the sentence was false and the exit code agreed with it.
+
+    Canary: drop the `recorded_runs` branch and this fails on both counts.
+    """
+    from llocal_ci.cli import main
+
+    run_dir = tmp_path / ".ci-runs"
+    assert main(["--config", str(tmp_path / "ci.toml"), "--clusters",
+                 "--run-dir", str(run_dir)]) == 3
+    out = capsys.readouterr().out
+    assert "no history" in out
+    assert "no failures" not in out, "an absent history was reported as a clean one"
+
+
+def test_no_history_to_propose_from_exits_3(tmp_path, capsys):
+    """`--order`'s sentence named a stable project — "no gate has failed in
+    enough runs" — from a directory with no runs in it at all."""
+    from llocal_ci.cli import main
+
+    # Unlike `--clusters`, `--order` reads the config: it compares the proposed
+    # edges against the declared `depends_on`, so it needs the gate set.
+    (tmp_path / "ci.toml").write_text(
+        'project = "d"\nschema_version = 2\n'
+        '[[gates]]\nname = "a"\nrun = "true"\ntier = "fast"\n',
+        encoding="utf-8",
+    )
+    run_dir = tmp_path / ".ci-runs"
+    assert main(["--config", str(tmp_path / "ci.toml"), "--order",
+                 "--run-dir", str(run_dir)]) == 3
+    out = capsys.readouterr().out
+    assert "no history" in out
+    assert "enough runs" not in out, "an absent history was read as a stable project"
 
 
 def test_the_gate_filter_reaches_the_cli(tmp_path, capsys):

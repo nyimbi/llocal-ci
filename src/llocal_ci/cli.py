@@ -509,11 +509,23 @@ def main(argv: list[str] | None = None) -> int:
     # on a tree whose config this build refuses: a chronic failure and a config
     # this build cannot parse are two findings, and one must not hide the other.
     if args.clusters:
-        from .history import clusters as cluster_failures
+        from .history import clusters as cluster_failures, recorded_runs
 
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         found = cluster_failures(run_dir, gate=args.only or "")
         if not found:
+            # "no failures" and "no history" are different answers, and this
+            # sentence gave the first from a run directory holding nothing. An
+            # operator reads "no failures" as a fact about the tree and stops
+            # looking; the fact was about the absence of data. Same class as
+            # `--coverage`, where the prose distinguished the two and the exit
+            # code did not — here neither did, so the claim itself was false.
+            if not recorded_runs(run_dir):
+                print(
+                    f"no history under {run_dir} to cluster: a cluster is a claim "
+                    "about runs, and there are none to make it from."
+                )
+                return 3
             print(f"no failures in the history under {run_dir} to cluster")
             return 0
         print(f"{'gate':20} {'count':>5} {'runs':>5}  {'first seen':20} cause")
@@ -711,12 +723,22 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.order:
-        from .history import propose_dependencies
+        from .history import propose_dependencies, recorded_runs
 
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         edges = propose_dependencies(run_dir)
         declared = {(g.name, d) for g in gates for d in g.depends_on}
         if not edges:
+            # Same distinction as `--clusters` above, and the same false claim
+            # without it: "no gate has failed in enough runs" describes a
+            # project whose gates are stable, which is not what an empty run
+            # directory shows.
+            if not recorded_runs(run_dir):
+                print(
+                    f"no history under {run_dir} to propose from: co-failure is a "
+                    "claim about runs, and there are none to make it from."
+                )
+                return 3
             print(
                 "no dependency to propose: no gate has failed in enough runs, "
                 "with another gate failing every time it did."
