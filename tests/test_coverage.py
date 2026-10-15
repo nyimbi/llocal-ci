@@ -161,6 +161,136 @@ def test_a_skip_carrying_a_digest_is_still_not_evidence(tmp_path):
     assert holes(run_dir, CLAIM) == []
 
 
+def test_gates_are_compared_over_the_runs_they_both_observed(tmp_path):
+    """Not by list position.
+
+    The two gates' series are subsets of the run history and are almost never
+    the same length: a gate skipped on one run, cached on another, or added to
+    the config later observes fewer runs than its partner. Comparing `left[i]`
+    with `right[i]` then compares digests from *different runs*, which nearly
+    always differ — so the pair looks like it never moved together and a hole is
+    invented. Here `a` was skipped on runs 2 and 4 and never changed on the runs
+    it did execute; `b` never changed either. Over the runs both observed, they
+    moved together every time, so there is no hole.
+
+    Canary: truncate to `min(len(a), len(b))` and index both lists, and this
+    reports a hole that does not exist.
+    """
+    run_dir = tmp_path / "r"
+    for i in range(1, 7):
+        a_row = (
+            {"name": "a", "status": "PASS", "inputs": "A1"}
+            if i not in (2, 4)
+            else {"name": "a", "status": "SKIP", "inputs": ""}
+        )
+        _manifest(
+            run_dir,
+            f"2026010{i}T000000-abc",
+            [a_row, {"name": "b", "status": "PASS", "inputs": "B1"}],
+        )
+    assert holes(run_dir, CLAIM) == [], "a was skipped, not observing something else"
+
+
+def test_a_shifted_pair_is_not_hidden_by_index_alignment(tmp_path):
+    """The other direction: a real hole that index alignment reports as clean.
+
+    `a` starts one run earlier than `b`, so every index-aligned comparison is
+    shifted by one run. `a` changes on every run it executes and `b` is constant
+    across the six runs they share — a hole, and one the shift hides: the
+    comparison `b[i]` vs `b[i-1]` reaches `b`'s run 7 against its run 6, where
+    `b` *does* change, so the index-aligned count finds an agreement that never
+    happened inside the shared window.
+
+    Canary: index both lists and this reports no hole.
+    """
+    run_dir = tmp_path / "r"
+    # `a` observes runs 0-6 and changes every run.
+    for i in range(7):
+        _manifest(
+            run_dir, f"2026010{i + 1}T000000-abc",
+            [{"name": "a", "status": "PASS", "inputs": f"A{i}"}]
+            + ([{"name": "b", "status": "PASS", "inputs": "B1"}] if i >= 1 else []),
+        )
+    # `b` observes runs 1-7: constant across 1-6, changed at 7.
+    _manifest(
+        run_dir, "20260108T000000-abc",
+        [{"name": "b", "status": "PASS", "inputs": "B2"}],
+    )
+    found = holes(run_dir, CLAIM)
+    assert len(found) == 1, "a moved on every shared run and b moved on none"
+    assert "0 of 5" in found[0].reason, "the shared window is the six runs they both ran"
+
+
+def test_the_examined_count_uses_the_same_interval_as_the_hole_check(tmp_path):
+    """The denominator and the numerator must describe one question.
+
+    `examined_pairs` counted `min(len(a), len(b)) - 1` while `holes` compared
+    whatever `_agree` compared, so a pair could be counted as examined over runs
+    one gate never observed. A denominator that disagrees with its numerator is
+    how "no hole in N pairs examined" reads as a clean result.
+    """
+    from llocal_ci.coverage import examined_pairs, report
+
+    run_dir = tmp_path / "r"
+    # Each gate observes eleven runs; they share three. That is the shape the
+    # old denominator got wrong: `min(11, 11) - 1` is 10, comfortably over
+    # `MIN_SUPPORT`, so the pair was counted as examined — while the two runs it
+    # could actually compare (shared runs 2 and 3) are two transitions short of
+    # the threshold. The denominators must straddle the bound or the fixture
+    # proves nothing: below it, both spellings agree and the canary misses.
+    for i in range(1, 9):
+        _manifest(
+            run_dir, f"2026010{i}T000000-abc",
+            [{"name": "a", "status": "PASS", "inputs": f"A{i}"}],
+        )
+        _manifest(
+            run_dir, f"2026020{i}T000000-abc",
+            [{"name": "b", "status": "PASS", "inputs": f"B{i}"}],
+        )
+    for i in range(1, 4):
+        _manifest(
+            run_dir, f"2026030{i}T000000-abc",
+            [{"name": "a", "status": "PASS", "inputs": f"S{i}"},
+             {"name": "b", "status": "PASS", "inputs": f"S{i}"}],
+        )
+    # Three shared runs, so 2 transitions — below MIN_SUPPORT (5). The old
+    # denominator said 10 and counted the pair.
+    assert examined_pairs(run_dir, CLAIM) == 0
+    assert holes(run_dir, CLAIM) == []
+    # And the report says the question was never put, rather than answering it
+    # from runs the pair never shared.
+    assert "enough shared history" in report([], examined=examined_pairs(run_dir, CLAIM))
+
+
+def test_an_unstable_gate_is_evidence(tmp_path):
+    """A gate that ran and disagreed with itself still looked at its inputs.
+
+    `UNSTABLE` is `--repeat` reporting that a gate passed some of its
+    repetitions. It ran, so its input digest is evidence about what it watches —
+    and this module's status filter listed `("PASS", "FAIL", "FLAKY")`, a strict
+    subset of `history.EXECUTED` with `UNSTABLE` left out. A project whose gates
+    are flaky is exactly the project whose coverage holes matter most, and its
+    history read as "there are none to ask it of": eleven unstable runs became
+    an empty denominator and the hole vanished, which is this module's own
+    fail-toward-clean shape arriving through the one status it did not list.
+
+    Canary: restore the three-name tuple and this reports no hole.
+    """
+    run_dir = tmp_path / "r"
+    for i in range(6):
+        _manifest(
+            run_dir,
+            f"2026010{i + 1}T000000-abc",
+            [
+                {"name": "a", "status": "UNSTABLE", "inputs": str(i)},
+                {"name": "b", "status": "PASS", "inputs": "x"},
+            ],
+        )
+    found = holes(run_dir, CLAIM)
+    assert len(found) == 1, "an unstable result is a run that happened"
+    assert found[0].gates == ("a", "b")
+
+
 def test_a_corrupt_manifest_does_not_crash_the_reader(tmp_path):
     run_dir = tmp_path / "r"
     _pair(run_dir, list("1234567"), ["x"] * 7)

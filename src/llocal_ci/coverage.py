@@ -29,6 +29,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from .history import EXECUTED
+
 #: Runs a pair must share before divergence means anything. Below this the
 #: answer is "not enough evidence", and reporting it anyway is how a diagnostic
 #: earns a reputation for noise.
@@ -45,13 +47,20 @@ class Hole:
     reason: str
 
 
-def _observations(run_dir: Path) -> dict[str, list[str]]:
-    """Per gate, the input digest from every run it actually executed.
+def _observations(run_dir: Path) -> dict[str, list[tuple[str, str]]]:
+    """Per gate, `(run id, input digest)` for every run it actually executed.
 
     Ordered oldest-first by manifest name, which is the run id and therefore
     sorts chronologically. Cached and skipped results are dropped: a cached
     result is a claim about an earlier tree, and a skip observed nothing, so
     neither is evidence about what this gate looks at *now*.
+
+    The run id travels with the digest because the two gates' series are almost
+    never the same length. A gate that was skipped, cached or added later
+    observes a subset of the runs the other one did, so index `i` in one list is
+    a different run than index `i` in the other — and `_agree` compares the
+    *runs*, not the positions. Returning bare digests is what let that happen;
+    the caller can no longer drop the run id by accident.
     """
     seen: dict[str, list[tuple[str, str]]] = {}
     for manifest in sorted(run_dir.glob("*/manifest.json")):
@@ -63,7 +72,17 @@ def _observations(run_dir: Path) -> dict[str, list[str]]:
         for entry in data.get("gates") or []:
             if not isinstance(entry, dict):
                 continue
-            if entry.get("status") not in ("PASS", "FAIL", "FLAKY"):
+            # `EXECUTED`, not a fourth spelling of it. This set used to be
+            # `("PASS", "FAIL", "FLAKY")` — `EXECUTED` minus `UNSTABLE` — and the
+            # omission is the whole defect: an `UNSTABLE` result is a gate that
+            # ran and disagreed with itself, so its input digest is exactly as
+            # much evidence as a `PASS`'s. Dropping it made a history of eleven
+            # unstable runs read as "there are none to ask it of", which is this
+            # module's own fail-toward-clean shape, arriving through the one
+            # status it did not list. Four spellings of one set is how the fourth
+            # drifts; `history.EXECUTED` is the definition and `cost.py` already
+            # reads it rather than restating it.
+            if entry.get("status") not in EXECUTED:
                 continue
             digest = entry.get("inputs")
             if not isinstance(digest, str) or not digest:
@@ -71,10 +90,10 @@ def _observations(run_dir: Path) -> dict[str, list[str]]:
             name = entry.get("name")
             if isinstance(name, str):
                 seen.setdefault(name, []).append((run_id, digest))
-    return {name: [d for _, d in sorted(rows)] for name, rows in seen.items()}
+    return {name: sorted(rows) for name, rows in seen.items()}
 
 
-def _agree(left: list[str], right: list[str]) -> int:
+def _agree(left: list[tuple[str, str]], right: list[tuple[str, str]]) -> int:
     """Runs where both gates saw a change, or both saw none.
 
     Agreement is not "the same digest" — two gates watching different trees will
@@ -82,15 +101,41 @@ def _agree(left: list[str], right: list[str]) -> int:
     changed since the previous run, or neither did. That is the property a
     coverage claim needs, because a pair that never changes together cannot be
     exercised by one edit.
+
+    **Compared by run id, not by list position.** The two series are subsets of
+    the run history and are usually different lengths, so position `i` in one is
+    a different run than position `i` in the other: a gate skipped on a run the
+    other executed shifts every later pair by one. The old body truncated to
+    `min(len(left), len(right))` and compared `left[i]` with `right[i]`, which
+    is index alignment wearing the docstring's words. It both invented holes —
+    comparing digests from different runs, which nearly always disagree — and
+    missed them, and every fixture in the suite interleaved both gates into the
+    same runs, so no test could see either. The comparison is over the runs
+    *both* gates observed, which is the only interval where "changed together"
+    has a meaning.
     """
-    runs = min(len(left), len(right))
+    left_by_run = dict(left)
+    right_by_run = dict(right)
+    shared = sorted(set(left_by_run) & set(right_by_run))
     agree = 0
-    for i in range(1, runs):
-        moved_left = left[i] != left[i - 1]
-        moved_right = right[i] != right[i - 1]
+    for previous, current in zip(shared, shared[1:]):
+        moved_left = left_by_run[current] != left_by_run[previous]
+        moved_right = right_by_run[current] != right_by_run[previous]
         if moved_left == moved_right:
             agree += 1
     return agree
+
+
+def _comparable(left: list[tuple[str, str]], right: list[tuple[str, str]]) -> int:
+    """Transitions available to `_agree`: shared runs, minus the first.
+
+    The denominator, and it must be the same interval `_agree` counts over. The
+    first shared run has no predecessor to compare against, so a pair sharing
+    `r` runs offers `r - 1` comparisons. Counting anything else would report one
+    more piece of evidence than was examined — and under the old index
+    alignment it counted runs one gate never observed at all.
+    """
+    return max(0, len(set(dict(left)) & set(dict(right))) - 1)
 
 
 def holes(
@@ -126,11 +171,11 @@ def holes(
                 a, b = observations.get(left), observations.get(right)
                 if not a or not b:
                     continue
-                # Transitions, not runs: the first run has no predecessor, so a
-                # series of `r` runs offers `r - 1` comparisons. Counting runs
-                # would report one more piece of evidence than was examined, and
-                # the threshold would fire a run early.
-                transitions = min(len(a), len(b)) - 1
+                # Transitions, not runs: the first shared run has no predecessor,
+                # so a pair sharing `r` runs offers `r - 1` comparisons. Counting
+                # runs would report one more piece of evidence than was examined,
+                # and the threshold would fire a run early.
+                transitions = _comparable(a, b)
                 if transitions < min_support:
                     continue
                 agree = _agree(a, b)
@@ -167,7 +212,12 @@ def examined_pairs(
         for i, left in enumerate(sorted(names)):
             for right in sorted(names)[i + 1 :]:
                 a, b = observations.get(left), observations.get(right)
-                if a and b and min(len(a), len(b)) - 1 >= min_support:
+                # `_comparable`, the same interval `holes` counts over. This
+                # said `min(len(a), len(b)) - 1`, so the denominator and the
+                # numerator were computed from different run sets — and a
+                # denominator that disagrees with its numerator is how "no hole
+                # found in 0 pairs examined" reads as a clean result.
+                if a and b and _comparable(a, b) >= min_support:
                     count += 1
     return count
 
