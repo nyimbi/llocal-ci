@@ -217,11 +217,19 @@ Every row above was re-read against the tree, and the two things a table like th
 can be wrong about were checked directly rather than trusted.
 
 **Every evidence artefact exists and runs.** All 35 test files named in the
-Evidence column exist, and all 19 rows that name a `test_file.py::test_name` id
-resolve to a function of that name. Running exactly those 35 files —
-`uv run pytest -q $(grep -oE 'test_[a-z0-9_]+\.py' STATUS.md | sort -u | sed 's|^|tests/|')`
-— gives **779 passed**. A table whose evidence cannot be found is a table that has
+Evidence column exist, and all 38 named `test_file.py::test_name` ids resolve to a
+function of that name. Running exactly those 35 files gives **847 passed**; the
+whole suite is **907**. A table whose evidence cannot be found is a table that has
 rotted; this one has not.
+
+Two ways the command for that is easy to get wrong, both hit while re-running it.
+The extraction has to be scoped to the **table rows** — a bare `grep -oE
+'test_[a-z0-9_]+\.py'` over the whole file also matches the prose `test_file.py`
+below, which is a placeholder in a sentence and not a file, and pytest exits 4 on
+it. And it has to run under `bash`: this shell is `zsh`, which does not word-split
+an unquoted `$args`, so `pytest -q $args` receives one argument that is the whole
+list and reports `no tests ran` — a clean-looking failure that is really the
+runner never being invoked.
 
 **Every item in both registers has a row.** `DEFECTS.md`'s 26 `###` headings and
 `FEATURES.md`'s 50 `**Xn.**` headings are each present in the tables above; nothing
