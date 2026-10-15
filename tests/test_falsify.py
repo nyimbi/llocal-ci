@@ -299,3 +299,86 @@ def test_falsifying_nothing_is_not_all_gates_proven(tmp_path, capsys):
     assert "nothing was falsified" in out
     assert "all 0 gate(s)" not in out, "an empty set was reported as all proven"
     assert (root / "a.py").exists(), "the fixture must be a real repo"
+
+
+# ── the guard is not a step a mode may skip ─────────────────────────────────
+
+
+def test_falsify_refuses_a_dsn_the_ordinary_run_refuses(tmp_path):
+    """`--falsify` built its environment with `build_env` alone and called
+    `subprocess` directly, so it skipped `guard_dsn` — which lived at two sites
+    inside `run_gate`. A gate the ordinary run *refuses outright* was executed
+    by this mode, and the mutation report then read `PROVEN` for it.
+
+    Reproduced before the fix: a `DATABASE_URL` naming no database made the
+    ordinary run exit 1 without running the gate, and `--falsify` run it and
+    write the un-redacted DSN to disk.
+    """
+    from llocal_ci.falsify import falsify_gate
+
+    root = _repo(tmp_path)
+    (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+    marker = tmp_path / "ran.txt"
+    gate = Gate(
+        name="g",
+        run=f"printf leaked > {marker}",
+        tier="fast",
+        falsify={"file": "a.py", "find": "x = 1", "replace": "x = 2"},
+    )
+    source = tmp_path / "ci.toml"
+    source.write_text("", encoding="utf-8")
+    project = Project(
+        project="demo",
+        gates=(gate,),
+        source=source,
+        env={"DATABASE_URL": "postgresql://u:pw@db.internal/"},
+    )
+    # Created, so the only thing that can stop the gate is the guard: without
+    # it the run reaches the log and fails on a missing directory instead, and
+    # the test would pass for a reason that has nothing to do with the guard.
+    run_dir = tmp_path / ".ci-runs"
+    run_dir.mkdir()
+    verdict = falsify_gate(project, gate, root, run_dir)
+    assert not verdict.falsified
+    assert "guard refused" in verdict.detail
+    assert not marker.exists(), "the gate ran against a datastore the guard refused"
+
+
+def test_falsify_runs_the_sandboxed_command_the_runner_would(tmp_path):
+    """`denies` is a claim a gate makes about itself, and `sandbox.plan` is what
+    enforces it. A mode that runs `gate.run` unconfined while reporting on the
+    gate is measuring a command the runner never runs — the guard's hole in the
+    other control, and it was open in all three modes."""
+    from llocal_ci import sandbox
+    from llocal_ci.falsify import falsify_gate
+
+    root = _repo(tmp_path)
+    (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+    gate = Gate(
+        name="g",
+        run="! grep -q 'x = 2' a.py",
+        tier="fast",
+        denies=("network",),
+        falsify={"file": "a.py", "find": "x = 1", "replace": "x = 2"},
+    )
+    source = tmp_path / "ci.toml"
+    source.write_text("", encoding="utf-8")
+    project = Project(project="demo", gates=(gate,), source=source)
+    run_dir = tmp_path / ".ci-runs"
+    run_dir.mkdir()
+
+    seen: list[str] = []
+    real = sandbox.plan
+
+    def spy(g, cwd):
+        plan = real(g, cwd)
+        seen.append(plan.command)
+        return plan
+
+    import llocal_ci.falsify as falsify_mod
+    falsify_mod.sandbox.plan = spy
+    try:
+        falsify_gate(project, gate, root, run_dir)
+    finally:
+        falsify_mod.sandbox.plan = real
+    assert seen, "the sandbox plan was never consulted, so the gate ran unconfined"

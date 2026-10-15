@@ -300,3 +300,28 @@ def test_the_cli_attributes_a_real_regression(tmp_path, capsys):
     assert main(["--config", str(root / "ci.toml"), "--trust",
                  "--attribute", base, "--run-dir", str(tmp_path / "runs")]) == 0
     assert "fails iff bad.py" in capsys.readouterr().out
+
+
+def test_attribute_refuses_a_dsn_the_ordinary_run_refuses(tmp_path):
+    """The third of the three modes that built their environment with
+    `build_env` alone. A refusal folded into `Probe.failed` would attribute the
+    failure to whichever files the probe happened to apply — a finding about the
+    diff invented from a finding about the configuration."""
+    import pytest
+
+    from llocal_ci.attribute import AttributionError
+
+    root = _repo(tmp_path, {"f1.txt": "a\n", "f2.txt": "b\n"})
+    (root / "f1.txt").write_text("a-broken\n", encoding="utf-8")
+    (root / "f2.txt").write_text("b2\n", encoding="utf-8")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "change")
+    gate = Gate(name="g", run="! grep -q a-broken f1.txt", tier="fast")
+    project = Project(
+        project="demo",
+        gates=(gate,),
+        source=root / "ci.toml",
+        env={"DATABASE_URL": "postgresql://u:pw@db.internal/"},
+    )
+    with pytest.raises(AttributionError, match="guard refused"):
+        attribute(project, gate, root, tmp_path / "probes", base="HEAD~1", budget=2)

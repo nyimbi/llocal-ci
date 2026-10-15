@@ -495,3 +495,30 @@ def test_subprocess_is_available():
     """The campaign shells out to run gates; a test module that cannot is a
     test module reporting on a machine it never used."""
     assert subprocess.run(["true"], check=False).returncode == 0
+
+
+def test_mutate_refuses_a_dsn_the_ordinary_run_refuses(tmp_path):
+    """The twin of the `--falsify` case. All three "prove the gate can fail"
+    modes built their environment with `build_env` and called `subprocess`
+    directly, so all three executed gates the ordinary run declines."""
+    from llocal_ci.config import Project
+
+    root = tmp_path / "repo"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    (root / "ci.toml").write_text("", encoding="utf-8")
+    (root / "m.py").write_text("def f(a, b):\n    return a == b\n", encoding="utf-8")
+    marker = tmp_path / "ran.txt"
+    gate = Gate(
+        name="g", run=f"printf leaked > {marker}", tier="fast", touches=("m.py",)
+    )
+    project = Project(
+        project="demo",
+        gates=(gate,),
+        source=root / "ci.toml",
+        env={"DATABASE_URL": "postgresql://u:pw@db.internal/"},
+    )
+    result = campaign(project, gate, root, tmp_path / "mutants")
+    assert result.outcomes == ()
+    assert "guard refused" in result.reason
+    assert not marker.exists(), "the gate ran against a datastore the guard refused"

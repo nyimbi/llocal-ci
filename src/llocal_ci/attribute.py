@@ -39,7 +39,8 @@ from pathlib import Path
 from typing import Callable
 
 from .config import Gate, Project
-from .runner import DEFAULT_TIMEOUT, _kill_group, build_env
+from . import sandbox
+from .runner import DEFAULT_TIMEOUT, GuardedRefusal, _kill_group, gate_environment
 from .select import changed_files
 
 #: Directories a gate needs but that are not part of the source, linked rather
@@ -58,6 +59,16 @@ _SKIPPED = (".git", ".ci-runs", "__pycache__", ".mypy_cache", ".pytest_cache", "
 #: change set. A larger diff is truncated from the front rather than silently
 #: searched, and the truncation is reported.
 DEFAULT_PROBES = 8
+
+
+class AttributionError(Exception):
+    """The search could not run at all, so no attribution is a clean answer.
+
+    Raised when the guard refuses the gate's datastore. A refusal folded into
+    `Probe.failed` would be attributed to whichever files the probe happened to
+    apply, which is a finding about the diff invented from a finding about the
+    configuration.
+    """
 
 
 @dataclass(frozen=True)
@@ -124,10 +135,11 @@ def _at_revision(root: Path, rev: str, path: str) -> bytes | None:
 
 def _run_gate(project: Project, gate: Gate, root: Path, log: Path) -> int:
     """Run the gate in `root`, returning its exit code. `-9` is the timeout."""
-    env = build_env(project, gate.env)
+    env = gate_environment(project, gate)
+    plan = sandbox.plan(gate, project.source.parent if project.source else None)
     with log.open("w", encoding="utf-8") as handle:
         proc = subprocess.Popen(
-            gate.run,
+            plan.command,
             shell=True,
             cwd=root,
             stdout=handle,
@@ -225,7 +237,16 @@ def attribute(
             apply(files)
             index = len(probes) + 1
             started = time.monotonic()
-            code = _run_gate(project, gate, tree, run_dir / f"probe-{index}.log")
+            try:
+                code = _run_gate(project, gate, tree, run_dir / f"probe-{index}.log")
+            except GuardedRefusal as exc:
+                # A refusal is not a probe result, and folding it into
+                # `failed` would attribute the failure to whichever files the
+                # probe happened to apply. Raised as an `AttributionError` so
+                # the CLI reports the DSN rather than a diff.
+                raise AttributionError(
+                    f"the guard refused this gate, so no probe was run: {exc}"
+                ) from None
             probes.append(
                 Probe(
                     files=files,

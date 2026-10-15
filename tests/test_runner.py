@@ -404,3 +404,68 @@ def test_a_run_with_no_diff_records_none(tmp_path):
     project = Project(project="demo", gates=(gate,), source=tmp_path / "ci.toml")
     run = run_gates(project, decide((gate,), probe=lambda _: True), run_dir=tmp_path / "runs")
     assert run.changed == []
+
+
+# ── the guard is part of building the environment ───────────────────────────
+
+
+def test_gate_environment_refuses_a_dsn_the_guard_refuses(tmp_path):
+    """`build_env` and `guard_dsn` were separate steps a caller had to
+    remember, and three callers did not: `--falsify`, `--mutate` and
+    `--attribute` each built the env themselves. Pairing them in one function
+    is what makes the guard unskippable rather than remembered."""
+    import pytest
+
+    from llocal_ci.runner import GuardedRefusal, gate_environment
+
+    project = Project(
+        project="demo",
+        gates=(),
+        source=tmp_path / "ci.toml",
+        env={"DATABASE_URL": "postgresql://u:pw@db.internal/"},
+    )
+    gate = Gate(name="g", run="true", tier="fast")
+    with pytest.raises(GuardedRefusal, match="names no database"):
+        gate_environment(project, gate)
+
+
+def test_gate_environment_still_builds_a_usable_one(tmp_path):
+    """The refusal must not have swallowed the ordinary case: a guard that
+    refuses everything is not a guard, and every gate would stop running."""
+    from llocal_ci.runner import gate_environment
+
+    project = Project(
+        project="demo",
+        gates=(),
+        source=tmp_path / "ci.toml",
+        env={"DATABASE_URL": "postgresql://u:pw@127.0.0.1:5432/scratch"},
+    )
+    gate = Gate(name="g", run="true", tier="fast", env={"EXTRA": "1"})
+    env = gate_environment(project, gate)
+    assert env["DATABASE_URL"] == "postgresql://u:pw@127.0.0.1:5432/scratch"
+    assert env["EXTRA"] == "1"
+
+
+def test_no_module_builds_a_gate_env_without_the_guard():
+    """The call-site count, as a test.
+
+    The guard's hole was not in `guard_dsn` — that function was correct and
+    tested. It was that three modules built the environment without calling it.
+    A fix at the two sites inside `run_gate` would leave the hole open, so this
+    pins the *shape*: no module outside `runner` may call `build_env`, and
+    every one that executes a gate goes through `gate_environment`.
+    """
+    import re
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parent.parent / "src" / "llocal_ci"
+    offenders = []
+    for path in sorted(src.rglob("*.py")):
+        if path.name in ("runner.py", "cli.py"):
+            # `runner` defines both; `cli`'s use is the `--list --verbose`
+            # preview, which executes nothing and prints the guard's verdict.
+            continue
+        text = path.read_text(encoding="utf-8")
+        if re.search(r"\bbuild_env\s*\(", text):
+            offenders.append(path.name)
+    assert offenders == [], f"these build a gate env without the guard: {offenders}"

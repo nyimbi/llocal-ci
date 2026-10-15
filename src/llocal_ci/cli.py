@@ -15,7 +15,15 @@ from . import config as config_mod
 from .config import TIERS, ConfigError, Project
 from . import schema
 from .registry import EndpointError, configured_endpoint, decide
-from .runner import DEFAULT_TIMEOUT, Run, run_gates, summarize, write_manifest
+from .runner import (
+    DEFAULT_TIMEOUT,
+    GuardedRefusal,
+    Run,
+    gate_environment,
+    run_gates,
+    summarize,
+    write_manifest,
+)
 
 #: Gates the tool ships, declared in ci.toml as `uses = "<name>"`. Resolved to
 #: a `python -m` invocation of the shipped module, so a project never copies
@@ -716,7 +724,12 @@ def main(argv: list[str] | None = None) -> int:
                 trust.acknowledge(run_dir, project)
 
     if args.attribute is not None:
-        from .attribute import DEFAULT_PROBES, attribute, report as attribute_report
+        from .attribute import (
+            DEFAULT_PROBES,
+            AttributionError,
+            attribute,
+            report as attribute_report,
+        )
 
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         chosen = [g for g in gates if not args.only or g.name == args.only]
@@ -724,10 +737,18 @@ def main(argv: list[str] | None = None) -> int:
             print(f"no gate named {args.only!r} in this config", file=sys.stderr)
             return 2
         budget = DEFAULT_PROBES if args.probes is None else args.probes
-        results = [
-            attribute(project, gate, path.parent, run_dir, base=args.attribute, budget=budget)
-            for gate in chosen
-        ]
+        try:
+            results = [
+                attribute(project, gate, path.parent, run_dir, base=args.attribute, budget=budget)
+                for gate in chosen
+            ]
+        except AttributionError as exc:
+            # Exit 2, the code for an invocation or configuration the tool
+            # cannot act on. An exception escaping `main` is reported as exit
+            # **1**, "a gate failed, the tree is broken", which would blame the
+            # diff for a datastore the guard had already refused.
+            print(f"cannot attribute: {exc}", file=sys.stderr)
+            return 2
         for result in results:
             print(attribute_report(result))
         # `2` when nothing could be attributed: the search ran and established

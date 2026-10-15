@@ -53,7 +53,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import Gate, Project
-from .runner import DEFAULT_TIMEOUT, _kill_group, build_env
+from . import sandbox
+from .runner import DEFAULT_TIMEOUT, GuardedRefusal, _kill_group, gate_environment
 
 #: How many mutants a gate is tested against, unless overridden. A budget
 #: rather than "all of them" because the candidate set for a real source tree is
@@ -306,10 +307,11 @@ def mutants_for(
 
 
 def _run_gate(project: Project, gate: Gate, root: Path, log: Path) -> int:
-    env = build_env(project, gate.env)
+    env = gate_environment(project, gate)
+    plan = sandbox.plan(gate, project.source.parent if project.source else None)
     with log.open("w", encoding="utf-8") as handle:
         proc = subprocess.Popen(
-            gate.run,
+            plan.command,
             shell=True,
             cwd=root,
             stdout=handle,
@@ -364,9 +366,15 @@ def campaign(
         # cannot tell "the gate detected the mutation" from "the gate could not
         # run at all", and it reports the second as the strongest possible
         # result. The campaign is unmeasurable, not perfect.
-        baseline = _run_gate(
-            project, gate, tree, run_dir / "control.log"
-        )
+        try:
+            baseline = _run_gate(project, gate, tree, run_dir / "control.log")
+        except GuardedRefusal as exc:
+            # The guard refuses this gate's datastore, so the campaign cannot
+            # run at all. A reason rather than an exception: the caller reads
+            # `Campaign.reason` and prints it, and an exception escaping to
+            # `main` would be reported as exit **1**, "the tree is broken",
+            # for a configuration the runner had already declined.
+            return Campaign(gate.name, (), f"the guard refused this gate: {exc}")
         # `!= 0`, matching the kill predicate below exactly. `gate.exits` must
         # not enter here: the runner treats a code *inside* the declared
         # alphabet as an ordinary FAIL, never a PASS, and `killed` is `code !=

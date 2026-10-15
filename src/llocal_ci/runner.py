@@ -471,6 +471,44 @@ def build_env(project: Project, gate_env: dict[str, str]) -> dict[str, str]:
     return merged
 
 
+class GuardedRefusal(Exception):
+    """The guard refused a datastore the gate would have run against.
+
+    Raised by `gate_environment`, which is the one place that pairs `build_env`
+    with the guard. Every command that executes a gate goes through it, so the
+    refusal cannot be left behind by a mode that builds its environment some
+    other way.
+    """
+
+
+def gate_environment(project: Project, gate: Gate) -> dict[str, str]:
+    """The environment a gate runs in, with the datastore guard already applied.
+
+    **The guard is part of building the environment, not a step a caller
+    remembers.** It lived at two sites inside `run_gate`, so every mode that
+    executes a gate by building its own environment skipped it: `--falsify`,
+    `--mutate` and `--attribute` each called `build_env` and `subprocess`
+    directly. A gate the ordinary run *refuses outright* — a `DATABASE_URL`
+    naming no database, a protected instance — was executed by all three, and
+    `--falsify` then reported `PROVEN` for it. The report was cleaner than the
+    ordinary run's, which is this tool's defining defect: a control applied at
+    the sites someone remembered is a control with a hole in it, and the hole
+    is exactly where a reader is not looking.
+
+    Raises `GuardedRefusal` with the guard's own wording. Callers turn that into
+    whatever their report calls a refusal — a FAIL, an unproven gate, a campaign
+    that could not be measured — and none of them runs the command.
+    """
+    env = build_env(project, gate.env)
+    for var in _guarded_names(env):
+        if var in env:
+            try:
+                env[var] = guard_dsn(var, env.get(var), project=project.project)
+            except GuardError as exc:
+                raise GuardedRefusal(str(exc)) from None
+    return env
+
+
 def _guarded_names(env: dict[str, str]) -> list[str]:
     """Every variable in `env` that names a datastore.
 
@@ -858,28 +896,27 @@ def execute_gate(
     # keys on its declaration, unchanged.
     reads = (observed or {}).get(gate.name, ())
 
-    # The effective environment, built before the cache is consulted because
-    # the key covers it. `gate.env` alone is not enough: a project that moves
-    # its `[env] DATABASE_URL` from `devdb` to `otherdb` changes what this gate
-    # verified without touching the gate, and a key blind to that serves a PASS
-    # from the old database for a tree nobody tested against the new one.
-    gate_env = build_env(project, gate.env)
-
-    # The guard, before anything executes *and before the cache is consulted*.
-    # A refusal is a FAIL. Run it on the gate's *effective* env: a gate that
-    # overrides a DSN is exactly the case the guard exists for, and checking
-    # only the project defaults would let a per-gate override reach production.
+    # The effective environment, built and guarded in one step. Built before
+    # the cache is consulted because the key covers it: `gate.env` alone is not
+    # enough — a project that moves its `[env] DATABASE_URL` from `devdb` to
+    # `otherdb` changes what this gate verified without touching the gate, and
+    # a key blind to that serves a PASS from the old database for a tree nobody
+    # tested against the new one.
     #
-    # Before the cache, not after, because the two are ordered by what they
+    # The guard runs before anything executes *and before the cache is
+    # consulted*. A refusal is a FAIL. It runs on the gate's *effective* env: a
+    # gate that overrides a DSN is exactly the case the guard exists for, and
+    # checking only the project defaults would let a per-gate override reach
+    # production. Before the cache because the two are ordered by what they
     # protect: a cached PASS is a claim about a previous tree, and a run whose
-    # guard refuses must not be able to report one. Checking the cache first
-    # meant a config change that made the guard refuse was answered with a
-    # cached green — the refusal never ran.
+    # guard refuses must not be able to report one — checking the cache first
+    # answered a config change that made the guard refuse with a cached green.
+    #
+    # `gate_environment` builds the env *and* guards it, because the two were
+    # separate steps a caller had to remember and three callers did not.
     try:
-        for var in _guarded_names(gate_env):
-            if var in gate_env:
-                gate_env[var] = guard_dsn(var, gate_env.get(var), project=project.project)
-    except GuardError as exc:
+        gate_env = gate_environment(project, gate)
+    except GuardedRefusal as exc:
         say(f"  FAIL  {gate.name}: {exc}")
         _emit(events, {"event": "fail", "gate": gate.name, "detail": str(exc)}, sink=sink)
         return Result(gate.name, "FAIL", 0.0, detail=str(exc), inputs=inputs)

@@ -40,7 +40,8 @@ from pathlib import Path
 
 from .config import Gate, Project
 from .ledger import Proof, declaration_hash, record
-from .runner import DEFAULT_TIMEOUT, _kill_group, build_env, prepare_run_dir
+from . import sandbox
+from .runner import DEFAULT_TIMEOUT, GuardedRefusal, _kill_group, gate_environment, prepare_run_dir
 
 
 @dataclass(frozen=True)
@@ -80,11 +81,21 @@ def _apply(root: Path, mutation: dict[str, str]) -> str | None:
 
 
 def _run_once(project: Project, gate: Gate, root: Path, run_dir: Path) -> int:
-    env = build_env(project, gate.env)
+    # The same environment an ordinary run builds, guard included. Building it
+    # here with `build_env` alone is how this mode executed a gate the ordinary
+    # run refuses outright: a `DATABASE_URL` naming no database made `--falsify`
+    # write the un-redacted DSN to disk and report `PROVEN` for the gate the
+    # runner had just declined to run.
+    env = gate_environment(project, gate)
+    # The sandbox plan, as an ordinary run applies it. `denies` is a claim the
+    # gate makes about itself, and a mode that runs the gate unconfined while
+    # reporting on it is measuring a different command than the one the runner
+    # runs — the same gap as the guard, in the other control.
+    plan = sandbox.plan(gate, project.source.parent if project.source else None)
     log = run_dir / "falsify.log"
     with log.open("w", encoding="utf-8") as handle:
         proc = subprocess.Popen(
-            gate.run,
+            plan.command,
             shell=True,
             cwd=root,
             stdout=handle,
@@ -117,7 +128,14 @@ def falsify_gate(project: Project, gate: Gate, source_root: Path, run_dir: Path)
         error = _apply(tree, gate.falsify)
         if error:
             return Verdict(gate.name, False, error)
-        code = _run_once(project, gate, tree, run_dir)
+        try:
+            code = _run_once(project, gate, tree, run_dir)
+        except GuardedRefusal as exc:
+            # Not "unproven" in the sense the gate's own declaration is wrong:
+            # the run refused the command, so nothing was proved either way.
+            # Reported as a refusal so the operator fixes the DSN rather than
+            # the mutation.
+            return Verdict(gate.name, False, f"the guard refused this gate: {exc}")
         if code == 0:
             return Verdict(
                 gate.name,
