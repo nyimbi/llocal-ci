@@ -1,0 +1,133 @@
+"""The register gate, checked against a register that is wrong on purpose.
+
+`scripts/ci_register.py` is the checker that vouches for the document every
+other claim is read through, so its own blindness is the most expensive kind.
+It had one: a citation has two spellings — `` `test_x.py::test_y` `` and a bare
+`` `test_x.py` `` — and the extractor matched only the first, so a row citing a
+file that does not exist passed. This file pins the widened extractor by giving
+it a register containing exactly that defect.
+
+The tests call the script's own functions rather than re-deriving its regexes:
+a test that reimplements the extraction agrees with itself and proves nothing
+about the script. `main` is reached only on the paths that return before it
+shells out to pytest, so nothing here runs a nested test session.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+
+def _register_module() -> ModuleType:
+    """Import `scripts/ci_register.py`, which is not on the import path."""
+    path = Path(__file__).resolve().parent.parent / "scripts" / "ci_register.py"
+    spec = importlib.util.spec_from_file_location("ci_register_under_test", path)
+    assert spec is not None and spec.loader is not None, f"cannot load {path}"
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def reg() -> ModuleType:
+    return _register_module()
+
+
+# ── the two spellings ───────────────────────────────────────────────────────
+
+
+def test_a_bare_file_citation_is_extracted(reg: ModuleType) -> None:
+    rows = ["| A1 a claim | `mod.py` `thing` | `test_alpha.py` |"]
+    assert reg._test_files(rows) == ["test_alpha.py"]
+
+
+def test_an_id_citation_also_yields_its_file(reg: ModuleType) -> None:
+    """The id form is a file claim too, and `_check_ids` only checks the id.
+
+    Both spellings must reach `_check_test_files`, or the file half of an id
+    citation goes unchecked whenever the file is named once, with an id.
+    """
+    rows = ["| A1 a claim | `mod.py` `thing` | `test_alpha.py::test_one` |"]
+    assert reg._test_files(rows) == ["test_alpha.py"]
+
+
+def test_the_same_file_named_twice_is_extracted_once(reg: ModuleType) -> None:
+    rows = [
+        "| A1 | `mod.py` `thing` | `test_alpha.py` |",
+        "| A2 | `mod.py` `thing` | `test_alpha.py::test_one` |",
+    ]
+    assert reg._test_files(rows) == ["test_alpha.py"]
+
+
+def test_a_missing_bare_citation_is_a_failure(reg: ModuleType, tmp_path: Path) -> None:
+    """The defect, as a test: the bare spelling must be able to fail."""
+    (tmp_path / "tests").mkdir()
+    assert reg._check_test_files(tmp_path, ["test_absent.py"]) == [
+        "MISSING FILE   tests/test_absent.py"
+    ]
+
+
+def test_a_present_bare_citation_is_not_a_failure(reg: ModuleType, tmp_path: Path) -> None:
+    """The check's default, verified against known-good input.
+
+    A checker that flags correct content teaches its operator to ignore it.
+    """
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_here.py").write_text("def test_one():\n    pass\n")
+    assert reg._check_test_files(tmp_path, ["test_here.py"]) == []
+
+
+# ── the extraction guard ────────────────────────────────────────────────────
+
+
+def test_main_fails_when_a_bare_citation_names_nothing(
+    reg: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """End to end, through `main`, on a register carrying the planted defect.
+
+    The register carries a *resolving* id citation as well as the bad bare one.
+    That is load-bearing, not decoration: without it `_test_ids` is empty, the
+    empty-extraction guard fires, and `main` returns 1 for a reason that has
+    nothing to do with the planted file — a test that passes for the wrong
+    reason, which the first version of this test did until a canary caught it.
+    The stdout assertion pins the reason, not just the exit code.
+    """
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_real.py").write_text("def test_one():\n    pass\n")
+    (tmp_path / "src" / "llocal_ci").mkdir(parents=True)
+    (tmp_path / "src" / "llocal_ci" / "mod.py").write_text("def thing():\n    pass\n")
+    (tmp_path / "docs" / "improvements").mkdir(parents=True)
+    (tmp_path / "docs" / "improvements" / "STATUS.md").write_text(
+        "| A1 a claim | `mod.py` `thing` | `test_real.py::test_one` |\n"
+        "| A2 a claim | `mod.py` `thing` | `test_this_file_does_not_exist.py` |\n",
+        encoding="utf-8",
+    )
+    assert reg.main(["ci_register.py", str(tmp_path)]) == 1
+    assert "MISSING FILE   tests/test_this_file_does_not_exist.py" in capsys.readouterr().out
+
+
+def test_main_fails_when_the_extraction_finds_nothing(reg: ModuleType, tmp_path: Path) -> None:
+    """A checker that matched zero rows has not passed; it has failed to look."""
+    (tmp_path / "docs" / "improvements").mkdir(parents=True)
+    (tmp_path / "docs" / "improvements" / "STATUS.md").write_text(
+        "Prose, and not one table row.\n", encoding="utf-8"
+    )
+    assert reg.main(["ci_register.py", str(tmp_path)]) == 1
+
+
+def test_the_register_this_repo_ships_names_files_that_exist(reg: ModuleType) -> None:
+    """Against the real register: every spelling it uses resolves.
+
+    This is the check the gate exists for, run as an assertion so the tree
+    cannot be committed with a rotted citation even if the gate is not invoked.
+    """
+    root = Path(__file__).resolve().parent.parent
+    files = reg._test_files(reg._rows(root))
+    assert files, "the real register yielded no test file citations"
+    assert reg._check_test_files(root, files) == []

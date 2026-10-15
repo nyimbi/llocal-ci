@@ -69,6 +69,29 @@ def _test_ids(rows: list[str]) -> list[tuple[str, str]]:
     return ids
 
 
+def _test_files(rows: list[str]) -> list[str]:
+    """Every test file named in a row, whether or not an id follows it.
+
+    A citation has two spellings — `` `test_x.py::test_y` `` and a bare
+    `` `test_x.py` `` — and this script matched only the first for a while, so
+    the 35 bare ones in the features table were never checked. A row citing a
+    file that does not exist passed the gate. That is the "one of the two ways
+    to write X" defect wearing the gate's clothes, and the fix is to enumerate
+    the file in both spellings: the bare form is a claim in its own right, and
+    the id form has already been checked by `_test_ids`.
+    """
+    seen: list[str] = []
+    for line in rows:
+        for m in re.finditer(r"`(test_[a-z0-9_]+\.py)\b", line):
+            if m.group(1) not in seen:
+                seen.append(m.group(1))
+    return seen
+
+
+def _check_test_files(root: pathlib.Path, files: list[str]) -> list[str]:
+    return [f"MISSING FILE   tests/{f}" for f in files if not (root / "tests" / f).is_file()]
+
+
 def _check_constructs(root: pathlib.Path, pairs: list[tuple[str, str]]) -> list[str]:
     failures: list[str] = []
     for mod, sym in pairs:
@@ -122,24 +145,27 @@ def _run_ids(root: pathlib.Path, ids: list[tuple[str, str]]) -> int:
 def main(argv: list[str]) -> int:
     root = pathlib.Path(argv[1] if len(argv) > 1 else ".").resolve()
     rows = _rows(root)
-    constructs, ids = _constructs(rows), _test_ids(rows)
+    constructs, ids, files = _constructs(rows), _test_ids(rows), _test_files(rows)
 
     # Before the loop, not after: a checker that found nothing has not passed,
     # it has failed to look.
-    if not constructs or not ids:
+    if not constructs or not ids or not files:
         print(
-            f"extraction found {len(constructs)} construct(s) and {len(ids)} test id(s) "
-            "in the register's rows — the extraction is broken, not the document",
+            f"extraction found {len(constructs)} construct(s), {len(ids)} test id(s) "
+            f"and {len(files)} test file(s) in the register's rows — the extraction "
+            "is broken, not the document",
             file=sys.stderr,
         )
         return 1
 
-    failures = _check_constructs(root, constructs) + _check_ids(root, ids)
+    failures = (
+        _check_constructs(root, constructs) + _check_ids(root, ids) + _check_test_files(root, files)
+    )
     for f in failures:
         print(f)
     print(
-        f"checked {len(constructs)} construct(s) and {len(ids)} test id(s), "
-        f"{len(failures)} unresolved"
+        f"checked {len(constructs)} construct(s), {len(ids)} test id(s) and "
+        f"{len(files)} test file(s), {len(failures)} unresolved"
     )
     if failures:
         return 1
