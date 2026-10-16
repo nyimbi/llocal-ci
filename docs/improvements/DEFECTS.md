@@ -330,6 +330,52 @@ the `Run`, not the sink.
 
 ---
 
+### D30. The DSN scan matched two spellings a driver resolves and the scanner could not
+
+> **Status (2026-10-16):** closed. Evidence: `test_discover.py::test_the_scheme_is_case_insensitive`,
+> `::test_a_bracketed_ipv6_authority_is_not_cut_short`,
+> `::test_a_bracketed_ipv6_dsn_is_refused_by_the_scan`,
+> `::test_an_uppercase_scheme_dsn_is_refused_by_the_scan`.
+
+The same defect as the driver-suffix fix in the commit before it — a predicate that is a
+strict subset of what the driver accepts, and which therefore fails open in the direction
+of *clean*. Two instances, both found by crossing the scanner's predicate against
+`guard.database_name`, which is the function that decides whether a name is protected:
+
+| DSN | `database_name` says | `find_dsns` returned | outcome |
+|---|---|---|---|
+| `POSTGRESQL://u:p@h:5432/wakili` | `wakili` | `[]` | no finding, exit 0 |
+| `postgresql://u:p@[::1]:5432/wakili` | `wakili` | `['postgresql://u:p@']` | names no database, so no finding |
+
+The first is RFC 3986: schemes are case-insensitive, and `urlsplit` folds them, so the
+guard resolves a protected database from a spelling the scanner's case-sensitive
+alternation never matched. The second is the character class: `[` and `]` were excluded to
+keep a DSN from swallowing a bracketed expression in the surrounding prose, and the effect
+was to cut the match at the `@` — the bracket is in the *authority*, and the tail of a DSN
+in a README is prose punctuation, so the exclusion cost the first and bought nothing on the
+second.
+
+That libpq accepts a bracketed IPv6 authority was **checked by connecting**, not by reading
+the docs: `psql "postgresql://u:p@[::1]:5432/wakili"` reaches the server and fails on the
+role, which is past the point of parsing the DSN.
+
+**Fix.** `re.I` on the pattern, and `[`/`]` out of the negated class. The flag cannot widen
+the match otherwise — every other literal class in the pattern is `[^\s'"<>…]`, which holds
+no letter for it to fold — so the scheme is the only part that becomes case-insensitive.
+
+Widening a scan is exactly where a checker starts flagging correct content, and the fleet
+already holds 235 `${DB_NAME}`-style templates that a naive widening refuses. So the
+predicate was not argued into place: both changes were run against every repository under
+`~/src/pjs` first, and over **2,047 findings across 60 repositories** the finding set moves
+by **zero** — no new false positive, and nothing previously caught is lost. Measured
+end-to-end through the CLI as well: a tree carrying both spellings exits **2** naming two
+findings, and the same tree with the DSNs pointed at a scratch database exits **0**.
+
+Severity S1 — the scan is the control the recorded incident needed, and both spellings are
+ones a driver connects with while the scan reports the tree clean.
+
+---
+
 ---
 
 ## S2 — wrong result, loudly

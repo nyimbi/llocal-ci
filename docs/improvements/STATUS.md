@@ -75,6 +75,7 @@ that was watched failing against the pre-fix code.
 | D25 duplicated endpoint default | `registry.py` `DEFAULT_SPICEDB_ENDPOINT` | closed by construction | Both sites read `DEFAULT_SPICEDB_ENDPOINT`; the duplication is gone, so there is no behaviour left to test. A test here would assert that Python resolves a module-level name. |
 | D26 guard refusal answered by a cached green | `runner.py` `gate_environment` | `test_cache.py` | Guard runs before the cache is consulted. |
 | D29 three `_emit` sites dropped the sink | `runner.py` `execute_gate`, `_attempt` | `test_live.py`, `test_runner.py::test_the_sink_receives_events_even_without_events_flag` | A cached gate rendered `pending` forever; the `cached` path now emits `start` too, and `live.RunState` seeds rows from the gate list. |
+| D30 the DSN scan missed two driver-accepted spellings | `discover.py` `_DSN` | `test_discover.py::test_the_scheme_is_case_insensitive`, `::test_a_bracketed_ipv6_dsn_is_refused_by_the_scan` | An uppercase scheme and a bracketed IPv6 authority both resolve to a protected database and both scanned clean. Widening checked against the fleet: zero movement over 2,047 findings in 60 repos. |
 
 ## Features
 
