@@ -406,7 +406,9 @@ class Live:
         # where the first is a banner. `redact_log` has already run upstream, so
         # this never widens what reaches the screen. The state keeps the whole
         # tail; collapsing it is this renderer's decision, not the reducer's.
-        detail = row.detail or last_line(row.tail) or (row.command if row.status == "running" else "")
+        detail = (
+            row.detail or last_line(row.tail) or (row.command if row.status == "running" else "")
+        )
         room = width - len(prefix) - 2
         if room > 0 and detail:
             detail = detail.replace("\n", " ")

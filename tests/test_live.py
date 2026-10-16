@@ -126,9 +126,7 @@ def test_the_row_keeps_the_whole_tail_and_not_only_its_last_line():
 
 def test_an_explicit_detail_wins_over_the_tail():
     state = _state()
-    state.sink(
-        {"event": "fail", "gate": "a", "seconds": 1.0, "detail": "boom", "tail": "other\n"}
-    )
+    state.sink({"event": "fail", "gate": "a", "seconds": 1.0, "detail": "boom", "tail": "other\n"})
     assert {r.name: r for r in state.snapshot()}["a"].detail == "boom"
 
 
