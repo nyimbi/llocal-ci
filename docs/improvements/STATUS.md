@@ -12,6 +12,34 @@ does not go stale when the code catches up with it. Without this, the only way t
 "is D12 done" is to re-read `registry.py` — which is how a fixed defect gets re-fixed and a
 capability gets built twice.
 
+## Is the backlog empty?
+
+Asked mechanically on 2026-10-16, because "the last pass closed" is a statement about a
+pass and not about a backlog — each pass surfaces new defects, so the series can run
+forever while the queue behind it is already empty. The three documents were enumerated and
+cross-checked against each other and against the tree:
+
+| Claim | Count | Check |
+|---|---|---|
+| `FEATURES.md` ids | 50 | each has a row in this file, each row's module is on disk |
+| `ROADMAP.md` ids | 28 | each has a row here; 27 are also FEATURES ids, and the 28th is `D2 timeout integration` — a roadmap label for defect D2's scheduler half, not a 28th feature |
+| `DEFECTS.md` sections | 26 | all 26 status lines read `closed`; none deferred, none "open by choice" |
+| Construct citations in the rows | 56 live | every `module.py` `symbol` resolves, skipping rows marked `(deleted)` |
+| Test citations in the rows | 75 distinct | every `file.py::test_name` resolves to a function of that name |
+| Phase exit criteria | 7 | all seven `met` |
+
+Two extraction traps, both hit while building this, both instances of the same defect: the
+roadmap spells an item as a bullet (`- **B7 dependency graph**`) and the features list
+spells it as a bold heading (`**A1. ...**`), so a pattern written for one reported **0 of
+78** ids — and a checker that finds nothing must fail rather than report clean. Same for
+module citations: three rows write `` `cli.py --json` `` with a flag, so a pattern matching
+only `` `cli.py` `` read those rows as citing no module at all.
+
+What is *not* claimed: that no defect remains in the code. The claim is that the three
+registers that define this work are exhausted — every named item landed, every citation
+resolves, every exit criterion is met — so the next pass has to find its subject in the
+code rather than in the queue.
+
 ## Defects
 
 Phase 0's six fail-open paths are the ones that mattered: each made a gate report success
