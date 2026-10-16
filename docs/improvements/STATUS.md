@@ -227,26 +227,26 @@ suite against a deliberately broken copy — the canary discipline the tests the
 document. A row marked *none* in the Evidence column has no such command, and that is what
 the mark means.
 
-## The register re-checked (2026-10-15)
+## The register re-checked (2026-10-16)
 
 Every row above was re-read against the tree, and the two things a table like this
 can be wrong about were checked directly rather than trusted.
 
 **Every evidence artefact exists and runs.** All 38 test files named in the
-Evidence column exist, and all 60 named `test_file.py::test_name` ids resolve to a
-function of that name. Running exactly those 38 files gives **944 passed**; the
-whole suite is **956**. A table whose evidence cannot be found is a table that has
+Evidence column exist, and all 68 named `test_file.py::test_name` ids resolve to a
+function of that name. Running exactly those 38 files gives **952 passed**; the
+whole suite is **964**. A table whose evidence cannot be found is a table that has
 rotted; this one has not. (The first re-check, before the third pass below,
 counted 35 files and 38 ids; each re-check since has recounted from the table
 rather than incremented by hand, and every count has moved — which is the point
 of recounting. The whole-suite figure is the one number here that is *not*
-derived from the table, so it moves whenever any test is added anywhere; 956 is
-`944` plus the tests in files the register does not cite.
+derived from the table, so it moves whenever any test is added anywhere; 964 is
+`952` plus the tests in files the register does not cite.
 
 The fifth pass made that count mechanical, which is the only way it stays true:
 `scripts/ci_register.py` extracts the ids and the constructs from the table rows
 and *runs* the cited tests, so the figures above are its output rather than a
-hand count. It also reports the construct total — **54**, against the 57 ids —
+hand count. It also reports the construct total — **59**, against the 68 ids —
 which the paragraph used to omit. Running it found a citation I had written from
 memory (`runner.py` `run_project`; the function is `run_gates`), which is the
 whole argument for a register that a machine reads.)
@@ -546,3 +546,48 @@ makes the same kind of claim.
 says where a claim rests on reasoning. It is still misleading, because nothing
 in it marks which of its 26 findings the tool has since closed. The document
 that dates itself needs the closure recorded in the document that does not.
+
+### Seventh pass — the gate that declares what it reads
+
+The sixth pass widened the register gate to four documents. This one asked the
+question that widening raises and that no pass had asked: **does each gate
+declare the files it actually reads?** The register gate is the clearest case —
+it read one document while declaring one, and after the sixth pass it read four
+while its `touches` still named one, so an edit to any of the other three would
+have been answered from a cache key that never moved.
+
+`coverage.py` `undeclared_inputs` checks the two halves of a gate that are
+machine-readable: the file its own command runs, and the file its `falsify`
+proof mutates. It found a live defect immediately.
+
+| Where | What reported clean | Evidence | Commit |
+|---|---|---|---|
+| `ci.toml` gate `canary` | It runs `scripts/ci_canary.py` and declared `touches = ["src/**/*.py", "tests/test_canary.py"]`. Editing the gate's own script — the file that *is* the gate — selected nothing, and the run read clean. | `test_coverage.py::test_a_gate_whose_command_runs_a_script_it_does_not_declare` | `c072453` |
+| `ci.toml` gate `register` | Declared one document while reading four, after the sixth pass widened it. A stale green for the exact change the gate exists to catch. | `test_coverage.py::test_this_repos_own_config_declares_every_gate_input` | `c072453` |
+| `ci.toml` gate `tests` | It declares `pyproject.toml` and runs the whole suite, and `test_coverage.py` loads **this repo's own `ci.toml`** and asserts every gate declares what its command runs. So a `ci.toml` edit is an input to this gate, and it was declared in neither. `--touches` selected **zero** gates for a `ci.toml`-only diff and exited 0. | `test_coverage.py::test_the_tests_gate_declares_the_config_its_suite_reads` | `d06e525` |
+| `scripts/ci_register.py` `_check_constructs` | The search spanned `src/llocal_ci` and its `gates/` package only, so the first row to cite a construct in `scripts/` was reported as a missing file — a false alarm about correct content, which is how a checker teaches its operator to ignore it. | `test_register.py::test_a_construct_in_scripts_resolves` | `ddb61de` |
+
+The `tests` row was found by measurement, not by reading. Planted a gate in
+`ci.toml` that runs a script it does not declare, then ran `--touches HEAD`:
+"7 gate(s) unaffected", exit 0 — while `pytest tests/test_coverage.py` failed on
+that same tree. With `ci.toml` declared the same diff selects `tests`, which
+runs and exits 1. The reverse canary discriminates too: remove the declaration
+and the diff selects only `secrets` (via `**/*.toml`) and misses the failing
+suite entirely.
+
+What the seventh pass adds:
+
+**A gate's `touches` is a claim, and a claim nothing checks is a claim that
+rots.** The fifth pass found a gate the loader could not reach; the sixth found
+a gate scoped to one of four documents. This one found the declaration *inside*
+the gate — the list that decides whether the gate runs at all — checked by
+nothing, so a gate could under-declare and the only symptom would be a selection
+that quietly skipped it. The two halves now checked are the ones a machine can
+read; `proves` remains a sentence no script owns, and that remainder is stated
+rather than papered over.
+
+**The tool applied to itself is where the config defects are.** Every row in
+this table is a defect in `ci.toml`, not in `src/`. The tool's own logic was
+right — `affected()` and `globs.matches` both behaved correctly when probed
+directly — and the declaration was wrong. A gate that works and a config that
+tells it when to run are two different claims, and only the first had tests.
