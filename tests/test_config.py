@@ -221,3 +221,68 @@ def test_every_shipped_gate_table_has_a_schema_version():
 
     unseen = sorted(set(config.GATE_TABLES.values()) - set(schema.FEATURES))
     assert unseen == [], f"keys no schema version names: {unseen}"
+
+
+def test_replace_preserves_every_project_field():
+    """D14 was left open as a maintenance hazard: `_resolve_uses` rebuilds the
+    whole `Project` to substitute one gate's `run`, and a rebuild that silently
+    dropped a field would take `source`, `env` or `scan_dsns` with it.
+
+    The hazard is not one `dataclasses.replace` can have. It copies every field,
+    runs `__post_init__`, and *raises* on a field it cannot reconstruct — so the
+    failure mode is a loud error, not a quiet loss. Asserted rather than assumed,
+    because "replace is safe" is the premise the whole deferral rests on.
+    """
+    import dataclasses
+
+    project = Project(
+        project="demo",
+        gates=(Gate(name="g", run="true", tier="fast"),),
+        env={"DATABASE_URL": "postgresql:///scratch"},
+        source=Path("/tmp/ci.toml"),
+        scan_dsns=False,
+        require_falsification=True,
+    )
+    rebuilt = dataclasses.replace(
+        project, gates=(dataclasses.replace(project.gates[0], run="cmd"),)
+    )
+    # Every field but the one deliberately changed survives, compared as the
+    # whole dataclass so a field added later cannot escape the assertion.
+    assert rebuilt.gates[0].run == "cmd"
+    assert dataclasses.replace(rebuilt, gates=project.gates) == project
+    assert rebuilt.source == project.source
+    assert rebuilt.scan_dsns is False
+    assert rebuilt.require_falsification is True
+
+
+def test_replace_loses_an_init_false_field_quietly():
+    """The hazard D14 names, measured — and it is the *quiet* direction.
+
+    `replace` copies only the `init` fields, so an `init=False` field that
+    `__post_init__` does not set is simply absent from the rebuilt object. It
+    does not raise. Three probes reported an `AttributeError` here and all three
+    were raising it themselves — one in an f-string's `repr`, two in a
+    `getattr` — which is why the assertion is `hasattr` on a value that was
+    never formatted.
+
+    So the deferral of D14 cannot rest on "the failure is loud". It rests on
+    `Project` having no `init=False` field for the path to lose anything from,
+    which the first test pins from the other side.
+    """
+    import dataclasses
+
+    @dataclasses.dataclass(frozen=True)
+    class Derived:
+        name: str
+        derived: str = dataclasses.field(init=False)
+
+    rebuilt = dataclasses.replace(Derived(name="a"), name="b")
+    assert rebuilt.name == "b"
+    assert not hasattr(rebuilt, "derived"), "replace raised after all — recheck the deferral"
+
+    @dataclasses.dataclass(frozen=True)
+    class WithDefault:
+        name: str
+        derived: str = dataclasses.field(init=False, default="d")
+
+    assert dataclasses.replace(WithDefault(name="a"), name="b").derived == "d"

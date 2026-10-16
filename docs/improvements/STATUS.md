@@ -28,12 +28,12 @@ that was watched failing against the pre-fix code.
 | D6 missing secrets report read as clean | `gates/secrets.py` | `test_phase0.py::test_a_missing_scan_report_is_an_error_not_an_empty_result` | |
 | D7 missing capability binary crashes | `registry.py` | `test_phase0.py::test_a_gate_does_not_inherit_the_operators_credentials` | Probe, not exception. |
 | D8 `--only` applied twice | `cli.py` | `test_phase0.py::test_only_is_applied_in_exactly_one_place` | The dead second filter is gone. |
-| D9 `--only` precedence undocumented | `cli.py` `--only` help | — | Help now reads "whatever its tier (overrides --tier)". |
+| D9 `--only` precedence undocumented | `cli.py` `--only` help | `test_phase0.py::test_only_overrides_the_tier_and_the_help_says_so` | Help now reads "whatever its tier (overrides --tier)". |
 | D10 unsatisfied `needs` exits 1 | `runner.py` | `test_exits.py` | Resolved as exit **3** (`EXIT_NOTHING_VERIFIED`), reserving 1 for a gate that failed. |
 | D11 `--canary` does not canary the guard | `runner.py` `canary_guard` | `test_canary.py` | `--canary-guard` plants a protected DSN and asserts refusal. |
 | D12 `default_probe("db")` ignores the DSN | `registry.py` `db_target` | `test_registry.py::test_the_db_probe_uses_the_configured_dsn` | `db_target()` derives host and port from `DATABASE_URL`, falling back to `DEFAULT_DB_TARGET`. |
 | D13 tier is a closed enumeration | `config.py` `TIERS` | `test_config.py` | `--tier fast,security` composes; `default` still expands. |
-| D14 `dataclasses.replace` rebuilds `Project` | `cli.py` `_resolve_uses` | — | Left as-is deliberately: the audit itself calls it a maintenance note, not a defect. |
+| D14 `dataclasses.replace` rebuilds `Project` | `cli.py` `_resolve_uses` | `test_config.py::test_replace_preserves_every_project_field`, `::test_replace_loses_an_init_false_field_quietly` | Closed by verification: `replace` copies every field, runs `__post_init__`, and preserves `dict`/`Path`. It does **not** raise on an `init=False` field with no default — that field is silently absent, so the deferral rests on `Project` having no such field, not on the loss being loud. `_resolve_uses` has one call site. |
 | D15 no ordering, no parallelism | `schedule.py`, `runner.py` | `test_schedule.py`, `test_runner.py` | `depends_on` + bounded pool + leases. |
 | D16 no structured output | `cli.py` `--json`, `--events` | `test_phase0.py::test_the_json_form_carries_every_result` | |
 | D17 no run history | `history.py`, `runner.py` | `test_history.py` | Per-run directories; a failing run's log survives the re-run. |
@@ -233,20 +233,21 @@ Every row above was re-read against the tree, and the two things a table like th
 can be wrong about were checked directly rather than trusted.
 
 **Every evidence artefact exists and runs.** All 38 test files named in the
-Evidence column exist, and all 75 named `test_file.py::test_name` ids resolve to a
-function of that name. Running exactly those 38 files gives **960 passed**; the
-whole suite is **972**. A table whose evidence cannot be found is a table that has
-rotted; this one has not. (The first re-check, before the third pass below,
+Evidence column exist, and all 77 cited `test_file.py::test_name` ids resolve to
+a function of that name — 75 distinct tests, since two rows cite an id another
+row already cites. Running exactly those 38 files gives **962 passed**; the
+whole suite is **974**. A table whose evidence cannot be found is a table that
+has rotted; this one has not. (The first re-check, before the third pass below,
 counted 35 files and 38 ids; each re-check since has recounted from the table
 rather than incremented by hand, and every count has moved — which is the point
 of recounting. The whole-suite figure is the one number here that is *not*
-derived from the table, so it moves whenever any test is added anywhere; 972 is
-`960` plus the tests in files the register does not cite.
+derived from the table, so it moves whenever any test is added anywhere; 974 is
+`962` plus the tests in files the register does not cite.
 
 The fifth pass made that count mechanical, which is the only way it stays true:
 `scripts/ci_register.py` extracts the ids and the constructs from the table rows
 and *runs* the cited tests, so the figures above are its output rather than a
-hand count. It also reports the construct total — **69**, against the 75 ids —
+hand count. It also reports the construct total — **69**, against the 77 ids —
 which the paragraph used to omit. Running it found a citation I had written from
 memory (`runner.py` `run_project`; the function is `run_gates`), which is the
 whole argument for a register that a machine reads.)

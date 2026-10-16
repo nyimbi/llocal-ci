@@ -305,7 +305,13 @@ means, and the day one changes the other is silently wrong. Delete one.
 
 ### D9. `--only` on a gate outside the tier still runs it — probably intended, undocumented
 
-> **Status (2026-10-16):** open by choice, not overlooked. Help now reads "whatever its tier (overrides --tier)".
+> **Status (2026-10-16):** closed. The row asked for the precedence to be stated in the help
+> string; it is stated in the help (`--only ONLY  run one gate by name, whatever its tier
+> (overrides --tier)`), in the README (`--only <name>` replaces the tier selection entirely,
+> so it runs a gate of any tier — the two flags do not compose), and the behaviour is pinned
+> beside it. It read "open by choice" while its own status line recorded the fix as landed —
+> a row that contradicts itself is one no reader can act on. Evidence:
+> `test_phase0.py::test_only_overrides_the_tier_and_the_help_says_so`.
 
 `cli.py:85-90` replaces the tier selection entirely, so `--only <a11y-gate>` runs an a11y
 gate under `--tier fast`. That is defensible and useful, but the help text (`cli.py:54`)
@@ -358,7 +364,20 @@ there is no expression. This is a closed enumeration where an expression is need
 
 ### D14. `Gate` is frozen but `Project.gates` is replaced by `dataclasses.replace` twice
 
-> **Status (2026-10-16):** open by choice, not overlooked. Left as-is deliberately: the audit itself calls it a maintenance note, not a defect.
+> **Status (2026-10-16):** closed by verification, on a narrower reason than the first draft
+> of this row gave. `dataclasses.replace` copies every field, runs `__post_init__`, and
+> preserves `dict` and `Path` fields — measured, and asserted in
+> `test_config.py::test_replace_preserves_every_project_field`. What it does **not** do is
+> raise on a field it cannot reconstruct: an `init=False` field with no default is silently
+> **absent** from the rebuilt object, and the `AttributeError` surfaces only when something
+> touches the missing attribute. (The first draft of this row claimed the loss was loud. It
+> is not; three probes appeared to confirm the claim and every one of them was raising the
+> `AttributeError` itself, in a `repr` or a `getattr`.) So the deferral does not rest on
+> "a loss would be loud" — it rests on `Project` having no `init=False` field for the path
+> to lose anything from, pinned in `test_config.py::test_replace_loses_an_init_false_field_quietly`.
+> `_resolve_uses` is called at exactly one site, so there is no second caller whose
+> expectations the rebuild could diverge from. Left as-is because there is nothing to fix —
+> the row is closed rather than deferred, and closed on the reason that holds.
 
 `_resolve_uses` (`cli.py:24-39`) rebuilds the whole `Project` to substitute `run`. The
 frozen-ness is doing no work here and the rebuild loses nothing today; it is a maintenance

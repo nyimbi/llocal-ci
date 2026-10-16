@@ -229,9 +229,13 @@ resolves them in, and the only way to know that form is to test it against the d
 **E32. Guard the DSNs a gate *discovers*, not only those exported.** A gate's own config
 files and `.env` files are scanned for DSN-shaped strings and checked. *Mechanism:* pre-run
 scan of tracked config files for connection-string patterns, reusing `guard_dsn`.
-*Lift:* closes the residual hole in D1/D30 — the DSN hardcoded in a test module is exactly
+*Lift:* closes the residual hole in D1 — the DSN hardcoded in a test module is exactly
 the path that bypasses an environment guard. This is the "grep the source for the DSN too"
-lesson made mechanical.
+lesson made mechanical. (This cited `D1/D30`; the audit defines D1–D26 and never defines a
+D30. The second half of the claim is real and lives in `ROADMAP.md` as E32's own exit
+criterion — "a DSN hardcoded in a test module is refused before the gate runs" — so the
+label pointed at nothing while the substance was recorded one document away. A citation to
+a finding that does not exist is worse than no citation: it reads as load-bearing.)
 
 **E33. Gate sandboxing by declared capability.** A gate declares what it needs (`fs:write`,
 `net`, `docker`); the runner enforces it (`sandbox-exec` on macOS, `bubblewrap` on Linux).
