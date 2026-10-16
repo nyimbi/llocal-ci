@@ -588,3 +588,25 @@ def test_this_repos_own_config_declares_every_gate_input():
 
     root = Path(__file__).resolve().parent.parent
     assert undeclared_inputs(load(root / "ci.toml").gates) == []
+
+
+def test_the_tests_gate_declares_the_config_its_suite_reads():
+    """A gate that reads a file is not a gate that declares it.
+
+    The suite loads this repo's own `ci.toml` — the test above does, by
+    construction — so an edit to that file can fail the `tests` gate. It is an
+    input in the same sense `pyproject.toml` is, and it was declared in
+    neither: a `ci.toml`-only diff selected no gate at all and the run read
+    clean on a tree whose suite fails.
+
+    Asserted against the live config rather than a fixture, because the claim
+    is about *this* file: the defect is a declaration that is correct for every
+    project except the one that ships the tool.
+    """
+    from llocal_ci.config import load
+    from llocal_ci.globs import matches
+
+    root = Path(__file__).resolve().parent.parent
+    gate = load(root / "ci.toml").by_name("tests")
+    assert "ci.toml" in gate.touches
+    assert matches("ci.toml", gate.touches)

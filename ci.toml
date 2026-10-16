@@ -52,7 +52,12 @@ tier = "default"
 falsify = { file = "tests/test_config.py", find = 'assert project.project == "demo"', replace = 'assert project.project == "not-demo"' }
 proves = "the suite passes, including the tests that prove the guards can fail"
 needs = []
-touches = ["src/**/*.py", "tests/**/*.py", "pyproject.toml"]
+# `ci.toml` is an input, not just this gate's own configuration.
+# `test_coverage.py::test_this_repos_own_config_declares_every_gate_input` reads
+# *this file* and asserts every gate declares what its command runs, so an edit
+# here can fail the suite. Without it in `touches`, `--touches` selected no gate
+# for a `ci.toml`-only diff and the run read clean on a tree whose suite fails.
+touches = ["src/**/*.py", "tests/**/*.py", "pyproject.toml", "ci.toml"]
 resource = "cpu"
 timeout = 300
 exits = [0, 1]
