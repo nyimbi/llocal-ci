@@ -233,20 +233,20 @@ Every row above was re-read against the tree, and the two things a table like th
 can be wrong about were checked directly rather than trusted.
 
 **Every evidence artefact exists and runs.** All 38 test files named in the
-Evidence column exist, and all 74 named `test_file.py::test_name` ids resolve to a
-function of that name. Running exactly those 38 files gives **959 passed**; the
-whole suite is **971**. A table whose evidence cannot be found is a table that has
+Evidence column exist, and all 75 named `test_file.py::test_name` ids resolve to a
+function of that name. Running exactly those 38 files gives **960 passed**; the
+whole suite is **972**. A table whose evidence cannot be found is a table that has
 rotted; this one has not. (The first re-check, before the third pass below,
 counted 35 files and 38 ids; each re-check since has recounted from the table
 rather than incremented by hand, and every count has moved — which is the point
 of recounting. The whole-suite figure is the one number here that is *not*
-derived from the table, so it moves whenever any test is added anywhere; 971 is
-`959` plus the tests in files the register does not cite.
+derived from the table, so it moves whenever any test is added anywhere; 972 is
+`960` plus the tests in files the register does not cite.
 
 The fifth pass made that count mechanical, which is the only way it stays true:
 `scripts/ci_register.py` extracts the ids and the constructs from the table rows
 and *runs* the cited tests, so the figures above are its output rather than a
-hand count. It also reports the construct total — **68**, against the 74 ids —
+hand count. It also reports the construct total — **69**, against the 75 ids —
 which the paragraph used to omit. Running it found a citation I had written from
 memory (`runner.py` `run_project`; the function is `run_gates`), which is the
 whole argument for a register that a machine reads.)
