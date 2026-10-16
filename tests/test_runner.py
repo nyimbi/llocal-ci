@@ -12,6 +12,7 @@ from pathlib import Path
 
 from llocal_ci.config import Gate, Project
 from llocal_ci.registry import decide
+from llocal_ci.requires import Requirement
 from llocal_ci.runner import Run, run_gates
 
 
@@ -289,6 +290,62 @@ def test_the_sink_receives_events_even_without_events_flag(tmp_path):
         sink=seen.append,
     )
     assert [e["event"] for e in seen] == ["start", "pass"]
+
+
+def test_a_cached_gate_reaches_the_sink(tmp_path):
+    """A cache hit is a *result*, and a subscriber that never hears about it
+    shows the gate as still running.
+
+    This is the case the test above could not see: it uses a gate that passes,
+    so it never enters the cached branch — and three `_emit` sites in
+    `execute_gate` omitted `sink=sink`, so a cache hit reached `--events` on
+    stdout and nothing else. Measured before the fix, a second run's sink
+    received `[]` and the live view's footer read "0/1 done" on a finished run.
+
+    A second run is the only way to reach it: the cache is keyed on the inputs
+    `touches` declares, so a gate that declares none is never served from it.
+    """
+    (tmp_path / "thing.txt").write_text("hello")
+    gate = Gate(name="a", run="true", tier="fast", touches=("thing.txt",))
+    project = _project(tmp_path, (gate,))
+    decisions = decide((gate,), probe=lambda _: True)
+
+    first: list[dict] = []
+    run_gates(project, decisions, run_dir=tmp_path / "runs", sink=first.append)
+    assert [e["event"] for e in first] == ["start", "pass"], "the first run must not be cached"
+
+    second: list[dict] = []
+    run = run_gates(project, decisions, run_dir=tmp_path / "runs", sink=second.append)
+    assert [r.status for r in run.results] == ["CACHED"], "the second run must be a cache hit"
+    assert [e["event"] for e in second] == ["cached"], (
+        "the cached event did not reach the sink — a live view would show this "
+        "gate as pending forever, and the footer would count it as unfinished"
+    )
+
+
+def test_an_unmet_requirement_reaches_the_sink(tmp_path):
+    """The other sink-less site. A gate refused for an unmet requirement emits
+    `fail`, and a live view that never hears it shows a run that has a failure
+    in it as still running."""
+    gate = Gate(
+        name="a",
+        run="true",
+        tier="fast",
+        requires=(Requirement(repo="../absent", gate="types", sha="deadbeef"),),
+    )
+    seen: list[dict] = []
+    run_gates(
+        _project(tmp_path, (gate,)),
+        decide((gate,), probe=lambda _: True),
+        run_dir=tmp_path / "runs",
+        sink=seen.append,
+    )
+    assert [e["event"] for e in seen] == ["fail"], seen
+    # The event carries the requirement's own reason; the "unmet requirement —"
+    # prefix is added by the terminal line, not by the event. Asserted on what
+    # the event actually holds rather than on the sentence the operator reads.
+    assert "is not a directory" in seen[0]["detail"]
+    assert seen[0]["requires"], "the event should carry the resolved evidence"
 
 
 def test_the_fail_event_carries_the_log_tail(tmp_path):

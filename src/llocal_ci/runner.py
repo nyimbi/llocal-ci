@@ -1019,6 +1019,7 @@ def execute_gate(
                     "detail": detail,
                     "requires": resolved,
                 },
+                sink=sink,
             )
             return Result(
                 gate.name,
@@ -1042,6 +1043,7 @@ def execute_gate(
             _emit(
                 events,
                 {"event": "cached", "gate": gate.name, "status": hit.status, "from": hit.when},
+                sink=sink,
             )
             return Result(
                 gate.name,
@@ -1102,6 +1104,7 @@ def execute_gate(
         _emit(
             events,
             {"event": "retry", "gate": gate.name, "attempt": attempts, "detail": first_failure},
+            sink=sink,
         )
     elapsed = time.monotonic() - started
     if attempts > 1 and returncode == 0:
