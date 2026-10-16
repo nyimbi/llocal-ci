@@ -200,7 +200,14 @@ def test_serve_does_not_run_the_gates(tmp_path, monkeypatch):
     assert not (repo / "ran.txt").exists(), "--serve executed a gate"
 
 
-def test_serve_refuses_a_non_loopback_host(tmp_path, capsys):
+def test_serve_refuses_a_non_loopback_host(tmp_path, monkeypatch, capsys):
+    """Refused before anything binds, so the flag cannot publish the run.
+
+    Stubbed like the pair-refusal test, and for the same reason: with the guard
+    removed this does not fail, it *serves* — `0.0.0.0` binds, `serve_forever`
+    blocks, and the canary hangs instead of reporting the defect.
+    """
+    monkeypatch.setattr("llocal_ci.web.Server.serve_forever", _bind_and_stop)
     repo = _repo(tmp_path)
     code = main(
         [
