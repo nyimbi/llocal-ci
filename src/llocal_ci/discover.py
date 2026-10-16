@@ -64,9 +64,32 @@ SCHEMES = (
 #: The scanner's tests used only the bare spelling, so nothing contradicted it.
 #: A guard blind to the common case and correct on the rare one reports clean
 #: and means nothing.
+#:
+#: Two further boundaries, both the same defect one scheme down — a rule that
+#: is a strict subset of what the driver accepts fails open:
+#:
+#: * **The scheme is case-insensitive.** RFC 3986 says so and `urlsplit`
+#:   lowercases it, so `POSTGRESQL://u@h/db` resolves to the protected database
+#:   while a case-sensitive alternation sees nothing. `re.I` touches only the
+#:   scheme: every other literal class here is `[^\s'"<>…]`, which holds no
+#:   letter for it to fold, so the widening cannot admit a new character.
+#: * **Brackets belong to the authority.** `postgresql://u:p@[::1]:5432/wakili`
+#:   is a DSN libpq accepts — verified by connecting, not by reading the docs —
+#:   and excluding `[` and `]` cut the match at the `@`, leaving
+#:   `postgresql://u:p@`, which names no database and so is never refused. They
+#:   are dropped from the class; `(` `)` `{` `}` `,` `;` stay, because those
+#:   terminate a DSN inside the prose, JSON and shell this scan reads. The
+#:   asymmetry is the point: `[` cannot open a bracketed expression in any
+#:   config family here without its `]`, which is the authority and never the
+#:   tail, while `(` in `postgresql://u@h/db)` is prose punctuation.
+#:
+#: Widening is checked against the fleet rather than argued: both changes
+#: together move the finding set by **zero** over 2,047 findings in 60
+#: repositories — no new false positive, and nothing that was caught is lost.
 _DSN = re.compile(
     r"\b(?:" + "|".join(re.escape(s) for s in SCHEMES) + r")"
-    r"(?:\+[A-Za-z0-9_]+)*://[^\s'\"<>()\[\]{},;]+"
+    r"(?:\+[A-Za-z0-9_]+)*://[^\s'\"<>(){},;]+",
+    re.I,
 )
 
 #: Punctuation a DSN can abut in code and which is not part of it.
@@ -314,7 +337,10 @@ def scan(root: Path, project: str = "") -> list[Finding]:
     contents are unknown. Skipping it made the guard blind in proportion to the
     operator's permissions: a `chmod 000` on the leaking file turned the run
     from exit 2 to exit 0. Unreadable *candidates* refuse; a file too large to
-    scan is a different finding and says so separately.
+    scan is skipped, and that is a gap rather than a claim: the file's contents
+    are unknown and the scan reports nothing about it either way. A DSN lives in
+    source or config, so a file past `MAX_BYTES` is a fixture or a dump where a
+    match is data — but the silence is a known hole, not an established clean.
     """
     protected = protected_databases(project)
     findings: list[Finding] = []

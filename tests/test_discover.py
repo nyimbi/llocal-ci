@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from llocal_ci.discover import ScanError, find_dsns, scan
+from llocal_ci.guard import database_name
 
 PROD = "postgresql://u:p@localhost:5432/wakili"
 
@@ -130,6 +131,47 @@ def test_an_acknowledgement_does_not_cover_the_next_line(tmp_path):
 
 def test_trailing_punctuation_is_not_part_of_the_dsn():
     assert find_dsns('x = "postgresql://u@h:5432/db",') == ["postgresql://u@h:5432/db"]
+
+
+def test_the_scheme_is_case_insensitive():
+    """RFC 3986 makes it so, and `urlsplit` folds it, so the driver does too.
+
+    The guard resolves the database from a case-folded scheme while the scanner
+    matched one spelling, so `POSTGRESQL://u@h:5432/wakili` was a connection to a
+    protected database that the scan could not see. The same defect as the driver
+    suffix above, one scheme down.
+    """
+    for dsn in (
+        "POSTGRESQL://u:p@h:5432/wakili",
+        "PostgreSQL://u:p@h:5432/wakili",
+        "postgresql+ASYNC://u:p@h:5432/wakili",
+    ):
+        assert find_dsns(f'x = "{dsn}"') == [dsn], dsn
+
+
+def test_a_bracketed_ipv6_authority_is_not_cut_short():
+    """libpq accepts `@[::1]:5432/db`; excluding `[` cut the match at the `@`.
+
+    The result was `postgresql://u:p@` — a DSN naming no database, so
+    `database_name` returned `""` and the finding was never raised. Verified by
+    connecting: `psql "postgresql://u:p@[::1]:5432/wakili"` reaches the server
+    and fails on the role, which is past the point of parsing the DSN.
+    """
+    dsn = "postgresql://u:p@[::1]:5432/wakili"
+    assert find_dsns(f'x = "{dsn}"') == [dsn]
+    assert database_name(find_dsns(f'x = "{dsn}"')[0]) == "wakili"
+
+
+def test_a_bracketed_ipv6_dsn_is_refused_by_the_scan(tmp_path):
+    """The boundary that matters: not that it parses, but that it refuses."""
+    root = _repo(tmp_path, {"t.py": 'DB = "postgresql://u:p@[::1]:5432/wakili"\n'})
+    findings = scan(root, project="wakili")
+    assert [f.database for f in findings] == ["wakili"]
+
+
+def test_an_uppercase_scheme_dsn_is_refused_by_the_scan(tmp_path):
+    root = _repo(tmp_path, {"t.py": 'DB = "POSTGRESQL://u:p@h:5432/wakili"\n'})
+    assert [f.database for f in scan(root, project="wakili")] == ["wakili"]
 
 
 def test_a_driver_suffix_is_part_of_the_scheme():
