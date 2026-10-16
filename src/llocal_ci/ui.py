@@ -44,6 +44,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TextIO
 
+from .live import Row, RunState, last_line
 from .runner import SLOW_FRACTION
 
 #: How often the clock-driven redraw happens. Fast enough that a stuck gate's
@@ -80,36 +81,6 @@ def _elapsed(seconds: float) -> str:
     return f"{minutes}m{rest:02d}s"
 
 
-def _last_line(tail: object) -> str:
-    """The last non-blank line of a gate's log tail, or nothing.
-
-    The row shows one line, so the whole tail cannot go on it. The last line is
-    the one that usually names the failure — an assertion, an error, a traceback
-    terminator — and it is more useful than the first, which for a test run is
-    the banner. `redact_log` has already run upstream, so this never widens what
-    reaches the screen.
-    """
-    if not isinstance(tail, str):
-        return ""
-    for line in reversed(tail.splitlines()):
-        if line.strip():
-            return line.strip()
-    return ""
-
-
-@dataclass
-class _Row:
-    """One gate's live state. Mutated by the run's threads, read by the ticker."""
-
-    name: str
-    command: str
-    status: str = "pending"
-    started: float | None = None
-    seconds: float = 0.0
-    detail: str = ""
-    timeout: float | None = None
-
-
 @dataclass
 class Live:
     """A live per-gate view, drawn from the event stream on a clock.
@@ -117,6 +88,10 @@ class Live:
     `stream` is where the frames are written; it must be a terminal. `gates` is
     the ordered `(name, command)` list, so the display order is the declaration
     order and does not shuffle as gates start.
+
+    The state itself lives in a `RunState`, shared with every other renderer of
+    the same events. This class owns only what is specific to a terminal: the
+    frame, the control codes, and the redraw clock.
     """
 
     gates: list[tuple[str, str]]
@@ -125,9 +100,7 @@ class Live:
     clock: object = time.monotonic
     title: str = ""
 
-    _rows: dict[str, _Row] = field(default_factory=dict, init=False)
-    _order: list[str] = field(default_factory=list, init=False)
-    _lock: threading.Lock = field(default_factory=threading.Lock, init=False)
+    _state: RunState = field(default=None, init=False)  # type: ignore[assignment]
     _stop: threading.Event = field(default_factory=threading.Event, init=False)
     _thread: threading.Thread | None = field(default=None, init=False)
     _drawn: int = field(default=0, init=False)
@@ -142,8 +115,7 @@ class Live:
                 "`--ui` (the run already prints a line per gate), or redirect "
                 "stdout and leave the view on the terminal."
             )
-        self._order = [name for name, _ in self.gates]
-        self._rows = {name: _Row(name=name, command=command) for name, command in self.gates}
+        self._state = RunState(gates=self.gates, clock=self.clock)
 
     # ── lifecycle ───────────────────────────────────────────────────────────
 
@@ -194,61 +166,20 @@ class Live:
     # ── the event sink ──────────────────────────────────────────────────────
 
     def sink(self, event: dict) -> None:
-        """Consume one runner event. The runner calls this instead of printing.
+        """Consume one runner event, then redraw.
 
-        Unknown event kinds are ignored rather than refused: the runner may grow
-        an event this view does not know, and a live view that crashed a run for
-        that reason would be the tail wagging the dog. The gate's state simply
-        does not change.
+        The reduction itself is `RunState.sink` — shared with every other
+        renderer, so a view cannot drift from the others about what an event
+        means. What is local to this class is the redraw: the terminal is
+        repainted on arrival, and the clock keeps repainting it after.
         """
-        kind = str(event.get("event") or "")
-        name = str(event.get("gate") or "")
-        with self._lock:
-            row = self._rows.get(name)
-            if row is None:
-                # An event for a gate this view was not built with. Recorded
-                # rather than dropped, so the count in the footer stays honest.
-                row = _Row(name=name, command="")
-                self._rows[name] = row
-                self._order.append(name)
-            if kind == "start":
-                row.status = "running"
-                row.started = self._now()
-                row.timeout = event.get("timeout")
-                if event.get("command"):
-                    row.command = str(event["command"])
-            elif kind == "pass":
-                row.status = "PASS"
-                row.started = None
-                row.seconds = float(event.get("seconds") or 0.0)
-            elif kind == "fail":
-                row.status = "FAIL"
-                row.started = None
-                row.seconds = float(event.get("seconds") or row.seconds)
-                row.detail = str(event.get("detail") or _last_line(event.get("tail")))
-            elif kind == "skip":
-                row.status = "SKIP"
-                row.detail = str(event.get("reason") or "")
-            elif kind == "cached":
-                row.status = "CACHED"
-                row.started = None
-                row.detail = str(event.get("status") or "")
-            elif kind == "flaky":
-                row.status = "FLAKY"
-                row.started = None
-                row.detail = f"attempt {event.get('attempts')}"
-            elif kind == "unstable":
-                row.status = "UNSTABLE"
-                row.started = None
-                row.seconds = float(event.get("seconds") or 0.0)
-            elif kind == "retry":
-                row.detail = str(event.get("detail") or "")
+        self._state.sink(event)
         self._draw()
 
     # ── drawing ─────────────────────────────────────────────────────────────
 
     def _now(self) -> float:
-        return float(self.clock())  # type: ignore[operator]
+        return self._state.now()
 
     def _tick(self) -> None:
         while not self._stop.wait(self.interval):
@@ -260,12 +191,11 @@ class Live:
         Separated from the drawing so a test can read what would be on screen
         without a terminal, and so the redraw path has exactly one renderer.
         """
-        with self._lock:
-            rows = [self._rows[name] for name in self._order if name in self._rows]
-            now = self._now()
-            header = self.title
-            body = [self._line(row, now, width) for row in rows]
-            footer = self._footer(rows)
+        rows = self._state.snapshot()
+        now = self._now()
+        header = self.title
+        body = [self._line(row, now, width) for row in rows]
+        footer = self._footer(rows)
         out = []
         if header:
             out.append(header[:width])
@@ -273,7 +203,7 @@ class Live:
         out.append(footer[:width])
         return out
 
-    def _line(self, row: _Row, now: float, width: int) -> str:
+    def _line(self, row: Row, now: float, width: int) -> str:
         if row.started is not None:
             shown = now - row.started
         else:
@@ -295,7 +225,12 @@ class Live:
         if len(name) > _NAME_WIDTH:
             name = name[: _NAME_WIDTH - 1] + "…"
         prefix = f"  {status:<{_STATUS_WIDTH}} {elapsed:>{_ELAPSED_WIDTH}}  {name:<{_NAME_WIDTH}}"
-        detail = row.detail or (row.command if row.status == "running" else "")
+        # The row shows one line, so a failure with no explicit detail falls back
+        # to the last line of its log — the one that usually names the failure,
+        # where the first is a banner. `redact_log` has already run upstream, so
+        # this never widens what reaches the screen. The state keeps the whole
+        # tail; collapsing it is this renderer's decision, not the reducer's.
+        detail = row.detail or last_line(row.tail) or (row.command if row.status == "running" else "")
         room = width - len(prefix) - 2
         if room > 0 and detail:
             detail = detail.replace("\n", " ")
@@ -304,7 +239,7 @@ class Live:
             return f"{prefix}  {detail}"
         return prefix.rstrip()
 
-    def _footer(self, rows: list[_Row]) -> str:
+    def _footer(self, rows: list[Row]) -> str:
         counts: dict[str, int] = {}
         for row in rows:
             counts[row.status.upper()] = counts.get(row.status.upper(), 0) + 1
