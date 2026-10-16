@@ -193,3 +193,60 @@ class RunState:
         rows = self.snapshot()
         finished = sum(1 for r in rows if r.status.upper() not in ("RUNNING", "PENDING"))
         return finished, len(rows)
+
+    @classmethod
+    def from_manifest(cls, data: dict, clock: object = time.monotonic) -> RunState:
+        """A finished run's state, from its manifest.
+
+        The same `Row` shape a live run produces, so a view has one document to
+        render whether the run is in flight or was recorded last week. Two shapes
+        for "a run" is how a front end grows two code paths and then two bugs,
+        and the two sources genuinely differ: a live run has events and no
+        manifest — `write_manifest` runs only after the gates finish — while a
+        recorded run has a manifest and no events left to reduce.
+
+        `tail` is deliberately left empty. A manifest records a *path* to each
+        gate's log, and reading every log here would make this document O(history)
+        in bytes for a page that shows one line per gate; the log route reads the
+        one that was asked for.
+        """
+        from .history import gate_rows
+
+        state = cls(clock=clock)
+        for entry in gate_rows(data):
+            name = str(entry.get("name"))
+            row = Row(
+                name=name,
+                command=str(entry.get("command") or ""),
+                status=str(entry.get("status") or "pending"),
+                seconds=float(entry.get("seconds") or 0.0),
+                detail=str(entry.get("detail") or entry.get("reason") or ""),
+                timeout=entry.get("timeout"),
+            )
+            state._rows[name] = row
+            state._order.append(name)
+        return state
+
+    def as_dict(self) -> dict:
+        """The state as a document, for a poller.
+
+        `started` is not published: it is a raw `time.monotonic` value, which
+        means nothing outside this process and would be read as a timestamp by
+        anything that saw it. `elapsed` is what a reader wants and it is derived
+        here, against this process's clock.
+        """
+        return {
+            "gates": [
+                {
+                    "name": row.name,
+                    "command": row.command,
+                    "status": row.status,
+                    "seconds": round(self.elapsed(row), 3),
+                    "detail": row.detail,
+                    "timeout": row.timeout,
+                }
+                for row in self.snapshot()
+            ],
+            "done": self.done()[0],
+            "total": self.done()[1],
+        }

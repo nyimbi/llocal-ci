@@ -357,6 +357,7 @@ class Run:
                     "cached_from": r.cached_from,
                     "quarantined_until": r.quarantined_until,
                     "contract_breach": r.contract_breach,
+                    "cancelled": r.cancelled,
                     "inputs": r.inputs,
                     "requirements": r.requirements,
                     "log": str(r.log) if r.log else None,

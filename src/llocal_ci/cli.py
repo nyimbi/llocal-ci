@@ -375,6 +375,23 @@ _NOTES: dict[str, str] = {
         "stdin while this is on, because the view is reading the terminal and the "
         "two would otherwise race for the operator's keys."
     ),
+    "--serve": (
+        "Serves the recorded runs, read-only, and blocks until Ctrl-C — which is a "
+        "clean stop and exits 0. No authentication: the server binds loopback and "
+        "that is the whole boundary, so `--serve-host` refuses anything but a "
+        "loopback address rather than publishing every gate's log to a network. "
+        "Logs are redacted and escaped exactly as `--report` does it, and the "
+        "document is self-contained — no CDN, no font, no fetch — because a local "
+        "tool has to work on the machine with no network."
+    ),
+    "--serve-live": (
+        "Runs the gates and serves them while they run, then exits with the run's "
+        "own code. It exits when the run ends rather than staying up: a wrapper "
+        "reading `$?` would otherwise block forever on a verdict that was settled "
+        "the moment the last gate finished. It executes the project's gates, so it "
+        "passes through the trust check like any other run — unlike `--serve`, "
+        "which only reads."
+    ),
     "--report": (
         "One self-contained HTML file: no stylesheet link, no font, no CDN, no "
         "script — a CI artifact is read years after it was written, which is "
@@ -825,6 +842,33 @@ def _parser() -> argparse.ArgumentParser:
         help="like --ui, and drive it: q quit the view, space pause, enter expand "
         "the selected gate's log, j/k select, c cancel the run (needs a tty on stdin)",
     )
+    groups["Output"].add_argument(
+        "--serve",
+        nargs="?",
+        const=0,
+        type=int,
+        default=None,
+        metavar="PORT",
+        help="serve the recorded runs in a browser and block until Ctrl-C "
+        "(default: an ephemeral port, printed)",
+    )
+    groups["Output"].add_argument(
+        "--serve-live",
+        nargs="?",
+        const=0,
+        type=int,
+        default=None,
+        metavar="PORT",
+        help="run the gates, serve them live in a browser, and exit with the "
+        "run's code when they finish",
+    )
+    groups["Output"].add_argument(
+        "--serve-host",
+        default="127.0.0.1",
+        metavar="HOST",
+        help="the address to bind for --serve/--serve-live (loopback only: the "
+        "server has no authentication)",
+    )
     groups["Help"].add_argument(
         "--help-all",
         action="store_true",
@@ -862,6 +906,27 @@ def _manifest_path(argument: str, run_dir: Path) -> Path | None:
     return given if given.is_file() else None
 
 
+def _fanout(*sinks: object) -> object:
+    """One sink that feeds several, or `None` when there are none.
+
+    `run_gates` takes one `sink`, and giving it a second parameter would be a
+    second contract for the same event — which is exactly the shape of the
+    defect this exists to avoid: `_emit` grew a `sink` argument and three of its
+    twelve call sites forgot it. One argument, several consumers.
+    """
+    live = [s for s in sinks if s is not None]
+    if not live:
+        return None
+    if len(live) == 1:
+        return live[0]
+
+    def fan(event: dict) -> None:
+        for sink in live:
+            sink(event)  # type: ignore[operator]
+
+    return fan
+
+
 def main(argv: list[str] | None = None) -> int:
     # Line-buffered: a full run takes many minutes and its progress is the
     # point. Python block-buffers stdout when it is not a tty, so redirecting a
@@ -893,6 +958,19 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print(found)
         return 0
+
+    # Refused rather than resolved by precedence. `--serve` reads a recorded run
+    # and `--serve-live` runs the gates, so asking for both asks one process to
+    # be two servers on two ports it was given one of. Picking a winner would
+    # silently drop a flag the operator typed; the refusal names which pair
+    # conflicts, like every other bad invocation here (exit 2).
+    if args.serve is not None and args.serve_live is not None:
+        print(
+            "--serve and --serve-live cannot both be given: --serve reads the runs "
+            "already recorded, --serve-live runs the gates and serves them. Pick one.",
+            file=sys.stderr,
+        )
+        return 2
 
     if args.keygen:
         # Before the config is read: minting a key is a fact about this machine,
@@ -1079,6 +1157,11 @@ def main(argv: list[str] | None = None) -> int:
         or args.attribute is not None
         or args.timeouts
         or args.blame
+        # `--serve` only reads the run directory and serves it; it executes
+        # nothing. `--serve-live` is deliberately *not* here: it runs the
+        # project's gates, so it goes through the trust check like any other
+        # run, for the reason stated at `--observe` below.
+        or args.serve is not None
     )
     # `--mutate` is in that list for the trust check, which it skips because it
     # never runs the project's gates as declared — but it still writes its
@@ -1433,6 +1516,21 @@ def main(argv: list[str] | None = None) -> int:
         destination = None if args.report == "-" else Path(args.report)
         return write_report(run_dir, args.run_id, destination)
 
+    if args.serve is not None:
+        from .web import Server, WebError
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        try:
+            live_server = Server(run_dir=run_dir, host=args.serve_host, port=args.serve)
+        except WebError as exc:
+            print(f"serve error: {exc}", file=sys.stderr)
+            return 2
+        # The URL always, and not only for an ephemeral port: with no default
+        # port a reader who is not told where to look has no way to find it.
+        print(f"serving {run_dir} at {live_server.url} — Ctrl-C to stop")
+        live_server.serve_forever()
+        return 0
+
     if args.cost:
         from .cost import measure
         from .cost import report as cost_report
@@ -1668,6 +1766,33 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ui error: {exc}", file=sys.stderr)
             return 2
 
+    # The web view, when asked for. Same rule as the terminal one: built before
+    # the banner so a bad bind address exits 2 without a header for a run that
+    # will not happen. It is stopped in an outer `finally` rather than in the
+    # run's own, so the port is released on every path out of `main` *and* the
+    # server outlives the last gate — see the note there.
+    web_server = None
+    web_state = None
+    if args.serve_live is not None:
+        from .live import RunState
+        from .web import Server, WebError
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        web_state = RunState(gates=[(g.name, g.run) for g in gates])
+        try:
+            web_server = Server(
+                run_dir=run_dir,
+                state=web_state,
+                title=project.project,
+                host=args.serve_host,
+                port=args.serve_live,
+            )
+        except WebError as exc:
+            print(f"serve error: {exc}", file=sys.stderr)
+            return 2
+        web_server.start()
+        print(f"serving {web_server.url} — live, closes when the run ends")
+
     if not args.events and not args.json:
         print(f"llocal-ci — {project.project} — tier {args.tier} ({len(gates)} gates)")
         print(f"config: {path}")
@@ -1760,7 +1885,14 @@ def main(argv: list[str] | None = None) -> int:
             use_cache=not args.no_cache,
             repeat=max(1, args.repeat),
             observed=observed,
-            sink=view.sink if view else None,
+            # Both views, when both were asked for. The runner takes one sink, so
+            # the fan-out is here rather than in it: a second sink argument would
+            # be a second contract for the same event, and the one that got
+            # forgotten is the defect this whole change started from.
+            sink=_fanout(
+                view.sink if view is not None else None,
+                web_state.sink if web_state is not None else None,
+            ),
             adaptive=args.adaptive_timeouts,
             changed=changed,
             # Only the interactive view owns the terminal, so only it takes the
@@ -1778,88 +1910,99 @@ def main(argv: list[str] | None = None) -> int:
         if view is not None:
             view.close()
 
-    manifest = write_manifest(outcome, project, path)
+    # The web server outlives the run on purpose: the last second of a run is
+    # the one a reader came for — the verdict — and a server shut down the
+    # instant `run_gates` returned answered the very next poll with a
+    # connection reset, so the page never showed the PASS it had already been
+    # sent. It was started *before* the run's `try`, so an outer one releases
+    # it; that also frees the port on the sign-error path below, which returns
+    # from inside this block.
+    try:
+        manifest = write_manifest(outcome, project, path)
 
-    if args.sign:
-        from .sign import SignError, describe, fingerprint, public_text, sign_file
+        if args.sign:
+            from .sign import SignError, describe, fingerprint, public_text, sign_file
 
-        # Refused loudly rather than skipped: a run that asked to be signed and
-        # was not produces an unsigned manifest that the operator will later
-        # describe as signed, which is a worse outcome than a failed flag.
-        try:
-            if manifest is None:
-                raise SignError("this run wrote no manifest to sign")
-            sign_file(manifest)
-            print(f"signed {manifest} with key {fingerprint(public_text())}")
-        except SignError as exc:
-            print(f"signing error: {exc}", file=sys.stderr)
-            return 2
+            # Refused loudly rather than skipped: a run that asked to be signed and
+            # was not produces an unsigned manifest that the operator will later
+            # describe as signed, which is a worse outcome than a failed flag.
+            try:
+                if manifest is None:
+                    raise SignError("this run wrote no manifest to sign")
+                sign_file(manifest)
+                print(f"signed {manifest} with key {fingerprint(public_text())}")
+            except SignError as exc:
+                print(f"signing error: {exc}", file=sys.stderr)
+                return 2
 
-    # Asked to run something, ran nothing: nothing failed and nothing was
-    # verified, which is `3` — the same code an all-skipped run gets, for the
-    # same reason. It returned `1`, so a wrapper reading `$?` could not tell an
-    # empty selection from a broken tree and would go looking for a failure that
-    # does not exist.
-    if not outcome.results:
-        print("no gates ran. Refusing to report success.", file=sys.stderr)
+        # Asked to run something, ran nothing: nothing failed and nothing was
+        # verified, which is `3` — the same code an all-skipped run gets, for the
+        # same reason. It returned `1`, so a wrapper reading `$?` could not tell an
+        # empty selection from a broken tree and would go looking for a failure that
+        # does not exist.
+        if not outcome.results:
+            print("no gates ran. Refusing to report success.", file=sys.stderr)
 
-    # The final code is settled *here*, before anything reads it. The summary,
-    # the notification and the JSON document all describe the same run, and a
-    # reader that saw a different code from `$?` would be reading a different
-    # verdict — which is what happened: `--json` published `"exit_code": 0` for
-    # a run the shell saw as 1, and under `require_falsification` as 2.
-    code = outcome.exit_code(allow_flaky=args.allow_flaky)
-    if project.require_falsification:
-        from .ledger import unproven
+        # The final code is settled *here*, before anything reads it. The summary,
+        # the notification and the JSON document all describe the same run, and a
+        # reader that saw a different code from `$?` would be reading a different
+        # verdict — which is what happened: `--json` published `"exit_code": 0` for
+        # a run the shell saw as 1, and under `require_falsification` as 2.
+        code = outcome.exit_code(allow_flaky=args.allow_flaky)
+        if project.require_falsification:
+            from .ledger import unproven
 
-        stale = unproven(tuple(gates), run_dir)
-        if stale:
-            # Reported whatever the run's own verdict is — it is a fact about
-            # the config either way — but the exit code defers to a worse
-            # finding. A gate that actually failed is a failure of the *tree*,
-            # and `1` sends the operator to a log that exists; overriding it
-            # with `2` says "fix ci.toml" about a build that is broken, which is
-            # the wrong instruction, and a wrapper reading `2` as "not a tree
-            # failure" would ignore a real one. So the escalation applies only
-            # to a run that would otherwise report success.
-            print(
-                f"\n{len(stale)} gate(s) have no falsification proof and "
-                "`require_falsification` is set: "
-                + ", ".join(stale[:5])
-                + ("..." if len(stale) > 5 else ""),
-                file=sys.stderr,
+            stale = unproven(tuple(gates), run_dir)
+            if stale:
+                # Reported whatever the run's own verdict is — it is a fact about
+                # the config either way — but the exit code defers to a worse
+                # finding. A gate that actually failed is a failure of the *tree*,
+                # and `1` sends the operator to a log that exists; overriding it
+                # with `2` says "fix ci.toml" about a build that is broken, which is
+                # the wrong instruction, and a wrapper reading `2` as "not a tree
+                # failure" would ignore a real one. So the escalation applies only
+                # to a run that would otherwise report success.
+                print(
+                    f"\n{len(stale)} gate(s) have no falsification proof and "
+                    "`require_falsification` is set: "
+                    + ", ".join(stale[:5])
+                    + ("..." if len(stale) > 5 else ""),
+                    file=sys.stderr,
+                )
+                print("Run `llocal-ci --falsify` to record one.", file=sys.stderr)
+                if code == 0:
+                    code = 2
+
+        if args.notify and project.notify:
+            from .notify import dispatch
+            from .notify import report as notify_report
+
+            # After the manifest, so the notification is built from the record
+            # rather than from the live run: the two can then never describe
+            # different runs. And never part of the exit code — a webhook that is
+            # down is not a defect in the tree.
+            outcomes = dispatch(
+                list(project.notify),
+                run_dir,
+                outcome.run_id,
+                project=project.project,
+                exit_code=code,
             )
-            print("Run `llocal-ci --falsify` to record one.", file=sys.stderr)
-            if code == 0:
-                code = 2
+            if not args.json and not args.events:
+                print(notify_report(outcomes))
 
-    if args.notify and project.notify:
-        from .notify import dispatch
-        from .notify import report as notify_report
-
-        # After the manifest, so the notification is built from the record
-        # rather than from the live run: the two can then never describe
-        # different runs. And never part of the exit code — a webhook that is
-        # down is not a defect in the tree.
-        outcomes = dispatch(
-            list(project.notify),
-            run_dir,
-            outcome.run_id,
-            project=project.project,
-            exit_code=code,
-        )
         if not args.json and not args.events:
-            print(notify_report(outcomes))
+            summarize(outcome, history_dir=run_dir, gates=gates)
 
-    if not args.json and not args.events:
-        summarize(outcome, history_dir=run_dir, gates=gates)
-
-    if args.json:
-        print(
-            json.dumps(
-                outcome.as_dict(project.project, str(path), code=code), indent=2, sort_keys=True
+        if args.json:
+            print(
+                json.dumps(
+                    outcome.as_dict(project.project, str(path), code=code), indent=2, sort_keys=True
+                )
             )
-        )
+    finally:
+        if web_server is not None:
+            web_server.shutdown()
     return code
 
 
