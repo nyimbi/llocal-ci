@@ -365,6 +365,16 @@ _NOTES: dict[str, str] = {
         "*before* the bound, because the runner kills the process group the instant "
         "it elapses."
     ),
+    "--ui-interactive": (
+        "`--ui` plus the keyboard. `q` quits the *view* and lets the run finish, "
+        "because reading the display should not be a decision with a side effect; "
+        "`c` is the key that stops the run, and it kills the gate in flight the same "
+        "way a timeout does — the whole process group, not the shell. A cancelled "
+        "gate is reported as a failure and named as cancelled, never folded into a "
+        "pass: it did not finish, so nothing was verified. Gates get /dev/null on "
+        "stdin while this is on, because the view is reading the terminal and the "
+        "two would otherwise race for the operator's keys."
+    ),
     "--report": (
         "One self-contained HTML file: no stylesheet link, no font, no CDN, no "
         "script — a CI artifact is read years after it was written, which is "
@@ -808,6 +818,12 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="draw a live per-gate view on the terminal (needs a tty; the run's "
         "record still goes to stdout)",
+    )
+    groups["Output"].add_argument(
+        "--ui-interactive",
+        action="store_true",
+        help="like --ui, and drive it: q quit the view, space pause, enter expand "
+        "the selected gate's log, j/k select, c cancel the run (needs a tty on stdin)",
     )
     groups["Help"].add_argument(
         "--help-all",
@@ -1639,13 +1655,14 @@ def main(argv: list[str] | None = None) -> int:
     # run without restoring the cursor leaves a terminal the operator cannot
     # read, which is worse than the hang it was there to show.
     view = None
-    if args.ui:
+    if args.ui or args.ui_interactive:
         from .ui import Live, UiError
 
         try:
             view = Live(
                 gates=[(g.name, g.run) for g in gates],
                 title=f"llocal-ci — {project.project} — tier {args.tier}",
+                interactive=bool(args.ui_interactive),
             )
         except UiError as exc:
             print(f"ui error: {exc}", file=sys.stderr)
@@ -1737,7 +1754,7 @@ def main(argv: list[str] | None = None) -> int:
             run_dir=run_dir,
             canary=args.canary,
             events=args.events,
-            quiet=args.events or args.json or args.ui,
+            quiet=args.events or args.json or args.ui or args.ui_interactive,
             jobs=max(1, args.jobs),
             fail_fast=args.fail_fast,
             use_cache=not args.no_cache,
@@ -1746,6 +1763,12 @@ def main(argv: list[str] | None = None) -> int:
             sink=view.sink if view else None,
             adaptive=args.adaptive_timeouts,
             changed=changed,
+            # Only the interactive view owns the terminal, so only it takes the
+            # gates' stdin away. A plain `--ui` writes to stderr and reads
+            # nothing, and changing what a gate sees when nothing asked for it
+            # would make the run's behaviour depend on how it was displayed.
+            cancel=view.cancel if view is not None and view.interactive else None,
+            gate_stdin=subprocess.DEVNULL if view is not None and view.interactive else None,
         )
     finally:
         # Closed before the summary prints, and it erases its own frame: the

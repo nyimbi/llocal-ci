@@ -138,6 +138,13 @@ class RunState:
                 row.status = "UNSTABLE"
                 row.started = None
                 row.seconds = float(event.get("seconds") or 0.0)
+            elif kind == "cancelled":
+                row.status = "CANCELLED"
+                row.started = None
+                row.seconds = float(event.get("seconds") or row.seconds)
+                row.detail = "stopped"
+                tail = event.get("tail")
+                row.tail = tail if isinstance(tail, str) else ""
             elif kind == "retry":
                 row.detail = str(event.get("detail") or "")
 
@@ -173,3 +180,16 @@ class RunState:
         if row.started is not None:
             return self.now() - row.started
         return row.seconds
+
+    def done(self) -> tuple[int, int]:
+        """`(finished, total)`. The same rule the footer counts by.
+
+        A gate is finished when it is neither running nor pending. Kept here
+        rather than in a renderer because a web view's progress bar and a
+        terminal's footer must not disagree about whether a run is over — and
+        the defect this module exists for is exactly that: the terminal view
+        counted a cached gate as unfinished, so a finished run read `0/1 done`.
+        """
+        rows = self.snapshot()
+        finished = sum(1 for r in rows if r.status.upper() not in ("RUNNING", "PENDING"))
+        return finished, len(rows)

@@ -30,7 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 
 from . import cache, requires, sandbox
 from .config import Gate, Project
@@ -165,6 +165,16 @@ class Result:
     #: needs to re-derive it later, and the one an unmet requirement cannot
     #: supply.
     requirements: list[dict] = field(default_factory=list)
+    #: Whether the operator stopped this gate from a live view. Kept beside
+    #: `status` rather than folded into it, for the same reason
+    #: `quarantined_until` is: a cancelled gate *did* fail, and it failed because
+    #: someone stopped it — which is a different finding from a gate that looked
+    #: at the tree and found something wrong. Folding it into PASS would be a lie
+    #: about what was verified; folding it into FAIL would send the operator
+    #: hunting a defect that is not there. It is a failure either way, so it
+    #: counts toward exit 1 and toward "nothing verified", and the summary says
+    #: which.
+    cancelled: bool = False
 
 
 @dataclass
@@ -553,6 +563,8 @@ def run_gates(
     sink=None,
     adaptive: bool = False,
     changed: list[str] | None = None,
+    cancel: Event | None = None,
+    gate_stdin: int | None = None,
 ) -> Run:
     """Execute the decisions in order, guarding DSNs before any command.
 
@@ -637,6 +649,8 @@ def run_gates(
                 observed=observed,
                 history_dir=run_dir,
                 adaptive=adaptive,
+                cancel=cancel,
+                gate_stdin=gate_stdin,
             )
             outcome.results.append(result)
             stop = fail_fast and result.status == "FAIL"
@@ -661,6 +675,8 @@ def run_gates(
                     observed=observed,
                     history_dir=run_dir,
                     adaptive=adaptive,
+                    cancel=cancel,
+                    gate_stdin=gate_stdin,
                 ): d
                 for d in wave
             }
@@ -821,6 +837,8 @@ def _execute(
     observed: dict[str, tuple[str, ...]] | None = None,
     history_dir: Path | None = None,
     adaptive: bool = False,
+    cancel: Event | None = None,
+    gate_stdin: int | None = None,
 ) -> Result:
     """Run a gate once, or `repeat` times when stability is being measured.
 
@@ -846,6 +864,8 @@ def _execute(
             sink=sink,
             history_dir=history_dir,
             adaptive=adaptive,
+            cancel=cancel,
+            gate_stdin=gate_stdin,
         )
 
     gate = decision.gate
@@ -871,6 +891,8 @@ def _execute(
             sink=sink,
             history_dir=history_dir,
             adaptive=adaptive,
+            cancel=cancel,
+            gate_stdin=gate_stdin,
         )
         for i in range(repeat)
     ]
@@ -945,6 +967,8 @@ def execute_gate(
     observed: dict[str, tuple[str, ...]] | None = None,
     history_dir: Path | None = None,
     adaptive: bool = False,
+    cancel: Event | None = None,
+    gate_stdin: int | None = None,
 ) -> Result:
     """Guard, run, and classify one gate. Pure in its inputs, so the sequential
     and parallel drivers share one implementation.
@@ -1088,7 +1112,9 @@ def execute_gate(
     first_failure = ""
     while True:
         attempts += 1
-        returncode, timed_out = _attempt(command, gate_env, project, log, timeout)
+        returncode, timed_out, cancelled = _attempt(
+            command, gate_env, project, log, timeout, cancel, gate_stdin
+        )
         if returncode == 0 or attempts > gate.retries:
             break
         # A code outside the declared alphabet is not a flake. A config error is
@@ -1107,6 +1133,38 @@ def execute_gate(
             sink=sink,
         )
     elapsed = time.monotonic() - started
+    if cancelled:
+        # The operator stopped this gate from a live view. It did not finish, so
+        # nothing can be said about the tree from its output — and that is the
+        # finding. Reported as FAIL, because a gate that did not complete is not
+        # a verification and folding it into PASS would let a cancelled run read
+        # as a green one; `cancelled` is carried separately so the summary can
+        # say *why*, and so nobody goes hunting for a defect that is not there.
+        # No retry: the operator asked it to stop, and restarting it would be the
+        # runner overruling the person watching.
+        say(f"  CANCEL {gate.name} — stopped after {elapsed:.1f}s")
+        _emit(
+            events,
+            {
+                "event": "cancelled",
+                "gate": gate.name,
+                "seconds": round(elapsed, 3),
+                "tail": redact_log(_tail(log)),
+            },
+            sink=sink,
+        )
+        return Result(
+            gate.name,
+            "FAIL",
+            elapsed,
+            log=log,
+            attempts=attempts,
+            detail="cancelled by the operator",
+            start_offset=offset,
+            inputs=inputs,
+            requirements=resolved,
+            cancelled=True,
+        )
     if attempts > 1 and returncode == 0:
         say(f"  FLAKY {gate.name} (passed on attempt {attempts}, {elapsed:.1f}s)")
         _emit(events, {"event": "flaky", "gate": gate.name, "attempts": attempts}, sink=sink)
@@ -1266,19 +1324,36 @@ def _attempt(
     project: Project,
     log: Path,
     timeout: float,
-) -> tuple[int, bool]:
-    """Run the command once. Returns `(returncode, timed_out)`.
+    cancel: Event | None = None,
+    gate_stdin: int | None = None,
+) -> tuple[int, bool, bool]:
+    """Run the command once. Returns `(returncode, timed_out, cancelled)`.
 
     Extracted so the retry loop above reads as policy rather than as process
     management, and so the timeout/process-group-kill pair exists in exactly one
     place. A second copy of it is how one path gets the kill and the other keeps
     the grandchild.
+
+    `cancel` is an operator's stop, from a live view. It gets the same
+    process-group kill as a timeout and for the same reason: gates run through
+    `shell=True`, so killing the direct child leaves the real work running
+    against whatever the gate was using. The two are reported apart — a timeout
+    is the gate overrunning its own bound, a cancel is a person deciding to stop
+    — because the operator's next move differs.
+
+    `gate_stdin` is where the gate's standard input comes from. `None` inherits,
+    which is what every non-interactive run does. An interactive view passes
+    `subprocess.DEVNULL`, because that view is itself reading keystrokes from the
+    terminal: measured on this platform, a gate whose stdin is the terminal's
+    tty blocks in `read` until something kills it, and with a view reading the
+    same descriptor the two race for the operator's keys.
     """
     with log.open("w", encoding="utf-8") as handle:
         proc = subprocess.Popen(
             command,
             shell=True,
             cwd=project.source.parent if project.source else None,
+            stdin=gate_stdin,
             stdout=handle,
             stderr=subprocess.STDOUT,
             env=gate_env,
@@ -1286,14 +1361,53 @@ def _attempt(
             # spawned rather than just the shell.
             start_new_session=True,
         )
+        cancelled = False
         try:
-            returncode = proc.wait(timeout=timeout)
+            if cancel is None:
+                returncode = proc.wait(timeout=timeout)
+            else:
+                returncode = _wait_cancellable(proc, timeout, cancel)
+                cancelled = cancel.is_set()
             timed_out = False
         except subprocess.TimeoutExpired:
             _kill_group(proc)
             proc.wait()
             returncode, timed_out = -9, True
-    return returncode, timed_out
+        if cancelled:
+            # Killed before it finished, so its return code is whatever the
+            # signal produced — -9 — and reporting that as the gate's own exit
+            # would send the operator looking for a crash that did not happen.
+            _kill_group(proc)
+            proc.wait()
+            returncode = -9
+    return returncode, timed_out, cancelled
+
+
+#: How often a cancellable wait re-checks the operator's stop. Short enough that
+#: the view responds while the operator is still looking at it, long enough that
+#: the check is not itself the load.
+CANCEL_POLL = 0.1
+
+
+def _wait_cancellable(proc: subprocess.Popen, timeout: float, cancel: Event) -> int:
+    """Wait for a gate, returning early when the operator stops the run.
+
+    `Popen.wait` cannot be interrupted by an event, so this polls. The deadline
+    is honoured from the same start instant, so a cancelled-capable wait does
+    not extend the gate's own timeout — the bound the gate declared still means
+    what it meant.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        if cancel.is_set():
+            return -9
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(proc.args, timeout)
+        try:
+            return proc.wait(timeout=min(CANCEL_POLL, remaining))
+        except subprocess.TimeoutExpired:
+            continue
 
 
 def _utcnow() -> str:
@@ -1562,6 +1676,15 @@ def summarize(run: Run, history_dir: Path | None = None, gates: tuple = ()) -> N
                 print(
                     f"    - {result.name} ({result.detail})"
                     "  [CONTRACT — the gate returned a code outside its declared `exits`]"
+                )
+                continue
+            if result.cancelled:
+                # Same reasoning as the breach above: nothing was learned about
+                # the tree, so a `[NEW]`/`[KNOWN]` label would be the history
+                # classifier comparing this against failures it did not observe.
+                print(
+                    f"    - {result.name} ({result.detail})"
+                    "  [CANCELLED — stopped from the live view, so nothing was verified]"
                 )
                 continue
             label = _classify(history_dir, run, result)
