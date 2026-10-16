@@ -1525,10 +1525,14 @@ def main(argv: list[str] | None = None) -> int:
         except WebError as exc:
             print(f"serve error: {exc}", file=sys.stderr)
             return 2
-        # The URL always, and not only for an ephemeral port: with no default
-        # port a reader who is not told where to look has no way to find it.
-        print(f"serving {run_dir} at {live_server.url} — Ctrl-C to stop")
-        live_server.serve_forever()
+        # The URL is printed from the `ready` callback, not before: with no port
+        # given it is `0` until the socket binds, so printing first announced
+        # `http://127.0.0.1:0/` — a URL that reaches nothing, from the one flag
+        # whose whole job is to say where to look. A port given explicitly is
+        # known either way, and this still prints it.
+        live_server.serve_forever(
+            lambda bound: print(f"serving {run_dir} at {bound.url} — Ctrl-C to stop")
+        )
         return 0
 
     if args.cost:

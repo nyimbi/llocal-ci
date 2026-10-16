@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -109,10 +110,20 @@ class Server:
         self._thread.start()
         return self
 
-    def serve_forever(self) -> None:
-        """Block in this thread until `shutdown`. Ctrl-C is a clean stop."""
+    def serve_forever(self, ready: Callable[[Server], None] | None = None) -> None:
+        """Block in this thread until `shutdown`. Ctrl-C is a clean stop.
+
+        `ready` is called *after* the socket is bound and before the first
+        request is served. It exists because the port is only known once the
+        bind happens: with no port given, `url` before this call reports the
+        placeholder `0`, so a caller that printed it first announced
+        `http://127.0.0.1:0/` — a URL that reaches nothing, printed by the one
+        flag whose whole job is to say where to look.
+        """
         if self._httpd is None:
             self._httpd = ThreadingHTTPServer((self.host, self.port), _handler(self))
+        if ready is not None:
+            ready(self)
         try:
             self._httpd.serve_forever()
         except KeyboardInterrupt:
