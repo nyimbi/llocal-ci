@@ -591,3 +591,44 @@ this table is a defect in `ci.toml`, not in `src/`. The tool's own logic was
 right — `affected()` and `globs.matches` both behaved correctly when probed
 directly — and the declaration was wrong. A gate that works and a config that
 tells it when to run are two different claims, and only the first had tests.
+
+### Eighth pass — the observer that measured the machine
+
+`--observe` is the tool's own answer to "does a gate declare what it reads?"
+The seventh pass checked the declaration mechanically; this pass ran the
+observer, and it reported an `undeclared-write` against the `tests` gate for
+`.zvec-grep/locks/daemon.json` — a code-search daemon's lock file, written by a
+process that is not this repo's and not the gate.
+
+The mechanism: `Snapshot` walks the tree by directory name against a hardcoded
+`_SKIP` set and never asks git. `.zvec-grep/` is gitignored and not in that
+set, so 95 of the 183 paths the snapshot walked were another tool's index, and
+any write there during a gate's window is attributed to that gate. An
+`undeclared-write` means "two runs of the same tree are not the same run" —
+which is true here, but the cause is a neighbouring process, not the gate.
+
+Measured before fixing: the snapshot saw nothing change over 3 seconds with no
+gate running, so the write is real and lands inside the gate's window; the
+misattribution is in *whose* write it is, not in whether one happened.
+
+| Where | What reported clean | Evidence | Commit |
+|---|---|---|---|
+| `observe.py` `_walk` | Walked every directory not in `_SKIP`, including gitignored trees another process writes. `.zvec-grep/` alone was 95 of 183 walked paths, and its daemon's lock was reported as the `tests` gate's undeclared write. | `test_observe.py::test_a_snapshot_skips_a_git_ignored_tree` | `—` |
+| ↑ the nested case | `git ls-files --others --ignored` reports `a/b/` for a nested ignored directory, so the first fix — comparing the bare directory name — pruned the top level and walked into every nested one. The same "one of two spellings" miss the selector had. | `test_observe.py::test_a_snapshot_skips_a_nested_git_ignored_tree` | `—` |
+| ↑ the fallback | `_ignored` returns an empty set on any git failure, so a directory that is not a repository is still walked in full. "I cannot tell what is ignored" must report more writes, not fewer — a snapshot that prunes too much sees less than it claims. | `test_observe.py::test_a_snapshot_walks_everything_when_git_cannot_answer` | `—` |
+| `observe.py` `Snapshot` docstring | Said "every **tracked** file's stamp". `_walk` skips by directory name and never asks git, so untracked files were always included. A docstring asserting a property the code does not have is the stale-claim defect in its purest form. | the tests above | `—` |
+| `observe.py` `_SKIP` comment | Claimed `discover.py` and the coverage check "skip the same set". Neither module defines any skip set. | — | `—` |
+
+What the eighth pass adds:
+
+**An observer is a measurement, and a measurement has a jurisdiction.** The
+snapshot answers "what changed under this root while the gate ran", and that is
+not the same question as "what did the gate write". When two processes share a
+directory, the difference is a different process's work attributed to the gate.
+The fix is not a better heuristic — it is asking git which trees are whose.
+
+**The same two-spellings bug, in a new place.** The seventh pass found it in a
+gate's `touches`; this pass found it in the walker's prune, one line after
+writing it. `ls-files` says `a/b/`; a name-only check reads `b`. The lesson is
+not "be careful" but that any comparison across two representations needs one
+of them converted, and the conversion is where the bug lives.

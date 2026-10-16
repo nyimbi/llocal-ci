@@ -154,6 +154,58 @@ def test_a_snapshot_skips_a_virtualenv(tmp_path):
     assert not any(s.startswith(".venv") for s in stamps)
 
 
+def test_a_snapshot_skips_a_git_ignored_tree(tmp_path):
+    """An ignored tree is somebody else's state, and walking it blames the gate.
+
+    Measured on this repo: a `--observe` run reported `undeclared-write …
+    .zvec-grep/locks/daemon.json` against the `tests` gate. That file is a
+    code-search daemon's lock, 95 of the 183 paths the snapshot walked were
+    that daemon's index, and the gate had written none of it. A snapshot that
+    includes another process's state reports a write the gate did not make —
+    and `undeclared-write` is the finding that says two runs of the same tree
+    are not the same run.
+    """
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / ".gitignore").write_text("index/\n", encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("a", encoding="utf-8")
+    (tmp_path / "index" / "deep").mkdir(parents=True)
+    (tmp_path / "index" / "deep" / "shard.zvec").write_text("x", encoding="utf-8")
+    stamps = Snapshot.take(tmp_path).stamps
+    assert "src/a.py" in stamps
+    assert not any(s.startswith("index") for s in stamps)
+
+
+def test_a_snapshot_skips_a_nested_git_ignored_tree(tmp_path):
+    """`ls-files` reports `a/b/` for a nested ignored directory, so a check
+    against the bare name prunes the top level and walks into every nested one.
+    The ignored tree here is one level down, which is where a name-only test
+    stops working."""
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "sub").mkdir()
+    (tmp_path / ".gitignore").write_text("sub/cache/\n", encoding="utf-8")
+    (tmp_path / "sub" / "a.py").write_text("a", encoding="utf-8")
+    (tmp_path / "sub" / "cache").mkdir()
+    (tmp_path / "sub" / "cache" / "blob").write_text("x", encoding="utf-8")
+    stamps = Snapshot.take(tmp_path).stamps
+    assert "sub/a.py" in stamps
+    assert not any(s.startswith("sub/cache") for s in stamps)
+
+
+def test_a_snapshot_walks_everything_when_git_cannot_answer(tmp_path):
+    """The fallback direction is the safe one. A directory that is not a git
+    repository still gets walked, because "I cannot tell what is ignored" must
+    report more writes rather than fewer — a snapshot that prunes more than it
+    should sees less than it claims to."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("a", encoding="utf-8")
+    (tmp_path / "loose").mkdir()
+    (tmp_path / "loose" / "b.txt").write_text("b", encoding="utf-8")
+    stamps = Snapshot.take(tmp_path).stamps
+    assert "src/a.py" in stamps
+    assert "loose/b.txt" in stamps
+
+
 def test_a_snapshot_observation_reports_no_reads_and_says_why(tmp_path):
     """It cannot see reads. That is a limitation of the method, and reporting
     its empty read set as "this gate reads nothing" is a confident wrong answer

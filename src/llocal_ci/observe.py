@@ -58,9 +58,14 @@ TRACED = "traced"
 SNAPSHOT = "snapshot"
 NONE = "none"
 
-#: Directories never worth walking. The same set `discover.py` and the coverage
-#: check skip, and for the same reason: a venv is 30,000 files of other people's
-#: code, and a snapshot that includes it takes longer than the gate.
+#: Directories never worth walking. A venv is 30,000 files of other people's
+#: code, and a snapshot that includes it takes longer than the gate it is
+#: timing. `.ci-runs` is here for correctness rather than speed: the run dir is
+#: written *while* the gate runs, so walking it makes every gate look like it
+#: wrote its own log. `attribute.py` keeps a narrower set of its own
+#: (`_SKIPPED`) because it copies a tree rather than walking one. A comment here
+#: once claimed `discover.py` and the coverage check shared this set — neither
+#: defines any skip set, so the claim named code that does not exist.
 _SKIP = frozenset(
     {
         ".git",
@@ -129,7 +134,13 @@ class ObserveError(Exception):
 
 @dataclass(frozen=True)
 class Snapshot:
-    """Every tracked file's stamp under a root, keyed by repo-relative path."""
+    """Every file's stamp under a root, keyed by repo-relative path.
+
+    Not *tracked* files: `_walk` skips `_SKIP` by directory name and never asks
+    git, so an untracked or ignored tree that is not in that set is walked too.
+    The docstring said "tracked" and the code never checked, which is a claim a
+    reader would rely on and a snapshot does not honour.
+    """
 
     root: Path
     stamps: dict[str, tuple[int, int]]
@@ -200,11 +211,53 @@ class Discrepancy:
         )
 
 
+def _ignored(root: Path) -> frozenset[str]:
+    """Top-level names git ignores under `root`, or an empty set.
+
+    A snapshot that walks an ignored tree attributes whatever else is writing
+    there to the gate that happened to be running. Measured: a `--observe` run
+    reported `undeclared-write … .zvec-grep/locks/daemon.json` against the
+    `tests` gate, and that file is a code-search daemon's lock — 95 of the 183
+    paths walked were that daemon's index, none of it this repo's source.
+
+    Empty on any failure, and empty is the safe direction: it means "walk
+    everything `_SKIP` allows", which reports more rather than fewer writes. A
+    walker that pruned more than it should would be a snapshot that sees less
+    than it claims, which is the defect this function exists to remove.
+    """
+    proc = subprocess.run(
+        ["git", "ls-files", "--others", "--ignored", "--exclude-standard", "--directory"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return frozenset()
+    return frozenset(line.strip().rstrip("/") for line in proc.stdout.splitlines() if line.strip())
+
+
 def _walk(root: Path):
+    ignored = _ignored(root)
     for base, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in _SKIP]
+        here = Path(base)
+        keep = []
+        for d in dirs:
+            if d in _SKIP:
+                continue
+            # Compared as a repo-relative path, not as a bare name. `ls-files`
+            # reports `a/b/` for a nested ignored directory, so a name-only
+            # check prunes the top level and walks straight into every nested
+            # one — the same "one of two spellings" miss the selector had.
+            try:
+                rel = str((here / d).relative_to(root))
+            except ValueError:
+                rel = d
+            if rel not in ignored:
+                keep.append(d)
+        dirs[:] = keep
         for name in files:
-            yield Path(base) / name
+            yield here / name
 
 
 def _relative(path: Path, root: Path) -> str:
