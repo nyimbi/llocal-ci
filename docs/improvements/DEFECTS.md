@@ -287,6 +287,47 @@ halves are separately canaried: restoring the old order fails
 Severity S1: a guard refusal answered with a cached green is a green that verifies
 nothing, which is the tool's own defect class.
 
+### D29. Three of twelve `_emit` call sites forgot the sink, so a live view never saw them
+
+> **Status (2026-10-16):** closed. Every site passes `sink=sink`, and the `cached` path
+> emits `start` first. Evidence: `test_live.py`, `test_runner.py::test_the_sink_receives_events_even_without_events_flag`.
+
+`runner._emit(enabled, event, sink=None)` feeds two consumers: `--events` on stdout, and a
+live view through `sink`. Twelve call sites, nine of which pass `sink=sink`. The three that
+did not are exactly the paths a live view has no stdout fallback for:
+
+| `runner.py` | event | consequence |
+|---|---|---|
+| `execute_gate` | `cached` | a cache hit renders `pending` forever |
+| `execute_gate` | `fail` (unmet requirement) | the failure never shows |
+| `_attempt` | `retry` | the retry detail never shows |
+
+Measured, not inferred. A cached run's sink received **`[]`** — not even a `start`, because
+the cache-hit branch returns before the `start` emit:
+
+```
+run 1: ['PASS']    sink=['start', 'pass']
+run 2: ['CACHED']  sink=[]          <- footer reads "0/1 done" on a finished run
+```
+
+`ui.Live._footer` counts `done` as anything not `RUNNING`/`PENDING`, so the cached gate was
+counted as unfinished and the `CACHED` bucket never appeared: a finished run displayed
+`0/1 done`. The sink contract was documented at `runner.py`'s `_emit` and asserted by
+`test_runner.py::test_the_sink_receives_events_even_without_events_flag` — but that test
+uses a gate that passes, so it never exercised the three broken paths. A contract asserted
+on one of its twelve call sites is the "a control that exists is not a control that is
+applied" defect on the register that was supposed to be checking coverage.
+
+**Fix.** `sink=sink` at all three sites, and the `cached` branch emits `start` before it
+returns — a subscriber that joined late otherwise has no row to update, and no event can
+create one for a gate that already finished. `live.RunState` also seeds its rows from the
+gate list rather than learning them from events, which makes the class of defect
+non-fatal: an event a view never receives costs it a detail, not a gate.
+
+Severity S1 in kind — a view reporting a run unfinished when it has finished — though the
+blast radius is a display rather than a verdict, because `--json` and the exit code read
+the `Run`, not the sink.
+
 ---
 
 ---

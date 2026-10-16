@@ -74,6 +74,7 @@ that was watched failing against the pre-fix code.
 | D24 `proves` is unchecked free text | `coverage.py` `undeclared_inputs` | `test_coverage.py::test_a_gate_whose_command_runs_a_script_it_does_not_declare`, `::test_a_gate_whose_proof_mutates_a_file_it_does_not_declare`, `::test_this_repos_own_config_declares_every_gate_input` | The sentence stays unreadable to a machine; the claim's two checkable halves no longer are. `touches` is now checked against the script the command runs and the file the `falsify` proof mutates. It found a live defect: `canary` ran `scripts/ci_canary.py` and did not declare it. |
 | D25 duplicated endpoint default | `registry.py` `DEFAULT_SPICEDB_ENDPOINT` | closed by construction | Both sites read `DEFAULT_SPICEDB_ENDPOINT`; the duplication is gone, so there is no behaviour left to test. A test here would assert that Python resolves a module-level name. |
 | D26 guard refusal answered by a cached green | `runner.py` `gate_environment` | `test_cache.py` | Guard runs before the cache is consulted. |
+| D29 three `_emit` sites dropped the sink | `runner.py` `execute_gate`, `_attempt` | `test_live.py`, `test_runner.py::test_the_sink_receives_events_even_without_events_flag` | A cached gate rendered `pending` forever; the `cached` path now emits `start` too, and `live.RunState` seeds rows from the gate list. |
 
 ## Features
 
@@ -120,12 +121,14 @@ that was watched failing against the pre-fix code.
 | F39 metrics export | `metrics.py` | `test_metrics.py` |
 | F40 duration regression detection | `history.py` `slow_gates` | `test_history.py` |
 | F41 terminal UI | `ui.py` | `test_ui.py` |
+| F41 interactive terminal UI | `ui.py` `_key`, `runner.py` `_wait_cancellable` | `test_interactive.py` |
 | F42 HTML run report | `report.py` | `test_report.py` |
 | F43 notification on completion | `notify.py` | `test_notify.py` |
 | F44 flake detection by repetition | `runner.py --repeat` | `test_repeat.py` |
 | F45 adaptive timeouts | `history.py` `timeout_for` | `test_history.py`, `test_runner.py` |
 | F46 predictive failure warning | `history.py` `predict_failures` | `test_history.py` | Pre-run, from the diff and the recorded input sets. The post-run "used 90% of its timeout" line in `runner.py` is a different mechanism and stays. |
 | F47 cost accounting | `cost.py` | `test_cost.py` |
+| F51 web view | `web.py`, `live.py` `RunState` | `test_web.py`, `test_serve_cli.py` |
 | H48 cross-repository gate contracts | `requires.py` | `test_requires.py` |
 | H49 capability negotiation | `schema.py` | `test_schema.py` |
 | H50 gate registry | `registry.py`, `gates/` | `test_registry.py` |

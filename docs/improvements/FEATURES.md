@@ -284,7 +284,11 @@ slower over three months and nobody noticed" failure, caught at the commit that 
 **F41. Terminal UI with live per-gate status.** A curses/rich view showing each gate's
 state, elapsed, and the failing tail. *Mechanism:* a renderer over F38. *Lift:* the
 operator watching a 10-minute run can see which gate is stuck — the D2 hang becomes visible
-immediately rather than after the run fails to end.
+immediately rather than after the run fails to end. **Built, and driven** (`--ui`,
+`--ui-interactive`, `ui.py`): `q` quit, `space` pause, `j`/`k` select, `enter` expand the
+selected gate's log, `c` cancel the run. Cancel kills the gate's process group, and the
+interactive flag is separate from `--ui` because it redirects the gates' stdin — the run's
+behaviour must not depend on how it was displayed.
 
 **F42. HTML run report.** A self-contained report with per-gate results, timings, logs, and
 the diff. *Mechanism:* a templating step over C15. *Lift:* shareable evidence. A CI result
@@ -293,6 +297,20 @@ you can attach to a PR body is a different artifact from a terminal scrollback.
 **F43. Slack/ntfy/webhook notification on completion.** *Mechanism:* a post-run hook.
 *Lift:* the long tiers (`e2e`, `live`) become usable unattended, which is what makes them
 worth having.
+
+**F51. Web view, live and recorded.** A browser view of the same run state the terminal
+renders. `--serve-live` runs the gates and serves them while they run, then exits with the
+run's own code; `--serve` serves the recorded runs read-only and blocks until Ctrl-C.
+*Mechanism:* a stdlib `ThreadingHTTPServer` over the same `live.RunState` the terminal view
+reduces, polled through `/api/state` rather than streamed. *Lift:* a run watched from
+another machine or a phone, and — the part that matters — a subscriber that joins *late*
+still sees every gate, because the state is seeded from the gate list rather than learned
+from events. Numbered after F47 because ids are allocated in writing order, not by section.
+
+Three controls, each with a test that shows it can fail: loopback-only bind (`--serve-host`
+refuses anything else), containment of the log path inside the run directory, and a `Host`
+guard so a page the operator visits cannot reach the loopback server through their browser.
+Every log byte goes through the same redactor the terminal view uses.
 
 ---
 

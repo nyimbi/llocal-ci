@@ -199,6 +199,9 @@ question, and each has its own section below.
 | `--notify` | Tell somebody the long tiers finished |
 | `--canary`, `--canary-guard` | Whether the dispatcher and the guard can fail |
 | `--ui` | Watch a run that has not ended |
+| `--ui-interactive` | …and drive it: pause, read a gate's log, cancel the run |
+| `--serve [PORT]` | Browse the recorded runs in a browser (read-only, loopback) |
+| `--serve-live [PORT]` | Watch the gates run in a browser, then exit with the run's code |
 | `--json`, `--events` | The run as a document rather than a scrollback |
 | `--search TERM`, `--help-all` | Which option does this, and the longer note for it |
 
@@ -916,6 +919,56 @@ about it. It draws on **stderr**, so `--json` and `--events` on stdout stay
 parseable. And the last frame is **erased** before the summary prints, because
 the summary is authoritative and per-gate — leaving the transient frame above it
 prints every result twice, with a stale elapsed time on the first copy.
+
+### Driving it
+
+```bash
+llocal-ci --ui-interactive
+```
+
+`q` quits the view, `space` freezes the redraw, `j`/`k` move the selection,
+`enter` expands the selected gate's log tail, and `c` cancels the run. Cancel
+kills the gate's whole process group — a gate is a shell command, so killing the
+shell and leaving the suite it started running would report a cancellation that
+did not happen.
+
+The flag is separate from `--ui` because it changes what a gate *sees*. Gates
+run in their own session, and a gate that reads the terminal would block there
+until something killed it — a live view that can be hung by the gate it is
+watching is worse than no view. So interactive mode hands the gates
+`/dev/null` on stdin, and a plain `--ui` does not: the run's behaviour must not
+depend on how it was displayed. A run stopped this way exits `1` and the summary
+says `CANCELLED — stopped from the live view, so nothing was verified`, for the
+same reason an empty selection exits `3`: nothing failed, and nothing was
+checked.
+
+## The web view
+
+```bash
+llocal-ci --serve-live          # run the gates, watch them in a browser
+llocal-ci --serve               # browse what was recorded, read-only
+```
+
+`--serve-live` prints a URL before the first gate starts and exits with the
+run's own code when the last one finishes — a wrapper reading `$?` gets the
+verdict, not the server's. `--serve` serves the recorded runs and blocks until
+Ctrl-C, which is a clean stop and exits `0`. Both take an optional port;
+with none, an ephemeral one is used and printed, because a flag that serves
+without saying where is not a flag anyone can use.
+
+The page is one self-contained document — no CDN, no font, no external fetch —
+and it polls `/api/state` once a second rather than holding a stream open.
+Routes: `/` (the newest run, live if one is in flight), `/runs`, `/runs/<id>`,
+`/runs/<id>/log/<gate>`, and `/history`.
+
+There is **no authentication**. The server binds loopback and that is the whole
+boundary, so `--serve-host` refuses anything but a loopback address rather than
+quietly publishing every gate's log to a network. Three controls sit behind
+that, each with a test that shows it can fail: a log path that escapes the run
+directory is refused, a `Host` header naming another origin is refused — without
+it any page the operator visits can reach a loopback server through their
+browser — and every log byte goes through the same redactor the terminal view
+uses.
 
 ## The guard
 
