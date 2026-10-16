@@ -632,3 +632,29 @@ gate's `touches`; this pass found it in the walker's prune, one line after
 writing it. `ls-files` says `a/b/`; a name-only check reads `b`. The lesson is
 not "be careful" but that any comparison across two representations needs one
 of them converted, and the conversion is where the bug lives.
+
+### Checked, not a defect — five skip lists that disagree
+
+The eighth pass fixed `observe._SKIP`. Five places in this tree keep a set of
+"directories that are not this repo's source", and no two agree:
+
+| Where | Set | Checked against a consequence |
+|---|---|---|
+| `observe.py` `_SKIP` | 16 names | **Was a defect** — walked gitignored trees, misattributing another process's writes. Fixed. |
+| `attribute.py` `_SKIPPED` + `_LINKED` | 6 + 4 | Copies `.zvec-grep` (19M, ~0.16s per probe). No verdict changes: candidates come from `changed_files`, never from a tree walk. Tidiness, not correctness. |
+| `falsify.py` `falsify_gate` | 5 names | Coherent. The copy carries `.gitignore`, so `git add -A` in the scratch tree leaves the index untracked — 88 tracked files, none of them `.zvec-grep`. The `secrets` gate sees the tracked set a real checkout would. |
+| `mutate.py` `campaign` | 5 names | As above. |
+| `scripts/ci_register.py` `_source_index` | 4 names | Omits `.ci-runs`, where `--mutate` and `--falsify` write. No `.py` lands there: blobs are extensionless content digests and both scratch trees use `mkdtemp` under `/tmp`. No hole today. |
+
+`observe` is the only one whose divergence from the others has a live
+consequence, and it is the one that was fixed. The divergent directories
+(`.next`, `.turbo`, `build`, `dist`, `target`, `site-packages`) do not exist in
+this tree, so the remaining disagreement is latent rather than active.
+
+The reasoning is recorded because it is the reasoning that would otherwise be
+redone: five lists that must agree and nothing checking that they do is the
+shape `globs.py` was written to end — four places disagreeing about `**`, with
+one gate dropped and the run reading clean. That case was a *measured* wrong
+answer. These are not, and unifying them without one would be a refactor
+justified by a hazard I have not seen fire. What makes it safe to leave is that
+each list was checked against the thing it could break, not against the others.
