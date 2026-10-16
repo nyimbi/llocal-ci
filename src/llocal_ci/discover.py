@@ -51,7 +51,23 @@ SCHEMES = (
     "mssql",
 )
 
-_DSN = re.compile(r"\b(?:" + "|".join(re.escape(s) for s in SCHEMES) + r")://[^\s'\"<>()\[\]{},;]+")
+#: The scheme may carry a driver suffix: `postgresql+asyncpg://`,
+#: `postgresql+psycopg://`, `mysql+aiomysql://`. SQLAlchemy spells a DSN this
+#: way and it is the spelling an async codebase writes everywhere, so a pattern
+#: that requires `://` immediately after the bare scheme is blind to precisely
+#: the connection strings this scan exists to find.
+#:
+#: This is not hypothetical. The alternation matched `postgresql` and then
+#: required `://`, so `postgresql+asyncpg://wakili:wakili@localhost:5432/wakili`
+#: — the default in 47 of this tool's own client's test modules, pointing at an
+#: 8.6 GB production restore — was invisible, while `postgresql://…` was caught.
+#: The scanner's tests used only the bare spelling, so nothing contradicted it.
+#: A guard blind to the common case and correct on the rare one reports clean
+#: and means nothing.
+_DSN = re.compile(
+    r"\b(?:" + "|".join(re.escape(s) for s in SCHEMES) + r")"
+    r"(?:\+[A-Za-z0-9_]+)*://[^\s'\"<>()\[\]{},;]+"
+)
 
 #: Punctuation a DSN can abut in code and which is not part of it.
 _TRAILING = ".,;:)]}\"'`\\"

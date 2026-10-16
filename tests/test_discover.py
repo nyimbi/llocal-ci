@@ -132,6 +132,35 @@ def test_trailing_punctuation_is_not_part_of_the_dsn():
     assert find_dsns('x = "postgresql://u@h:5432/db",') == ["postgresql://u@h:5432/db"]
 
 
+def test_a_driver_suffix_is_part_of_the_scheme():
+    """`postgresql+asyncpg://` is a DSN, and it is the one an async app writes.
+
+    Every case in this file used the bare spelling, which is why a pattern
+    requiring `://` right after the scheme reported clean against a repo whose
+    test modules all defaulted to `postgresql+asyncpg://…/wakili` — a production
+    restore. The bare spelling is the rare one here; a guard correct on the rare
+    spelling and blind to the common one is worse than no guard, because it
+    reports clean.
+    """
+    for dsn in (
+        "postgresql+asyncpg://u:p@h:5432/db",
+        "postgresql+psycopg://u:p@h:5432/db",
+        "mysql+aiomysql://u:p@h:3306/db",
+    ):
+        assert find_dsns(f'x = "{dsn}"') == [dsn], dsn
+
+
+def test_a_driver_suffix_dsn_names_its_database(tmp_path):
+    """The scan must *find* it, and the finding must name the protected db."""
+    root = _repo(
+        tmp_path,
+        {"tests/test_x.py": 'DB = "postgresql+asyncpg://u:p@localhost:5432/wakili"\n'},
+    )
+    findings = scan(root, project="wakili")
+    assert [f.line for f in findings] == [1]
+    assert "wakili" in findings[0].dsn
+
+
 def test_a_truncated_file_still_gets_scanned(tmp_path):
     """A file that does not parse is still a file a shell could read.
 
