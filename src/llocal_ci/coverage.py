@@ -332,13 +332,62 @@ class Undeclared:
     why: str
 
 
+#: Suffixes that name a script a command can execute. A *set*, because a checker
+#: that enumerates one spelling of "runs a file" is the bug wearing the gate's
+#: clothes: `.py`-only missed `bash scripts/ci_canary.sh`, which is the same
+#: declaration a `python` line makes and the same skip when it changes.
+#:
+#: Deliberately not "every word with a slash". `uv run ruff check .` and
+#: `uv run pytest -q` name no file, and `--only a/b` would be read as one. The
+#: suffix is what distinguishes "this word is a path to a file" from "this word
+#: is an argument", and it is a reading of the command, not of the disk — the
+#: function has no root and must answer for a config whose scripts may not be
+#: checked out yet.
+_SCRIPT_SUFFIXES = (
+    ".py",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".rb",
+    ".pl",
+    ".js",
+    ".mjs",
+    ".cjs",
+    ".ts",
+    ".ps1",
+)
+
+
+def _script(word: str) -> str | None:
+    """`word` as a repo-relative script path, or `None` if it is not one.
+
+    Two spellings normalised, both of which broke this check once:
+
+    * A leading `./`. `./scripts/ci_canary.py` and `scripts/ci_canary.py` are the
+      same file, and `globs.matches` does not read them the same way — so a gate
+      that *had* declared `scripts/**/*.py` was reported as undeclared for
+      spelling its own command with a dot-slash. A checker that flags correct
+      content teaches its operator to ignore it.
+    * The absolute form is skipped rather than reported. A script outside the
+      repository cannot be covered by `touches` at all, so a finding about it is
+      one no edit can clear — a gate that can never pass is indistinguishable
+      from no gate.
+    """
+    if word.startswith("/") or "/" not in word:
+        return None
+    if not word.endswith(_SCRIPT_SUFFIXES):
+        return None
+    return word[2:] if word.startswith("./") else word
+
+
 def undeclared_inputs(gates: object) -> list[Undeclared]:
     """Paths a gate depends on by demonstration, outside its `touches`.
 
     Two sources, both evidence rather than inference:
 
-    * The gate's own command, when it names a script (`scripts/ci_canary.py`).
-      The runner executes that file, so a change to it changes the verdict.
+    * The gate's own command, when it names a script (`scripts/ci_canary.py`,
+      `scripts/ci_canary.sh`). The runner executes that file, so a change to it
+      changes the verdict.
     * Its `falsify` mutation's `file`. The gate has been watched failing on a
       change to that path — that is what the proof *is* — so the path is inside
       its jurisdiction by demonstration.
@@ -365,11 +414,12 @@ def undeclared_inputs(gates: object) -> list[Undeclared]:
             continue
         # The script the command runs, when it names one.
         for word in str(getattr(gate, "run", "")).split():
-            if word.endswith(".py") and "/" in word and not matches(word, touches):
+            script = _script(word)
+            if script is not None and not matches(script, touches):
                 out.append(
                     Undeclared(
                         gate.name,
-                        word,
+                        script,
                         "the gate's own command runs this file, so a change to it "
                         "changes the verdict — and `touches` does not name it, so the "
                         "selector skips this gate when it changes and the run reads clean",

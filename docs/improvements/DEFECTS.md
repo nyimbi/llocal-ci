@@ -467,6 +467,8 @@ variables while the gate can read every other variable in the environment.
 ### D24. `proves` is free text and never validated against the gate's behaviour
 
 > **Status (2026-10-16):** closed. Checked indirectly, by input divergence between two gates making the same claim — not by validating the string. That is the stronger check and it is not the one the audit asked for. Evidence: `test_coverage.py`.
+>
+> The indirect check is `coverage.py::undeclared_inputs`, and it had a spelling gap of its own: it recognised `.py` and not `.sh`, so `bash scripts/ci_canary.sh` — the same declaration a `python` line makes — produced no finding, and a dot-slash path was reported against a gate that had declared it. Both fixed in the ninth pass; see `STATUS.md`. Evidence: `test_coverage.py::test_a_shell_script_the_command_runs_is_an_input_too`.
 
 `config.py:158-160` requires `proves` to be a string. It is printed (`runner.py:180`) and
 never checked. A gate whose `proves` says "types" while running a formatter is

@@ -534,6 +534,61 @@ def test_a_gate_whose_proof_mutates_a_file_it_does_not_declare():
     assert "watched failing" in found[0].why
 
 
+def test_a_shell_script_the_command_runs_is_an_input_too():
+    """The predicate was `.endswith(".py")`, which is one of the two spellings
+    of "this command runs a file". `bash scripts/ci_canary.sh` declares exactly
+    what the `python` form does — the runner executes that file, so a change to
+    it changes the verdict — and it was invisible to the check written to find
+    precisely that. Canaried: the shell case returned no finding before the
+    suffix set replaced the single suffix."""
+    from llocal_ci.coverage import undeclared_inputs
+
+    for run in ("bash scripts/ci_canary.sh", "sh scripts/ci_canary.sh"):
+        found = undeclared_inputs([_gate(run=run, touches=("src/**/*.py",))])
+        assert [f.path for f in found] == ["scripts/ci_canary.sh"], run
+        assert "runs this file" in found[0].why
+
+
+def test_a_dot_slash_script_path_is_the_same_path():
+    """`./scripts/ci_canary.py` and `scripts/ci_canary.py` are one file, and
+    `globs.matches` does not read them the same way. Without the normalisation a
+    gate that *had* declared `scripts/**/*.py` was reported undeclared for
+    spelling its own command with a dot-slash — a checker flagging correct
+    content, which teaches its operator to ignore it."""
+    from llocal_ci.coverage import undeclared_inputs
+
+    declared = ("scripts/**/*.py",)
+    assert undeclared_inputs([_gate(run="./scripts/ci_canary.py", touches=declared)]) == []
+    found = undeclared_inputs([_gate(run="./scripts/ci_canary.py", touches=("src/**/*.py",))])
+    assert [f.path for f in found] == ["scripts/ci_canary.py"]
+
+
+def test_a_script_outside_the_repository_is_not_a_finding():
+    """An absolute path cannot be covered by `touches` at all, so a finding
+    about it is one no edit can clear — and a gate that can never pass is
+    indistinguishable from no gate."""
+    from llocal_ci.coverage import undeclared_inputs
+
+    assert undeclared_inputs([_gate(run="/usr/local/bin/thing.py", touches=("src/**",))]) == []
+
+
+def test_a_command_naming_no_file_is_not_a_finding():
+    """The suffix is what separates "this word is a path to a file" from "this
+    word is an argument" — the distinction the widened predicate must keep.
+    `--only a/b` and `ruff check .` name no script and must stay clean, or the
+    check becomes noise on every gate in every project."""
+    from llocal_ci.coverage import undeclared_inputs
+
+    for run in (
+        "uv run ruff check .",
+        "uv run pytest -q",
+        "uv run pyright",
+        "make ci",
+        "uv run tool --config cfg/pyproject.toml",
+    ):
+        assert undeclared_inputs([_gate(run=run, touches=("src/**/*.py",))]) == [], run
+
+
 def test_a_gate_that_declares_what_it_depends_on_reports_nothing():
     """The default, verified against known-good input: a checker that flags
     correct content teaches its operator to ignore it."""

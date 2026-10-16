@@ -233,20 +233,20 @@ Every row above was re-read against the tree, and the two things a table like th
 can be wrong about were checked directly rather than trusted.
 
 **Every evidence artefact exists and runs.** All 38 test files named in the
-Evidence column exist, and all 68 named `test_file.py::test_name` ids resolve to a
-function of that name. Running exactly those 38 files gives **952 passed**; the
-whole suite is **964**. A table whose evidence cannot be found is a table that has
+Evidence column exist, and all 74 named `test_file.py::test_name` ids resolve to a
+function of that name. Running exactly those 38 files gives **959 passed**; the
+whole suite is **971**. A table whose evidence cannot be found is a table that has
 rotted; this one has not. (The first re-check, before the third pass below,
 counted 35 files and 38 ids; each re-check since has recounted from the table
 rather than incremented by hand, and every count has moved — which is the point
 of recounting. The whole-suite figure is the one number here that is *not*
-derived from the table, so it moves whenever any test is added anywhere; 964 is
-`952` plus the tests in files the register does not cite.
+derived from the table, so it moves whenever any test is added anywhere; 971 is
+`959` plus the tests in files the register does not cite.
 
 The fifth pass made that count mechanical, which is the only way it stays true:
 `scripts/ci_register.py` extracts the ids and the constructs from the table rows
 and *runs* the cited tests, so the figures above are its output rather than a
-hand count. It also reports the construct total — **59**, against the 68 ids —
+hand count. It also reports the construct total — **68**, against the 74 ids —
 which the paragraph used to omit. Running it found a citation I had written from
 memory (`runner.py` `run_project`; the function is `run_gates`), which is the
 whole argument for a register that a machine reads.)
@@ -632,6 +632,41 @@ gate's `touches`; this pass found it in the walker's prune, one line after
 writing it. `ls-files` says `a/b/`; a name-only check reads `b`. The lesson is
 not "be careful" but that any comparison across two representations needs one
 of them converted, and the conversion is where the bug lives.
+
+### Ninth pass — the checker that read one spelling of a script
+
+The seventh pass built `undeclared_inputs` to catch a gate whose `touches` omits
+what its own command runs. This pass asked whether the checker itself reads every
+spelling of that declaration, and it read one.
+
+| Where | What reported clean | Evidence | Commit |
+|---|---|---|---|
+| `coverage.py` `undeclared_inputs` | The predicate was `word.endswith(".py")`. `bash scripts/ci_canary.sh` declares exactly what the `python` form does — the runner executes that file, so a change to it changes the verdict — and it produced no finding. The check written to find a gate that under-declares was blind to half the ways a command names a script. | `test_coverage.py::test_a_shell_script_the_command_runs_is_an_input_too` | `—` |
+| ↑ the path spelling | `./scripts/ci_canary.py` and `scripts/ci_canary.py` are one file, and `globs.matches` does not read them the same way — so a gate that **had** declared `scripts/**/*.py` was reported undeclared for the dot-slash in its own command. A checker flagging correct content teaches its operator to ignore it, which is the failure mode the checker exists to prevent. | `test_coverage.py::test_a_dot_slash_script_path_is_the_same_path` | `—` |
+| ↑ the absolute path | An absolute path cannot be covered by `touches` at all, so a finding about it is one no edit can clear — and a gate that can never pass is indistinguishable from no gate. Skipped rather than reported, and the direction is stated in the code because it is a *silence* an operator would otherwise have to infer. | `test_coverage.py::test_a_script_outside_the_repository_is_not_a_finding` | `—` |
+
+The suffix set replaced the single suffix; the two normalisations were added with
+it. All three were canaried against a corpus of fourteen commands — nine that
+must report and five that must not — and the revert canary (putting
+`.endswith(".py")` back) fails the shell test and the dot-slash test, so the
+tests pin the widened predicate rather than the code pinning the tests.
+
+What the ninth pass adds:
+
+**A checker for "every X" that enumerates one of the two ways to write X is the
+bug wearing the gate's clothes.** This is the same defect the sixth pass fixed in
+`ci_register._test_files`, which matched `test_x.py::test_y` and not the bare
+`test_x.py`, and the same one `globs.py` was written to end. The suffix set is
+not a wider heuristic; it is the recognition that "runs a script" has a shell
+spelling and a Python spelling, and that a predicate reading one of them fails
+open in the direction of *clean*.
+
+**The fix has to keep the discrimination the check had.** Widening the predicate
+is where a checker starts flagging `uv run ruff check .` and `uv run pytest -q`,
+which name no file. The suffix — not "contains a slash" — is what separates a
+path from an argument, and the corpus test exists because that separation is the
+whole value of the check. A widened gate that fires on every gate in every
+project is a gate that gets switched off.
 
 ### Checked, not a defect — five skip lists that disagree
 
