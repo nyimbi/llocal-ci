@@ -495,8 +495,29 @@ def test_a_gate_never_observed_has_no_evidence_either_way():
 
 
 def test_a_gate_with_no_history_at_all_is_never_observed():
+    """The reason must not describe results that do not exist.
+
+    `history is None` means no manifest records this gate; `not observed` means
+    it has results and none of them executed. Both scored 45 and both said
+    "every result was cached or skipped", so `--health` on a fresh run directory
+    told every gate to look for cached results in an empty directory. The
+    assertion here used to be `"never observed" in r`, which is true of both
+    branches — a predicate that cannot distinguish the two cases is why the
+    false half survived.
+    """
     a = score(_gate(), None, proven=False)
-    assert any("never observed" in r for r in a.reasons)
+    reason = " ".join(a.reasons)
+    assert "never observed" in reason
+    assert "no manifest" in reason
+    assert "cached or skipped" not in reason
+
+
+def test_a_gate_whose_results_all_skipped_says_so_instead():
+    """The other branch, asserted positively so the two cannot converge again."""
+    a = score(_gate(), _hist(runs=30, cached=30), proven=False)
+    reason = " ".join(a.reasons)
+    assert "cached or skipped" in reason
+    assert "no manifest" not in reason
 
 
 def test_cached_results_do_not_enter_the_denominator(tmp_path):

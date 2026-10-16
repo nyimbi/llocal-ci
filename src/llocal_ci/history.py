@@ -205,10 +205,22 @@ def score(gate: Gate, history: GateHistory | None, *, proven: bool) -> Assessmen
     hollow = False
 
     if history is None or not history.observed:
-        reasons.append(
-            "never observed: every result was cached or skipped, so there is no "
-            "evidence the gate works"
-        )
+        # Two situations, and the sentence has to say which. "Every result was
+        # cached or skipped" is a claim about results, and a gate that appears in
+        # no manifest has none — `--health` on a fresh run directory printed it
+        # for every gate. The verdict is the same either way; the reason is what
+        # a reader acts on, and telling them to look for cached results in an
+        # empty directory is a search with nothing at the end of it.
+        if history is None:
+            reasons.append(
+                "never observed: no manifest under the run directory records "
+                "this gate, so there is no evidence either way"
+            )
+        else:
+            reasons.append(
+                "never observed: every result was cached or skipped, so there is "
+                "no evidence the gate works"
+            )
         points -= 40
     else:
         if _is_placeholder(gate.run):
