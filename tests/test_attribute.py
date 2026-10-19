@@ -99,6 +99,33 @@ def test_a_gate_that_already_fails_at_the_base_is_refused(tmp_path):
     result = attribute(_project(root, gate), gate, root, tmp_path / "runs", base=base)
     assert not result.conclusive
     assert "does not pass at" in result.reason
+    assert result.failed_at_base, "the gate was observed failing at the base"
+    assert "already failing at" in report(result)
+    assert "failing since" not in report(result)
+
+
+def test_the_report_does_not_claim_a_failure_it_did_not_observe(tmp_path):
+    """The heading is a claim, and it was the same claim for every outcome.
+
+    `--attribute` headed each result `failing since <base>` — including a gate
+    that passes with the whole diff applied (so it is not failing since
+    anything) and a diff that could not be computed (so no probe ran). The
+    operator reading the first line was told the failure predates the change in
+    both cases, which is the opposite of what the body said.
+    """
+    root = _repo(tmp_path, {"bad.py": "OK\n"})
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True
+    ).stdout.strip()
+    (root / "bad.py").write_text("still fine\n", encoding="utf-8")
+    gate = Gate(name="check", run=_CHECK, tier="fast")
+    result = attribute(_project(root, gate), gate, root, tmp_path / "runs", base=base)
+    text = report(result)
+    assert not result.failed_at_base
+    assert "not in this diff" in result.reason
+    assert "failing since" not in text, text
+    assert "no failure to attribute" in text
+    assert "NOT ATTRIBUTED" in text
 
 
 def test_a_cause_needing_both_halves_is_reported_as_spanning_them(tmp_path):

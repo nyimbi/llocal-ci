@@ -97,6 +97,15 @@ class Attribution:
     #: reason, never a bare failure: "the baseline does not pass here" and "no
     #: single half reproduces it" call for different next steps.
     reason: str = ""
+    #: True when the gate was shown to fail *at `base` itself*, before any
+    #: changed file was applied. The report used to head every result with
+    #: "failing since <base>", which asserted exactly this — including for a
+    #: search that established the opposite, and for one that never got far
+    #: enough to ask. It is a separate fact from `reason`, because the same
+    #: "nothing to narrow" conclusion follows from a gate that already failed
+    #: and from a diff that cannot be computed, and only the first says the
+    #: failure predates the change.
+    failed_at_base: bool = False
 
     @property
     def conclusive(self) -> bool:
@@ -266,6 +275,7 @@ def attribute(
                 gate.name,
                 base,
                 probes=tuple(probes),
+                failed_at_base=True,
                 reason=(
                     f"the gate does not pass at {base} with no changed file applied, so "
                     "there is no regression to narrow. Either the baseline is wrong or "
@@ -340,17 +350,32 @@ def _search(
 
 
 def report(result: Attribution) -> str:
-    """The attribution as an operator reads it."""
+    """The attribution as an operator reads it.
+
+    The heading states what the search established, not what it was asked. A
+    result with no implicated file is headed `not attributed`, because
+    "failing since <base>" was asserted over a search whose whole finding was
+    that the gate does not fail here — and over one that never ran a probe.
+    """
+    if not result.implicated:
+        # The head says which fact the search established. "failing since
+        # <base>" is true only when the gate was *observed* failing there, and
+        # it was printed over results whose finding was the opposite — a gate
+        # that passes with the whole diff applied, or a diff that could not be
+        # computed at all.
+        head = (
+            f"{result.gate}: already failing at {result.base}"
+            if result.failed_at_base
+            else f"{result.gate}: no failure to attribute"
+        )
+        return f"{head}\n  NOT ATTRIBUTED — {result.reason or 'nothing to narrow'}"
     head = f"{result.gate}: failing since {result.base}"
-    if result.reason and not result.implicated:
-        return f"{head}\n  NOT ATTRIBUTED — {result.reason}"
     lines = [head]
-    if result.implicated:
-        if len(result.implicated) == 1:
-            lines.append(f"  fails iff {result.implicated[0]} carries the change")
-        else:
-            lines.append("  fails iff all of these carry the change:")
-            lines.extend(f"    {name}" for name in result.implicated)
+    if len(result.implicated) == 1:
+        lines.append(f"  fails iff {result.implicated[0]} carries the change")
+    else:
+        lines.append("  fails iff all of these carry the change:")
+        lines.extend(f"    {name}" for name in result.implicated)
     if result.cleared:
         lines.append(f"  {len(result.cleared)} other changed file(s) made no difference:")
         lines.extend(f"    {name}" for name in result.cleared[:5])
