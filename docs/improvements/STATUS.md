@@ -24,8 +24,8 @@ cross-checked against each other and against the tree:
 | `FEATURES.md` ids | 51 | each has a row in this file, each row's module is on disk |
 | `ROADMAP.md` ids | 27 | each has a row here; 26 are also FEATURES ids, and the 27th is `D2 timeout integration` — a roadmap label for defect D2's scheduler half, not a 27th feature |
 | `DEFECTS.md` sections | 28 | all 28 status lines read `closed`; none deferred, none "open by choice" |
-| Construct citations in the rows | 68 distinct | every `module.py` `symbol` resolves, skipping rows marked `(deleted)` |
-| Test citations in the rows | 82 distinct | every `file.py::test_name` resolves to a function of that name |
+| Construct citations in the rows | 69 distinct | every `module.py` `symbol` resolves, skipping rows marked `(deleted)` |
+| Test citations in the rows | 83 distinct | every `file.py::test_name` resolves to a function of that name |
 | Phase exit criteria | 7 | all seven `met` |
 | Phase 0 tests | 45 | collected from `test_phase0.py`, including the parametrised counter shapes |
 
@@ -276,35 +276,35 @@ can be wrong about were checked directly rather than trusted.
 | Claim | Count | Check |
 |---|---|---|
 | test files cited | 42 | each exists; pytest collects from it |
-| cited tests | 1039 | collected from exactly those files, parametrisation included |
-| whole suite | 1051 | `pytest --collect-only` over `tests/` |
-| Construct citations in the rows | 68 distinct | the same counter the backlog table asserts |
-| Test citations in the rows | 82 distinct | likewise — a figure stated twice must agree |
+| cited tests | 1041 | collected from exactly those files, parametrisation included |
+| whole suite | 1053 | `pytest --collect-only` over `tests/` |
+| Construct citations in the rows | 69 distinct | the same counter the backlog table asserts |
+| Test citations in the rows | 83 distinct | likewise — a figure stated twice must agree |
 
 **Every evidence artefact exists and runs.** All 42 test files named in the
-Evidence column exist, and all 88 cited `test_file.py::test_name` ids resolve to
-a function of that name — 82 distinct tests, since six rows cite an id another
-row already cites. Running exactly those 42 files gives **1039 passed**; the
-whole suite is **1051**. A table whose evidence cannot be found is a table that
+Evidence column exist, and all 89 cited `test_file.py::test_name` ids resolve to
+a function of that name — 83 distinct tests, since six rows cite an id another
+row already cites. Running exactly those 42 files gives **1041 passed**; the
+whole suite is **1053**. A table whose evidence cannot be found is a table that
 has rotted; this one has not. (The first re-check, before the third pass below,
 counted 35 files and 38 ids; each re-check since has recounted from the table
 rather than incremented by hand, and every count has moved — which is the point
 of recounting. The whole-suite figure is the one number here that is *not*
-derived from the table, so it moves whenever any test is added anywhere; 1051 is
+derived from the table, so it moves whenever any test is added anywhere; 1053 is
 the cited files plus the tests in files the register does not cite.
 
 The fifth pass made that count mechanical, which is the only way it stays true:
 `scripts/ci_register.py` extracts the ids and the constructs from the table rows
 and *runs* the cited tests, so the figures above are its output rather than a
-hand count. It also reports the construct total — **78 pairs, 68 distinct**, the
+hand count. It also reports the construct total — **79 pairs, 69 distinct**, the
 pairs being higher because a row may cite the same construct twice — against the
-88 ids, which the paragraph used to omit. Running it found a citation I had
+89 ids, which the paragraph used to omit. Running it found a citation I had
 written from memory (`runner.py` `run_project`; the function is `run_gates`),
 which is the whole argument for a register that a machine reads.)
 
 The eleventh pass found this paragraph was the one place the mechanical count
 did not reach: it is prose, so the table above did not exist and `1034`/`1046`
-had drifted to `1039`/`1051` without anything objecting. The table is now the
+had drifted to `1041`/`1053` without anything objecting. The table is now the
 assertion, and the paragraph's figures are its output — the same contract the
 backlog table has had since the fifth pass.)
 
@@ -843,6 +843,13 @@ row overwrite the first: a stale copy of a correct figure passed by being
 listed after it. A label stated twice with different values is now its own
 failure (`DISAGREEING ROWS`), and the register states the two citation counts
 in both tables so the check has something to compare.
+
+| `blame.py` `map_failure` | A log whose lines name files but no line number — ruff's `Would reformat: path` — was reported as *"the log names no file and line this reader recognises"*. It named a file; what it did not name was a line, which is the whole of a formatter's report and not a failure to read it. | `test_blame.py::test_a_file_named_without_a_line_is_not_reported_as_naming_nothing` | this pass |
+
+A file-only line cannot be blamed, and the report now says so: the reason names
+the files and the fact that there is no line to point at, which is a different
+next step from "the gate printed nothing". `test_a_log_with_neither_a_file_nor_a_line_still_says_that`
+is the control — the new branch must not swallow the case it was carved out of.
 
 ### Checked, not a defect — five skip lists that disagree
 

@@ -320,3 +320,28 @@ def test_a_gate_that_only_passed_has_no_failing_log(tmp_path):
 
 def test_an_empty_history_has_no_failing_log(tmp_path):
     assert latest_log(tmp_path / "nothing", "unit") is None
+
+
+def test_a_file_named_without_a_line_is_not_reported_as_naming_nothing(tmp_path):
+    """A formatter names what to change, not where, and that is a finding.
+
+    The old branch said "the log names no file and line this reader
+    recognises" for a log whose first line is a file path. The operator reading
+    that looks for a crash that printed nothing; the actual answer is that the
+    tool reports files and there is no line to blame.
+    """
+    root = _repo(tmp_path)
+    _commit(root, {"real.py": "1\n"}, "one")
+    mapping = map_failure(_gate(), root, _log(tmp_path, "Would reformat: src/llocal_ci/ui.py\n"))
+    assert mapping.blames == []
+    assert "no file and line" not in mapping.reason
+    assert "1 file(s) but no line number" in mapping.reason
+    assert "src/llocal_ci/ui.py" in mapping.reason
+
+
+def test_a_log_with_neither_a_file_nor_a_line_still_says_that(tmp_path):
+    """The control: the file-only branch must not swallow the no-location case."""
+    root = _repo(tmp_path)
+    _commit(root, {"real.py": "1\n"}, "one")
+    mapping = map_failure(_gate(), root, _log(tmp_path, "Killed\n"))
+    assert "no file and line" in mapping.reason

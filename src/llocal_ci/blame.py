@@ -56,6 +56,12 @@ _PATTERNS = (
     re.compile(r"^\s*-->\s*([\w./@+-]+\.[A-Za-z0-9_]+):(\d+)"),
 )
 
+#: A location with a file but no line. `git blame` cannot attribute a line
+#: that was never named, but "the log names a file and nothing to point at"
+#: is a different finding from "the log names no file at all", and the two
+#: call for different next steps. ruff's older form is the observed case.
+_FILE_ONLY = (re.compile(r"^\s*Would reformat:\s*([\w./@+-]+\.[A-Za-z0-9_]+)\s*$"),)
+
 #: Lines to search before giving up. A gate that has printed ten thousand lines
 #: of a data table before failing has its location either near the top (the
 #: first error) or near the bottom (the last), and neither is served by reading
@@ -163,6 +169,26 @@ def sites(text: str, *, limit: int = MAX_LOG_LINES) -> list[Site]:
             seen.add(key)
             found.append(Site(path, number, stripped[:160]))
             break
+    return found
+
+
+def files_only(text: str, *, limit: int = MAX_LOG_LINES) -> list[str]:
+    """Files the log named without a line number, in log order, deduplicated.
+
+    These cannot be blamed — `git blame` answers a question about a line, and
+    the log did not ask one. They are collected anyway because the report has
+    to tell "the gate named nothing" from "the gate named files and no lines":
+    the first is a failure with no location, the second is a formatter's
+    report, and an operator reading the wrong one looks in the wrong place.
+    """
+    found: list[str] = []
+    for index, raw in enumerate(text.splitlines()):
+        if index >= limit:
+            break
+        for pattern in _FILE_ONLY:
+            match = pattern.match(raw)
+            if match and match.group(1) not in found:
+                found.append(match.group(1))
     return found
 
 
@@ -320,6 +346,15 @@ def map_failure(
 
     found = sites(text)
     if not found:
+        named = files_only(text)
+        if named:
+            result.reason = (
+                f"the log names {len(named)} file(s) but no line number, so there is "
+                "no line to blame. This is a report about files — a formatter's "
+                "`Would reformat:`, which tells you what to change and not where: "
+                f"{', '.join(named[:3])}"
+            )
+            return result
         result.reason = (
             "the log names no file and line this reader recognises, so there is "
             "nothing to blame. The gate may be failing for a reason with no "
