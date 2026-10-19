@@ -281,6 +281,15 @@ def _counted_tree(reg: ModuleType, root: Path, count: int) -> None:
         f"| Test citations in the rows | {count} | x |\n"
         f"| Phase exit criteria | {count} | x |\n"
         f"| Phase 0 tests | {count} | x |\n\n"
+        "## The register re-checked\n\n"
+        "| Claim | Count | Check |\n|---|---|---|\n"
+        f"| test files cited | {count} | x |\n"
+        f"| cited tests | {count} | x |\n"
+        f"| whole suite | {count} | x |\n"
+        # The real register states these two in both tables. The fixture does
+        # too, so the duplicate-label check has something to disagree with.
+        f"| Construct citations in the rows | {count} | x |\n"
+        f"| Test citations in the rows | {count} | x |\n\n"
         "## Next\n\n"
         "| 0 | a criterion | **met** |\n",
         encoding="utf-8",
@@ -356,6 +365,66 @@ def test_a_register_with_no_count_table_is_a_failure(reg: ModuleType, tmp_path: 
     assert len(failures) == 1 and "NO COUNT TABLE" in failures[0], failures
 
 
+def _corrected_tree(reg: ModuleType, root: Path) -> None:
+    """`_counted_tree` at 1 with the one row that is genuinely 2 corrected.
+
+    `FEATURES.md` holds two entries in the fixture, so `count=1` is stale there
+    by construction. Every test that plants its *own* error starts from this,
+    or it measures the fixture's error instead.
+    """
+    _counted_tree(reg, root, count=1)
+    text = (
+        (root / reg.REGISTER)
+        .read_text()
+        .replace("| `FEATURES.md` ids | 1 |", "| `FEATURES.md` ids | 2 |")
+    )
+    (root / reg.REGISTER).write_text(text)
+
+
+def test_the_recheck_table_is_counted_too(reg: ModuleType, tmp_path: Path) -> None:
+    """The figures in the re-check paragraph are claims like any other.
+
+    They were the last ones with no owner: the table under
+    `## The register re-checked` said 1034 cited-file tests and 1046 in the
+    whole suite while the tree held 1037 and 1049, and nothing objected for
+    two passes. A counter added for them is only wired if a stale figure
+    there fails the gate — this plants one.
+    """
+    _corrected_tree(reg, tmp_path)
+    text = (
+        (tmp_path / reg.REGISTER).read_text().replace("| cited tests | 1 |", "| cited tests | 99 |")
+    )
+    (tmp_path / reg.REGISTER).write_text(text)
+    failures = reg._check_counts(tmp_path, reg._rows(tmp_path))
+    assert len(failures) == 1, failures
+    assert "STALE COUNT" in failures[0] and "cited tests" in failures[0], failures
+
+
+def test_a_label_stated_in_both_tables_must_agree_with_itself(
+    reg: ModuleType, tmp_path: Path
+) -> None:
+    """The same figure asserted twice is two claims, and a dict would keep one.
+
+    `declared` is keyed by label, so the second row used to overwrite the first
+    silently — a stale copy of a correct figure passed by being listed after it.
+    """
+    _corrected_tree(reg, tmp_path)
+    text = (
+        (tmp_path / reg.REGISTER)
+        .read_text()
+        .replace(
+            "| Test citations in the rows | 1 | x |",
+            "| Test citations in the rows | 2 | x |",
+            1,  # the first table only; the second keeps the true value
+        )
+    )
+    (tmp_path / reg.REGISTER).write_text(text)
+    failures = reg._check_counts(tmp_path, reg._rows(tmp_path))
+    assert any("DISAGREEING ROWS" in f and "Test citations in the rows" in f for f in failures), (
+        failures
+    )
+
+
 def test_the_register_this_repo_ships_counts_agree_with_the_tree(reg: ModuleType) -> None:
     """Against the real documents: every figure in the table is recomputed."""
     root = Path(__file__).resolve().parent.parent
@@ -371,12 +440,11 @@ def test_main_reports_a_stale_count(
     guard does not fire first and return 1 for an unrelated reason.
     """
     _counted_tree(reg, tmp_path, count=1)
-    (tmp_path / reg.REGISTER).write_text(
-        "| A1 a claim | `mod.py` `thing` | `test_phase0.py::test_one` |\n\n"
-        "## Is the backlog empty?\n\n"
-        "| Claim | Count | Check |\n|---|---|---|\n"
-        "| `FEATURES.md` ids | 99 | x |\n",
-        encoding="utf-8",
+    text = (
+        (tmp_path / reg.REGISTER)
+        .read_text()
+        .replace("| `FEATURES.md` ids | 1 |", "| `FEATURES.md` ids | 99 |")
     )
+    (tmp_path / reg.REGISTER).write_text(text, encoding="utf-8")
     assert reg.main(["ci_register.py", str(tmp_path)]) == 1
     assert "STALE COUNT" in capsys.readouterr().out

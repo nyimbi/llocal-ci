@@ -86,6 +86,13 @@ def _line_cites(text: str) -> list[tuple[str, int]]:
 #: cannot be added without something to recompute it.
 COUNT_TABLE = "## Is the backlog empty?"
 
+#: The re-check paragraph's own table. Same contract as `COUNT_TABLE` — its
+#: labels are counter keys — because the figures there were the ones with no
+#: owner: `1034` cited-file tests and `1046` whole-suite, against a tree that
+#: held 1037 and 1049 by the eleventh pass. A figure nobody recounts is stale
+#: by default, and this one had been for two passes.
+RECHECK_TABLE = "## The register re-checked"
+
 
 def _counts(root: pathlib.Path, rows: list[str]) -> dict[str, int]:
     """Recompute every quantity the register's count table asserts.
@@ -105,19 +112,34 @@ def _counts(root: pathlib.Path, rows: list[str]) -> dict[str, int]:
         "Test citations in the rows": len(set(_test_ids(rows))),
         "Phase exit criteria": len(re.findall(r"^\| [0-6] \|.*\*\*met\*\*", status, re.M)),
         "Phase 0 tests": _collected(root, "tests/test_phase0.py"),
+        # The re-check paragraph, not the table. It carried six figures that
+        # nothing recomputed, and by the eleventh pass four were stale. The
+        # labels below are the paragraph's own phrasing, matched literally:
+        # a reworded paragraph fails here rather than silently passing.
+        "test files cited": len(set(_test_files(rows))),
+        "cited tests": _collected(root, *_test_file_args(rows)),
+        "whole suite": _collected(root),
     }
 
 
-def _collected(root: pathlib.Path, rel: str) -> int:
-    """How many tests pytest collects from one file, parametrisation included.
+def _test_file_args(rows: list[str]) -> tuple[str, ...]:
+    """The cited test files, as paths pytest can collect from."""
+    return tuple(f"tests/{f}" for f in sorted(set(_test_files(rows))))
+
+
+def _collected(root: pathlib.Path, *rels: str) -> int:
+    """How many tests pytest collects from these files, parametrisation included.
 
     Counting `def test_` lines undercounts: one of `test_phase0.py`'s functions
     is parametrised over seven counter shapes, so the file has 39 definitions
     and 45 collected cases, and a table claiming 37 is describing a quantity
     nobody runs. pytest is asked, because pytest is what decides.
+
+    No `rels` means the whole suite — the one figure in the register that is
+    not derived from the rows.
     """
     out = subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q", rel],
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", *rels],
         cwd=root,
         capture_output=True,
         text=True,
@@ -125,26 +147,48 @@ def _collected(root: pathlib.Path, rel: str) -> int:
     )
     m = re.search(r"^(\d+) tests? collected", out.stdout, re.M)
     if m is None:
-        raise SystemExit(f"cannot collect {rel}: {out.stdout[-400:]}{out.stderr[-400:]}")
+        what = ", ".join(rels) if rels else "the suite"
+        raise SystemExit(f"cannot collect {what}: {out.stdout[-400:]}{out.stderr[-400:]}")
     return int(m.group(1))
 
 
 def _check_counts(root: pathlib.Path, rows: list[str]) -> list[str]:
-    """Every row of the count table, recomputed. Returns one line per failure."""
+    """Every counted row in the register, recomputed. Returns one line per failure.
+
+    Two tables are counted: the backlog table under `COUNT_TABLE` and the
+    re-check table under `RECHECK_TABLE`. Both are scanned *in full* — a row
+    whose label has no counter is a failure, not a row to skip, so scoping the
+    scan by the labels `_counts` happens to return would hide exactly the new
+    row this check exists to catch.
+    """
     status = (root / REGISTER).read_text()
-    if COUNT_TABLE not in status:
-        return [f"NO COUNT TABLE  {REGISTER}: {COUNT_TABLE!r} is gone"]
-    section = status.split(COUNT_TABLE, 1)[1].split("\n## ", 1)[0]
+    for heading in (COUNT_TABLE, RECHECK_TABLE):
+        if heading not in status:
+            return [f"NO COUNT TABLE  {REGISTER}: {heading!r} is gone"]
     declared: dict[str, int] = {}
-    for line in section.splitlines():
-        m = re.match(r"\| ([^|]+?) \| (\d+) ", line)
-        if m:
-            declared[m.group(1).strip()] = int(m.group(2))
+    # A label stated in both tables must agree with itself: the second row
+    # overwriting the first would let one of the two be stale and still pass.
+    # `actual` holds one counter per label, so a duplicated label is checked
+    # once — but against both stated values.
+    duplicates: list[str] = []
+    for heading in (COUNT_TABLE, RECHECK_TABLE):
+        section = status.split(heading, 1)[1].split("\n## ", 1)[0]
+        for line in section.splitlines():
+            m = re.match(r"\| ([^|]+?) \| (\d+) ", line)
+            if m:
+                label, n = m.group(1).strip(), int(m.group(2))
+                if label in declared and declared[label] != n:
+                    duplicates.append(
+                        f"DISAGREEING ROWS  {label}: {heading} says {n}, "
+                        f"an earlier table says {declared[label]}"
+                    )
+                declared.setdefault(label, n)
     if not declared:
-        return [f"NO COUNTS  {REGISTER}: the table extracted zero rows"]
+        return [f"NO COUNTS  {REGISTER}: the tables extracted zero rows"]
 
     actual = _counts(root, rows)
-    failures = [
+    failures = list(duplicates)
+    failures += [
         f"STALE COUNT  {label}: table says {n}, tree has {actual[label]}"
         for label, n in declared.items()
         if label in actual and n != actual[label]

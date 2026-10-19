@@ -24,8 +24,8 @@ cross-checked against each other and against the tree:
 | `FEATURES.md` ids | 51 | each has a row in this file, each row's module is on disk |
 | `ROADMAP.md` ids | 27 | each has a row here; 26 are also FEATURES ids, and the 27th is `D2 timeout integration` — a roadmap label for defect D2's scheduler half, not a 27th feature |
 | `DEFECTS.md` sections | 28 | all 28 status lines read `closed`; none deferred, none "open by choice" |
-| Construct citations in the rows | 66 distinct | every `module.py` `symbol` resolves, skipping rows marked `(deleted)` |
-| Test citations in the rows | 79 distinct | every `file.py::test_name` resolves to a function of that name |
+| Construct citations in the rows | 68 distinct | every `module.py` `symbol` resolves, skipping rows marked `(deleted)` |
+| Test citations in the rows | 82 distinct | every `file.py::test_name` resolves to a function of that name |
 | Phase exit criteria | 7 | all seven `met` |
 | Phase 0 tests | 45 | collected from `test_phase0.py`, including the parametrised counter shapes |
 
@@ -273,26 +273,40 @@ the mark means.
 Every row above was re-read against the tree, and the two things a table like this
 can be wrong about were checked directly rather than trusted.
 
+| Claim | Count | Check |
+|---|---|---|
+| test files cited | 42 | each exists; pytest collects from it |
+| cited tests | 1039 | collected from exactly those files, parametrisation included |
+| whole suite | 1051 | `pytest --collect-only` over `tests/` |
+| Construct citations in the rows | 68 distinct | the same counter the backlog table asserts |
+| Test citations in the rows | 82 distinct | likewise — a figure stated twice must agree |
+
 **Every evidence artefact exists and runs.** All 42 test files named in the
-Evidence column exist, and all 85 cited `test_file.py::test_name` ids resolve to
-a function of that name — 79 distinct tests, since six rows cite an id another
-row already cites. Running exactly those 42 files gives **1034 passed**; the
-whole suite is **1046**. A table whose evidence cannot be found is a table that
+Evidence column exist, and all 88 cited `test_file.py::test_name` ids resolve to
+a function of that name — 82 distinct tests, since six rows cite an id another
+row already cites. Running exactly those 42 files gives **1039 passed**; the
+whole suite is **1051**. A table whose evidence cannot be found is a table that
 has rotted; this one has not. (The first re-check, before the third pass below,
 counted 35 files and 38 ids; each re-check since has recounted from the table
 rather than incremented by hand, and every count has moved — which is the point
 of recounting. The whole-suite figure is the one number here that is *not*
-derived from the table, so it moves whenever any test is added anywhere; 1046 is
-`1034` plus the tests in files the register does not cite.
+derived from the table, so it moves whenever any test is added anywhere; 1051 is
+the cited files plus the tests in files the register does not cite.
 
 The fifth pass made that count mechanical, which is the only way it stays true:
 `scripts/ci_register.py` extracts the ids and the constructs from the table rows
 and *runs* the cited tests, so the figures above are its output rather than a
-hand count. It also reports the construct total — **75 pairs, 66 distinct**, the
+hand count. It also reports the construct total — **78 pairs, 68 distinct**, the
 pairs being higher because a row may cite the same construct twice — against the
-85 ids, which the paragraph used to omit. Running it found a citation I had
+88 ids, which the paragraph used to omit. Running it found a citation I had
 written from memory (`runner.py` `run_project`; the function is `run_gates`),
 which is the whole argument for a register that a machine reads.)
+
+The eleventh pass found this paragraph was the one place the mechanical count
+did not reach: it is prose, so the table above did not exist and `1034`/`1046`
+had drifted to `1039`/`1051` without anything objecting. The table is now the
+assertion, and the paragraph's figures are its output — the same contract the
+backlog table has had since the fifth pass.)
 
 Two ways the command for that is easy to get wrong, both hit while re-running it.
 The extraction has to be scoped to the **table rows** — a bare `grep -oE
@@ -795,6 +809,40 @@ from prose at print time.
 `"failing since"`; the other asserts the base-failure head *is* `"already
 failing at"`. A single head that never says "failing since" would satisfy the
 first and be just as wrong for the gate that was seen failing.
+
+### Twelfth pass — the mode that took the flag and dropped it
+
+Two modes answered a question about the config or the recorded runs and then
+accepted `--json` and `--events` without emitting either. The flags were
+parsed, the mode returned before a run, and the document was never written:
+the output was byte-identical with and without the flag, which is the shape of
+a flag that does nothing rather than a flag that is refused.
+
+| Where | What reported clean | Evidence | Commit |
+|---|---|---|---|
+| `cli.py` `main` | `--coverage` said *"no pair of gates has enough shared history to compare"* on a tree with 68 run directories and 31 shared transitions between `ruff` and `ruff-format`. The true zero was that **no two gates share a `proves` line**, so the population the history check draws from is empty — a fact about the config, reported as a fact about the runs. | `test_coverage.py::test_no_shared_claim_is_reported_as_a_config_fact_not_missing_history` | `3a95737` |
+| `cli.py` `main` | `--json` and `--events` were accepted and silently dropped by every mode that returns before a run. Ten inspection modes produced byte-identical output with the flag. | `test_exits.py::test_every_mode_that_returns_before_a_run_refuses_json` | `1a9e3e2`, `022f254` |
+| `scripts/ci_register.py` `_check_counts` | The re-check paragraph's figures — 42 files, and at the time 85 ids, 79 distinct, 75 construct pairs, 66 distinct constructs, `1034`/`1046` passed — were prose, and the checker's table did not reach them. Four were stale. | `test_register.py::test_the_recheck_table_is_counted_too` | this pass |
+
+The refusal is now one list, and the test enumerates the boolean modes from the
+parser rather than restating them: a mode added later that forgets the refusal
+fails there instead of shipping a flag nobody honours. The six value modes
+cannot be found that way, so they are named — and that naming is what the first
+version of the refusal got wrong, missing `--replay`, `--attribute` and `--sign`.
+
+**`is not None` on a `store_true` flag is always true.** The refusal's first
+version read `if args.sign is not None`, and `--sign` defaults to `False`, so
+every ordinary `--json` run exited 2 with the refusal. The loop of fourteen
+refusals passed throughout; the control at the end of the test —
+`main([... "--json"]) == 0` — is the assertion that failed. A test made only of
+refusals cannot distinguish "refuses the right flags" from "refuses everything".
+
+**A figure stated twice in two tables is two claims.** `_check_counts` keys
+`declared` by label, so stating the same count in both tables let the second
+row overwrite the first: a stale copy of a correct figure passed by being
+listed after it. A label stated twice with different values is now its own
+failure (`DISAGREEING ROWS`), and the register states the two citation counts
+in both tables so the check has something to compare.
 
 ### Checked, not a defect — five skip lists that disagree
 
