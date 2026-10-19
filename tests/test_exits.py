@@ -14,6 +14,7 @@ which is why this is additive.
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -416,3 +417,25 @@ def test_every_mode_that_returns_before_a_run_refuses_json(tmp_path, capsys):
     for mode in modes:
         assert main(["--config", str(config), mode, "--json"]) == 2, mode
         assert "--json cannot be combined with" in capsys.readouterr().err, mode
+
+    # The modes that take a value rather than being a boolean, so they cannot be
+    # enumerated from the parser the same way. Each was checked by hand against
+    # `--json` before this list was written; `--replay`, `--attribute` and
+    # `--sign` were the three the first version of the refusal missed.
+    for value_mode in (
+        ["--report", str(tmp_path / "r.html")],
+        ["--metrics", "-"],
+        ["--verify"],
+        ["--replay"],
+        ["--attribute", "HEAD"],
+        ["--sign"],
+    ):
+        assert main(["--config", str(config), *value_mode, "--json"]) == 2, value_mode
+        assert "--json cannot be combined with" in capsys.readouterr().err, value_mode
+
+    # The control: the ordinary run still emits its document. `--trust` because
+    # a fresh tree has not been acknowledged, and that refusal is also exit 2 —
+    # without it this assertion would pass for the trust check's reason rather
+    # than the run's.
+    assert main(["--config", str(config), "--trust", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["exit_code"] == 0

@@ -522,7 +522,7 @@ def _search(parser: argparse.ArgumentParser, term: str) -> str:
         return ""
     lines = [f"options matching {term!r}:", ""]
     current = ""
-    for flag, group, _note in hits:
+    for flag, group, _ in hits:
         if group != current:
             lines.append(f"{group}:")
             current = group
@@ -1013,6 +1013,16 @@ def main(argv: list[str] | None = None) -> int:
         inspection.append("attest")
     if args.verify is not None:
         inspection.append("verify")
+    if args.replay:
+        inspection.append("replay")
+    if args.attribute is not None:
+        inspection.append("attribute")
+    # Truthiness for the boolean flags, `is not None` for the optional-value
+    # ones. `--sign` and `--replay` are `store_true` with a `False` default, so
+    # `is not None` is always true there and made `--json` refuse every
+    # ordinary run.
+    if args.sign:
+        inspection.append("sign")
     if inspection and (args.json or args.events):
         flag = "--json" if args.json else "--events"
         print(
