@@ -202,7 +202,7 @@ question, and each has its own section below.
 | `--ui-interactive` | …and drive it: pause, read a gate's log, cancel the run |
 | `--serve [PORT]` | Browse the recorded runs in a browser (read-only, loopback) |
 | `--serve-live [PORT]` | Watch the gates run in a browser, then exit with the run's code |
-| `--json`, `--events` | The run as a document rather than a scrollback |
+| `--json`, `--events` | The run as a document rather than a scrollback. Refused (exit 2) by a mode that answers a question and exits, since there is no run to emit |
 | `--search TERM`, `--help-all` | Which option does this, and the longer note for it |
 
 Options are grouped in `--help` by what they are for — run, inspect, diagnose,
@@ -1185,6 +1185,11 @@ cannot see one.
 `--json` and `--events` are the machine-readable pair: the first is one document
 for the run, the second one JSON object per line as gates start and finish, so a
 wrapper can stream it. Both go to stdout, which is why `--ui` draws on stderr.
+Both are refused with exit `2` by any mode that answers a question and returns
+before a run exists — `--health`, `--list`, `--history`, `--cost`, `--report`,
+`--verify` and the rest. Those modes accepted the flag and printed the same text
+with and without it, so a wrapper parsing stdout as JSON got a table and
+reported success.
 
 The tool canary-tests itself — `scripts/ci_canary.py`, run by `ci.toml`'s
 `canary` gate, does exactly the two invocations above and asserts their exit

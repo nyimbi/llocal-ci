@@ -352,7 +352,10 @@ _NOTES: dict[str, str] = {
         "One document for the run, carrying an `exit_code` field that is the code "
         "the process actually exits with. A wrapper reads `$?` to decide and the "
         "document to report; a disagreement between them is a script taking one "
-        "action and logging another."
+        "action and logging another. Refused (exit 2) by any mode that answers a "
+        "question and returns before a run exists — `--health`, `--list`, "
+        "`--history`, `--report` and the rest — because those printed the same "
+        "table with and without it."
     ),
     "--events": (
         "One JSON object per line as gates start and finish, so a watcher can "
@@ -968,6 +971,54 @@ def main(argv: list[str] | None = None) -> int:
         print(
             "--serve and --serve-live cannot both be given: --serve reads the runs "
             "already recorded, --serve-live runs the gates and serves them. Pick one.",
+            file=sys.stderr,
+        )
+        return 2
+
+    # `--json` and `--events` are claims about the *run's* output. The inspection
+    # modes answer a question and exit before a run exists, so both flags were
+    # accepted and silently dropped: `--health --json` printed the same table as
+    # `--health`, byte for byte, and a wrapper parsing stdout as JSON got a
+    # traceback or an empty document. That is the failure this tool exists to
+    # refuse — a flag that reads as applied and is not — so the pair is refused
+    # by name, like `--serve`/`--serve-live` above.
+    inspection = [
+        name
+        for name in (
+            "schema",
+            "clusters",
+            "list",
+            "coverage",
+            "mutate",
+            "recheck",
+            "order",
+            "blame",
+            "timeouts",
+            "health",
+            "history",
+            "cost",
+            "falsify",
+            "canary_guard",
+        )
+        if getattr(args, name)
+    ]
+    # The other modes that answer a question rather than run gates. `--report`
+    # and `--metrics` write a document; `--attest` and `--verify` read one.
+    # None of them has a run to emit, and each dropped the flag the same way.
+    if args.report is not None:
+        inspection.append("report")
+    if args.metrics is not None:
+        inspection.append("metrics")
+    if args.attest is not None:
+        inspection.append("attest")
+    if args.verify is not None:
+        inspection.append("verify")
+    if inspection and (args.json or args.events):
+        flag = "--json" if args.json else "--events"
+        print(
+            f"{flag} cannot be combined with --{inspection[0]}: that mode answers a "
+            "question about the config or the recorded runs and exits, so there is "
+            "no run to emit. Ask for one or the other.",
             file=sys.stderr,
         )
         return 2

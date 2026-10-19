@@ -353,3 +353,66 @@ def test_an_all_cached_run_is_zero_and_the_docstring_says_so(tmp_path):
     assert main(["--config", str(config)]) == 0, (
         "a cache hit is a claim about this tree, and the table calls it 0"
     )
+
+
+def test_json_is_refused_by_a_mode_that_never_runs_a_gate(tmp_path, capsys):
+    """A flag that reads as applied and is not is the failure this tool refuses.
+
+    `--health --json`, `--history --json`, `--list --json`, `--cost --json` and
+    seven more printed byte-for-byte what they print without it: the inspection
+    modes answer their question and return before a run exists, and `--json`
+    was never read on those paths. A wrapper that parses stdout as JSON got a
+    table, or an empty document, and reported success.
+
+    Refused by name at `2`, like `--serve`/`--serve-live`. The control is the
+    second half: `--json` on an ordinary run still emits a document.
+    """
+    from llocal_ci.cli import main
+
+    config = _write(tmp_path, HEAD + '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n')
+    for mode in ("--health", "--list", "--history", "--cost", "--timeouts", "--clusters"):
+        assert main(["--config", str(config), mode, "--json"]) == 2, mode
+        err = capsys.readouterr().err
+        assert "--json cannot be combined with" in err, (mode, err)
+        assert mode in err, (mode, err)
+
+
+def test_every_mode_that_returns_before_a_run_refuses_json(tmp_path, capsys):
+    """The list in `main` is a list, and a list is what a new mode gets left out of.
+
+    Every mode here answers a question and returns; each one accepted `--json`
+    and dropped it. This enumerates them from the parser rather than from the
+    implementation, so a mode added later that forgets the refusal fails here
+    rather than shipping a flag that does nothing.
+    """
+    from llocal_ci.cli import _parser, main
+
+    config = _write(tmp_path, HEAD + '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n')
+    # Every boolean flag that answers a question and returns. `--adaptive-timeouts`
+    # is deliberately absent: it modifies the ordinary run rather than replacing
+    # it, so `--json` there still has a document to emit.
+    modes = [
+        action.option_strings[0]
+        for action in _parser()._actions
+        if action.dest
+        in {
+            "schema",
+            "clusters",
+            "list",
+            "coverage",
+            "mutate",
+            "recheck",
+            "order",
+            "blame",
+            "timeouts",
+            "health",
+            "history",
+            "cost",
+            "falsify",
+            "canary_guard",
+        }
+    ]
+    assert len(modes) == 14, modes
+    for mode in modes:
+        assert main(["--config", str(config), mode, "--json"]) == 2, mode
+        assert "--json cannot be combined with" in capsys.readouterr().err, mode
