@@ -1677,3 +1677,17 @@ def test_the_same_failure_in_two_runs_is_known_not_new(tmp_path):
     _failing(run_dir, "r1", "lint", "exit 1", "E501 line too long")
     _failing(run_dir, "r2", "lint", "exit 1", "E501 line too long")
     assert seen_before(run_dir, "lint", "exit 1 E501 line too long", exclude_run="r2") is True
+
+
+def test_a_one_line_log_still_names_its_file_as_the_cause(tmp_path):
+    """The detail shares a line with the log's first line.
+
+    `failure_text` joins them, so `exit 1 Would reformat: tests/x.py` does not
+    start with `Would reformat:` — the row fell back to the summary
+    (`1 file would be reformatted`), which names no file. The detail has to be
+    stripped before the prefix test, not after it.
+    """
+    run_dir = tmp_path / "runs"
+    _failing(run_dir, "r1", "ruff-format", "exit 1", "Would reformat: tests/x.py\n")
+    found = clusters(run_dir)
+    assert found[0].causes[0] == "Would reformat: tests/x.py"

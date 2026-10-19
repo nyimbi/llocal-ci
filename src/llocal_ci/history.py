@@ -300,21 +300,25 @@ def _cause_line(text: str, detail: str = "") -> str:
 
     `detail` is the manifest's one-line reason (`exit 1`), which `failure_text`
     prefixes onto the same line as the log's first line. It is not part of the
-    cause, so it is removed when it leads the line.
+    cause, so it is removed before the prefix match — otherwise a one-line log
+    (`exit 1 Would reformat: tests/x.py`) fails the `Would reformat:` test and
+    the row falls back to the summary, which names no file.
     """
     lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    if detail:
+        stripped = detail.strip()
+        lines = [
+            line[len(stripped) :].strip() if line.startswith(stripped) else line for line in lines
+        ]
+        lines = [line for line in lines if line]
     for line in reversed(lines):
         if line.startswith(("FAILED ", "ERROR ", "Would reformat:", "MISSING ", "STALE ")):
             return line
     if not lines:
-        return ""
-    last = lines[-1]
-    # Only when there is a log line *after* the detail. A failure whose whole
-    # text is its detail (`boom`) would otherwise strip to the empty string and
-    # the cluster row would show no cause at all.
-    if detail and last.startswith(detail) and last.strip() != detail.strip():
-        last = last[len(detail) :].strip()
-    return last
+        # The whole text was the detail (`boom`). Returning it is better than
+        # showing an empty cause; the detail is all the gate said.
+        return detail.strip()
+    return lines[-1]
 
 
 def normalise(detail: str) -> str:
