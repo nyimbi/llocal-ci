@@ -1262,14 +1262,20 @@ def main(argv: list[str] | None = None) -> int:
         return _list_verbose(project, gates)
 
     if args.coverage:
-        from .coverage import examined_pairs, holes, jurisdiction_report, undeclared_inputs
+        from .coverage import (
+            claimed_pairs,
+            examined_pairs,
+            holes,
+            jurisdiction_report,
+            undeclared_inputs,
+        )
         from .coverage import report as coverage_report
 
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         claims = {g.name: g.proves for g in project.gates}
         found = holes(run_dir, claims)
         examined = examined_pairs(run_dir, claims)
-        print(coverage_report(found, examined=examined))
+        print(coverage_report(found, examined=examined, claimed=claimed_pairs(claims)))
         # The single-gate half of the same question, and the one that needs no
         # history: a gate whose command or proof touches a path outside its
         # declared `touches` is a gate the selector will skip for a change that

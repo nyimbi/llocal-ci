@@ -423,6 +423,31 @@ def test_an_empty_report_says_the_question_was_never_put():
     assert "no coverage hole" not in text
 
 
+def test_no_shared_claim_is_reported_as_a_config_fact_not_missing_history():
+    """The two zeros are different findings, and the report named the wrong one.
+
+    This repo has 33 runs and 31 shared transitions between `ruff` and
+    `ruff-format`, and `--coverage` still said "there are none to ask it of" —
+    because no two gates here share a `proves` line, so no pair is ever
+    compared. The operator was told to go and produce runs, which is the one
+    thing that would never have changed the answer.
+
+    The control is the test above: with `claimed` omitted (unknown) and no
+    history, the missing-history message must still be the one printed.
+    """
+    from llocal_ci.coverage import claimed_pairs
+
+    claims = {"a": "frontend types", "b": "backend types", "c": "frontend types"}
+    assert claimed_pairs(claims) == 1, "only a and c share a claim"
+    assert claimed_pairs({"a": "x", "b": "y"}) == 0
+    text = report([], examined=0, claimed=0)
+    assert "no two gates claim the same jurisdiction" in text
+    assert "there are none to ask it of" not in text
+    assert "not about the runs" in text
+    # A pair that exists but has too little history keeps the other message.
+    assert "there are none to ask it of" in report([], examined=0, claimed=1)
+
+
 def test_a_clean_report_names_how_many_pairs_were_compared(tmp_path):
     """The other direction: with history and no finding, the report says what
     it looked at, so a quiet result is readable rather than blank."""

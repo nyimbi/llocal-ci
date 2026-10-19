@@ -273,18 +273,46 @@ def examined_pairs(run_dir: Path, claims: dict[str, str], *, min_support: int = 
     return count
 
 
-def report(found: list[Hole], *, examined: int = 0) -> str:
+def claimed_pairs(claims: dict[str, str]) -> int:
+    """Gate pairs that make the same `proves` claim — the population this
+    module's history check is drawn from.
+
+    Separate from `examined_pairs` because the two zeros mean different things.
+    No shared history is a fact about the runs; no shared claim is a fact about
+    the config, and a report that prints the first for the second sends the
+    operator looking for runs that would never have helped.
+    """
+    by_claim: dict[str, list[str]] = {}
+    for name, claim in claims.items():
+        if claim.strip():
+            by_claim.setdefault(claim.strip(), []).append(name)
+    return sum(len(names) * (len(names) - 1) // 2 for names in by_claim.values())
+
+
+def report(found: list[Hole], *, examined: int = 0, claimed: int | None = None) -> str:
     """The finding, or a statement of what was actually looked at.
 
-    `examined` is the number of gate pairs that had enough history to compare.
-    Zero and "no hole" are different answers — the first says the question was
-    never put, the second says it was answered — and a report that prints
-    "every pair has watched a change together" from no history at all is a
-    positive claim built on nothing. That is the fail-toward-clean shape this
-    whole tool exists to refuse, and it would be embarrassing here of all
-    places.
+    `examined` is the number of gate pairs that had enough history to compare,
+    and `claimed` the number that share a `proves` line at all. Zero and "no
+    hole" are different answers — the first says the question was never put,
+    the second says it was answered — and a report that prints "every pair has
+    watched a change together" from no history at all is a positive claim built
+    on nothing. That is the fail-toward-clean shape this whole tool exists to
+    refuse, and it would be embarrassing here of all places.
+
+    The two zeros are also different from each other. This repo has 33 runs and
+    31 shared transitions between `ruff` and `ruff-format`, and the report still
+    said "there are none to ask it of" — because no two gates here claim the
+    same thing, so no pair is ever compared. The message named the missing
+    history, which is the one resource the operator could not have supplied.
     """
     if not found:
+        if claimed == 0:
+            return (
+                "no two gates claim the same jurisdiction — every `proves` line "
+                "is unique, so there is no pair for the history check to compare. "
+                "This is a fact about the config, not about the runs."
+            )
         if not examined:
             return (
                 "no pair of gates has enough shared history to compare — this "
