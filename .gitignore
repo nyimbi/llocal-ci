@@ -12,3 +12,6 @@ build/
 # A code-search index built over this working tree. Local to whoever built it,
 # and it holds a copy of every source file in a format nothing here reads.
 .zvec-grep/
+
+# macOS Finder metadata. Written by the OS, not by any build here.
+.DS_Store
