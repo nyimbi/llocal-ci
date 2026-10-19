@@ -1713,9 +1713,9 @@ def summarize(run: Run, history_dir: Path | None = None, gates: tuple = ()) -> N
 def _classify(history_dir: Path | None, run: Run, result: Result) -> str:
     if history_dir is None:
         return ""
-    from .history import seen_before
+    from .history import failure_text, seen_before
 
-    detail = f"{result.detail} {result.log or ''}"
+    detail = failure_text(result.detail, result.log)
     if seen_before(history_dir, result.name, detail, exclude_run=run.run_id):
         return "  [KNOWN — same failure as an earlier run]"
     return "  [NEW — not seen in this history]"

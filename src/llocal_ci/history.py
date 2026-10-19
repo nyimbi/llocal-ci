@@ -288,6 +288,35 @@ def score(gate: Gate, history: GateHistory | None, *, proven: bool) -> Assessmen
     return Assessment(gate.name, score_value, verdict, tuple(reasons))
 
 
+def _cause_line(text: str, detail: str = "") -> str:
+    """The one line of a failure's text that names the defect.
+
+    A signature needs the whole tail, because the whole tail is what makes two
+    failures distinguishable. A *reader* needs one line, and the first line of
+    a 4 KB tail is usually the middle of a dot-run. Prefer the last line that
+    names a failing test — pytest's `FAILED path::test`, ruff's `Would reformat`
+    — and fall back to the last non-empty line, which is the summary
+    (`1 failed, 963 passed`) or the gate's own last word.
+
+    `detail` is the manifest's one-line reason (`exit 1`), which `failure_text`
+    prefixes onto the same line as the log's first line. It is not part of the
+    cause, so it is removed when it leads the line.
+    """
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    for line in reversed(lines):
+        if line.startswith(("FAILED ", "ERROR ", "Would reformat:", "MISSING ", "STALE ")):
+            return line
+    if not lines:
+        return ""
+    last = lines[-1]
+    # Only when there is a log line *after* the detail. A failure whose whole
+    # text is its detail (`boom`) would otherwise strip to the empty string and
+    # the cluster row would show no cause at all.
+    if detail and last.startswith(detail) and last.strip() != detail.strip():
+        last = last[len(detail) :].strip()
+    return last
+
+
 def normalise(detail: str) -> str:
     """Strip what differs between two runs of the same failure.
 
@@ -311,6 +340,54 @@ def signature(detail: str) -> str:
     classification.
     """
     return hashlib.sha256(normalise(detail).encode("utf-8")).hexdigest()[:12]
+
+
+#: Bytes of a gate's log read for the signature, from the **tail**.
+#:
+#: The tail, not the head: a pytest log begins with one dot per passing test,
+#: so the first 4 KB of a 1000-test run is `..........` and signs every failure
+#: in that suite identically. The summary — `FAILED tests/x.py::test_y`,
+#: `1 failed, 963 passed` — is the last thing written, and it is the only part
+#: that names the defect.
+SIGNATURE_LOG_BYTES = 4096
+
+
+def _log_text(raw: object) -> str:
+    """The tail of the log a manifest entry points at, or `""`.
+
+    Never raises: a manifest can name a log that has since been pruned, and a
+    history command that dies on a missing file is worse than one that signs
+    the entry by its detail alone.
+    """
+    if not raw or not isinstance(raw, str | Path):
+        return ""
+    try:
+        with Path(raw).open("rb") as handle:
+            handle.seek(0, 2)
+            size = handle.tell()
+            handle.seek(max(0, size - SIGNATURE_LOG_BYTES))
+            return handle.read().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def failure_text(detail: str, log: object) -> str:
+    """What a failure is signed by: its detail and the *content* of its log.
+
+    Not the log's path. A manifest records the log as
+    `<run-dir>/<gate>.log`, and the run dir is `<utc-stamp>-<tree-hash>` — a
+    value unique by construction. Signing the path therefore made every
+    failure a signature of its own: this repository's own history held seven
+    `exit 1` failures in seven runs and seven distinct signatures, so `[KNOWN]`
+    could not be printed and `--clusters` reported seven causes where there
+    were four gates.
+
+    The content is what distinguishes them. `detail` is only `exit 1` for a
+    gate that failed by exiting, so the log is the sole signal a signature can
+    carry — and dropping the path without adding it would merge every failure
+    of a gate into one cluster, which is the same defect with the sign flipped.
+    """
+    return f"{detail or ''} {_log_text(log)}".strip()
 
 
 def seconds_of(entry: dict) -> float | None:
@@ -504,7 +581,7 @@ def load(run_dir: Path) -> dict[str, GateHistory]:
             elif status == "FAIL":
                 gate.failures += 1
                 gate.last_fail = when
-                sig = signature(f"{entry.get('detail', '')} {entry.get('log', '')}")
+                sig = signature(failure_text(entry.get("detail", ""), entry.get("log")))
                 gate.signatures.append(sig)
             elif status == "FLAKY":
                 gate.flakes += 1
@@ -536,7 +613,7 @@ def seen_before(run_dir: Path, gate: str, detail: str, *, exclude_run: str = "")
             continue
         for entry in gate_rows(manifest):
             if entry.get("name") == gate and entry.get("status") == "FAIL":
-                if signature(f"{entry.get('detail', '')} {entry.get('log', '')}") == sig:
+                if signature(failure_text(entry.get("detail", ""), entry.get("log"))) == sig:
                     return True
     return False
 
@@ -616,7 +693,7 @@ def clusters(run_dir: Path, *, gate: str = "") -> list[Cluster]:
     first. `causes` holds up to three *distinct* rendered examples: three
     identical strings say nothing the count did not.
     """
-    grouped: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+    grouped: dict[tuple[str, str], list[tuple[str, str, str, str]]] = {}
     observed: dict[str, set[str]] = {}
     for manifest in _manifests(run_dir):
         run_id = manifest.get("run_id") or manifest["_path"]
@@ -634,16 +711,19 @@ def clusters(run_dir: Path, *, gate: str = "") -> list[Cluster]:
                 observed.setdefault(name, set()).add(run_id)
             if entry.get("status") != "FAIL":
                 continue
-            rendered = f"{entry.get('detail', '')} {entry.get('log', '')}".strip()
-            grouped.setdefault((name, signature(rendered)), []).append((run_id, when, rendered))
+            detail = str(entry.get("detail", "") or "")
+            rendered = failure_text(detail, entry.get("log"))
+            grouped.setdefault((name, signature(rendered)), []).append(
+                (run_id, when, detail, rendered)
+            )
 
     out: list[Cluster] = []
     for (name, sig), hits in grouped.items():
-        runs = tuple(dict.fromkeys(run_id for run_id, _, _ in hits))
-        stamps = [when for _, when, _ in hits if when]
+        runs = tuple(dict.fromkeys(run_id for run_id, _, _, _ in hits))
+        stamps = [when for _, when, _, _ in hits if when]
         causes: list[str] = []
-        for _, _, rendered in hits:
-            text = normalise(rendered)
+        for _, _, detail, rendered in hits:
+            text = normalise(_cause_line(rendered, detail))
             if text and text not in causes:
                 causes.append(text)
             if len(causes) == 3:

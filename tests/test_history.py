@@ -57,18 +57,75 @@ def test_a_different_failure_hashes_differently():
 # ── classification ──────────────────────────────────────────────────────────
 
 
+def _failing(run_dir: Path, run_id: str, gate: str, detail: str, log_text: str) -> None:
+    """A run whose gate failed, with a real log file beside its manifest.
+
+    The `log` field is a path, and the signature reads the file — a manifest
+    naming text that is not a path signs as the detail alone, which is a
+    different thing from what the runner writes.
+    """
+    d = run_dir / run_id
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{gate}.log").write_text(log_text, encoding="utf-8")
+    _manifest(
+        run_dir,
+        run_id,
+        [{"name": gate, "status": "FAIL", "detail": detail, "log": str(d / f"{gate}.log")}],
+    )
+
+
 def test_a_first_failure_is_new_and_a_repeat_is_known(tmp_path):
     run_dir = tmp_path / "runs"
-    _manifest(run_dir, "r1", [{"name": "g", "status": "FAIL", "detail": "exit 3", "log": "x"}])
-    assert seen_before(run_dir, "g", "exit 3 x") is True
+    _failing(run_dir, "r1", "g", "exit 3", "boom: the thing broke")
+    assert seen_before(run_dir, "g", "exit 3 boom: the thing broke") is True
     assert seen_before(run_dir, "g", "exit 9 different") is False
 
 
 def test_the_run_being_classified_is_not_its_own_precedent(tmp_path):
     """Otherwise every failure is KNOWN and the classification says nothing."""
     run_dir = tmp_path / "runs"
-    _manifest(run_dir, "r1", [{"name": "g", "status": "FAIL", "detail": "exit 3", "log": "x"}])
-    assert seen_before(run_dir, "g", "exit 3 x", exclude_run="r1") is False
+    _failing(run_dir, "r1", "g", "exit 3", "boom: the thing broke")
+    assert seen_before(run_dir, "g", "exit 3 boom: the thing broke", exclude_run="r1") is False
+
+
+def test_the_log_path_is_not_what_a_failure_is_signed_by(tmp_path):
+    """The defect: `log` is a path under a run dir unique by construction.
+
+    Signing the path made every failure unique, so `[KNOWN]` could never print
+    and `--clusters` reported one cause per run. Two paths with the same
+    content must produce the same signed text.
+
+    Compared through `failure_text`, not through `signature` or `clusters`:
+    `_NOISE` normalises anything under `tmp`/`private/var` wholesale, and
+    `tmp_path` is under `private/var`, so a path-shaped signature collapses
+    to `<n>` in this fixture and the defect hides. The real history is under
+    `~/.ci-runs` and does not normalise — that is where it was found.
+    """
+    from llocal_ci.history import failure_text
+
+    a, b = tmp_path / "a.log", tmp_path / "b.log"
+    a.write_text("E501 line too long", encoding="utf-8")
+    b.write_text("E501 line too long", encoding="utf-8")
+    assert failure_text("exit 1", a) == failure_text("exit 1", b)
+    assert str(a) not in failure_text("exit 1", a)
+
+    c = tmp_path / "c.log"
+    c.write_text("F401 imported but unused", encoding="utf-8")
+    assert failure_text("exit 1", a) != failure_text("exit 1", c)
+
+
+def test_two_different_logs_in_two_runs_are_two_clusters(tmp_path):
+    """The control: dropping the path must not merge different failures.
+
+    `detail` is only `exit 1` for a gate that failed by exiting, so the log
+    content is the whole of the signal. If the signature ignored the path and
+    read nothing in its place, these would collapse into one cause.
+    """
+    run_dir = tmp_path / "runs"
+    _failing(run_dir, "r1", "lint", "exit 1", "E501 line too long")
+    _failing(run_dir, "r2", "lint", "exit 1", "F401 imported but unused")
+    found = clusters(run_dir)
+    assert len(found) == 2, found
 
 
 # ── health ──────────────────────────────────────────────────────────────────
@@ -1565,3 +1622,58 @@ def test_a_prediction_names_the_holes_in_its_own_denominator():
 
     holed = prediction_report([prediction], recorded=4, unreadable=2)
     assert "2 manifest(s)" in holed and "could not be read" in holed
+
+
+# ── what a signature reads, and what a cluster shows ────────────────────────
+
+
+def test_the_tail_of_a_log_is_what_is_signed_not_its_head(tmp_path):
+    """A pytest log opens with one dot per passing test.
+
+    Reading the head of a 1000-test run gives 4 KB of `..........`, which signs
+    every failure in that suite identically — the defect is in the summary at
+    the end. The tail is where the named test is.
+    """
+    from llocal_ci.history import _log_text
+
+    log = tmp_path / "tests.log"
+    log.write_text("." * 20_000 + "\nFAILED tests/x.py::test_y\n1 failed, 999 passed\n")
+    text = _log_text(log)
+    assert "FAILED tests/x.py::test_y" in text
+    assert text.count(".") < 20_000
+
+
+def test_a_cluster_cause_is_the_line_that_names_the_defect(tmp_path):
+    """Not the first line of the tail window, which is mid-dot-run."""
+    run_dir = tmp_path / "runs"
+    _failing(
+        run_dir,
+        "r1",
+        "tests",
+        "exit 1",
+        "." * 5000 + "\nFAILED tests/x.py::test_y\n1 failed, 999 passed\n",
+    )
+    found = clusters(run_dir)
+    assert len(found) == 1
+    assert found[0].causes[0] == "FAILED tests/x.py::test_y"
+
+
+def test_a_cluster_cause_falls_back_to_the_last_line(tmp_path):
+    """A log with no recognisable failure line still gets a readable cause."""
+    run_dir = tmp_path / "runs"
+    _failing(run_dir, "r1", "lint", "exit 1", "Found 4 errors.\n")
+    found = clusters(run_dir)
+    assert found[0].causes[0] == "Found 4 errors."
+
+
+def test_the_same_failure_in_two_runs_is_known_not_new(tmp_path):
+    """The defect end to end: `[KNOWN]` could never print.
+
+    Both runs' manifests point at their own run dir, and the run dir is unique
+    by construction. With the path in the signature, `seen_before` was always
+    false and every failure was reported `[NEW — not seen in this history]`.
+    """
+    run_dir = tmp_path / "runs"
+    _failing(run_dir, "r1", "lint", "exit 1", "E501 line too long")
+    _failing(run_dir, "r2", "lint", "exit 1", "E501 line too long")
+    assert seen_before(run_dir, "lint", "exit 1 E501 line too long", exclude_run="r2") is True

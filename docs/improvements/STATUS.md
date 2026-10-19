@@ -24,8 +24,8 @@ cross-checked against each other and against the tree:
 | `FEATURES.md` ids | 51 | each has a row in this file, each row's module is on disk |
 | `ROADMAP.md` ids | 27 | each has a row here; 26 are also FEATURES ids, and the 27th is `D2 timeout integration` — a roadmap label for defect D2's scheduler half, not a 27th feature |
 | `DEFECTS.md` sections | 28 | all 28 status lines read `closed`; none deferred, none "open by choice" |
-| Construct citations in the rows | 69 distinct | every `module.py` `symbol` resolves, skipping rows marked `(deleted)` |
-| Test citations in the rows | 83 distinct | every `file.py::test_name` resolves to a function of that name |
+| Construct citations in the rows | 71 distinct | every `module.py` `symbol` resolves, skipping rows marked `(deleted)` |
+| Test citations in the rows | 87 distinct | every `file.py::test_name` resolves to a function of that name |
 | Phase exit criteria | 7 | all seven `met` |
 | Phase 0 tests | 45 | collected from `test_phase0.py`, including the parametrised counter shapes |
 
@@ -276,35 +276,35 @@ can be wrong about were checked directly rather than trusted.
 | Claim | Count | Check |
 |---|---|---|
 | test files cited | 42 | each exists; pytest collects from it |
-| cited tests | 1041 | collected from exactly those files, parametrisation included |
-| whole suite | 1053 | `pytest --collect-only` over `tests/` |
-| Construct citations in the rows | 69 distinct | the same counter the backlog table asserts |
-| Test citations in the rows | 83 distinct | likewise — a figure stated twice must agree |
+| cited tests | 1047 | collected from exactly those files, parametrisation included |
+| whole suite | 1059 | `pytest --collect-only` over `tests/` |
+| Construct citations in the rows | 71 distinct | the same counter the backlog table asserts |
+| Test citations in the rows | 87 distinct | likewise — a figure stated twice must agree |
 
 **Every evidence artefact exists and runs.** All 42 test files named in the
-Evidence column exist, and all 89 cited `test_file.py::test_name` ids resolve to
-a function of that name — 83 distinct tests, since six rows cite an id another
-row already cites. Running exactly those 42 files gives **1041 passed**; the
-whole suite is **1053**. A table whose evidence cannot be found is a table that
+Evidence column exist, and all 93 cited `test_file.py::test_name` ids resolve to
+a function of that name — 87 distinct tests, since six rows cite an id another
+row already cites. Running exactly those 42 files gives **1047 passed**; the
+whole suite is **1059**. A table whose evidence cannot be found is a table that
 has rotted; this one has not. (The first re-check, before the third pass below,
 counted 35 files and 38 ids; each re-check since has recounted from the table
 rather than incremented by hand, and every count has moved — which is the point
 of recounting. The whole-suite figure is the one number here that is *not*
-derived from the table, so it moves whenever any test is added anywhere; 1053 is
+derived from the table, so it moves whenever any test is added anywhere; 1059 is
 the cited files plus the tests in files the register does not cite.
 
 The fifth pass made that count mechanical, which is the only way it stays true:
 `scripts/ci_register.py` extracts the ids and the constructs from the table rows
 and *runs* the cited tests, so the figures above are its output rather than a
-hand count. It also reports the construct total — **79 pairs, 69 distinct**, the
+hand count. It also reports the construct total — **83 pairs, 71 distinct**, the
 pairs being higher because a row may cite the same construct twice — against the
-89 ids, which the paragraph used to omit. Running it found a citation I had
+93 ids, which the paragraph used to omit. Running it found a citation I had
 written from memory (`runner.py` `run_project`; the function is `run_gates`),
 which is the whole argument for a register that a machine reads.)
 
 The eleventh pass found this paragraph was the one place the mechanical count
 did not reach: it is prose, so the table above did not exist and `1034`/`1046`
-had drifted to `1041`/`1053` without anything objecting. The table is now the
+had drifted to `1047`/`1059` without anything objecting. The table is now the
 assertion, and the paragraph's figures are its output — the same contract the
 backlog table has had since the fifth pass.)
 
@@ -850,6 +850,35 @@ A file-only line cannot be blamed, and the report now says so: the reason names
 the files and the fact that there is no line to point at, which is a different
 next step from "the gate printed nothing". `test_a_log_with_neither_a_file_nor_a_line_still_says_that`
 is the control — the new branch must not swallow the case it was carved out of.
+
+### Thirteenth pass — the signature that hashed a run's own name
+
+Every failure in this repository was `[NEW]`. The signature hashed
+`detail + log`, and `log` is a path under `<run-dir>/<gate>.log` where the run
+dir is `<utc-stamp>-<tree-hash>` — unique by construction. Two `exit 1` failures
+of the same gate could not share a signature, so `[KNOWN — same failure as an
+earlier run]` was unreachable and `--clusters` reported one cause per run.
+
+| Where | What reported clean | Evidence | Commit |
+|---|---|---|---|
+| `history.py` `signature` | The digest hashed the log's **path**. Seven FAIL entries in the real history — four gates, seven runs — produced seven distinct signatures, and `--clusters` listed seven causes. | `test_history.py::test_the_log_path_is_not_what_a_failure_is_signed_by` | this pass |
+| `history.py` `_log_text` | Reading the log at all. With the path gone the signature needs content, or every failure of a gate collapses into one cluster — the same defect with the sign flipped. | `test_history.py::test_two_different_logs_in_two_runs_are_two_clusters` | this pass |
+| `history.py` `_log_text` | Read the **head**. A pytest log opens with one dot per passing test, so the first 4 KB of a 1000-test run is `..........` and signs every failure in the suite identically. The summary is at the end. | `test_history.py::test_the_tail_of_a_log_is_what_is_signed_not_its_head` | this pass |
+| `history.py` `clusters` | The readable cause was the first line of that window — mid-dot-run. It is now the last line naming a defect (`FAILED path::test`, `Would reformat:`), falling back to the summary line. | `test_history.py::test_a_cluster_cause_is_the_line_that_names_the_defect` | this pass |
+
+**The fixture normalised the defect away.** The first regression test compared
+two `tmp_path` logs through `clusters`, and the canary — restoring the path —
+left it **passing**. `_NOISE` has a pattern for `/(?:tmp|private/var|var/folders)/\S+`
+which replaces the whole path with `<n>`, and `tmp_path` is under
+`private/var`. The defect only exists where the path does *not* normalise, which
+is the real `~/.ci-runs`. The test now compares `failure_text` directly, so it
+does not depend on where the fixture lives.
+
+**And the fix has a control that is its opposite.** Dropping the path is only
+correct if something else distinguishes failures; if the signature read nothing
+in its place, every `exit 1` of a gate would merge. `test_two_different_logs_in_two_runs_are_two_clusters`
+is that control, and the canary run showed it failing for exactly that reason
+when the path was the only input.
 
 ### Checked, not a defect — five skip lists that disagree
 
