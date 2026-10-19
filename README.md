@@ -1149,7 +1149,10 @@ otherwise has no machine behind it:
   `` `module.py` `symbol` `` and every `` `test_file.py::test_name` `` from
   `docs/improvements/STATUS.md`'s table rows, asserts each resolves, and then
   *runs* the cited tests — resolving is not passing, and the register's sentence
-  claims the second. It exits non-zero when it extracts nothing, too.
+  claims the second. It resolves the audit documents' `file.py:line` citations,
+  and recomputes every figure in the register's "Is the backlog empty" table
+  from the tree, so a count that goes stale fails the gate rather than reading
+  as fact. It exits non-zero when it extracts nothing, too.
 - **`secrets`** runs the shipped gate, which canaries the scanner in both
   directions before scanning the tracked tree: a planted production-password
   shape must be flagged and a planted test fixture must not be.
