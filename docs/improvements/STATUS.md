@@ -24,8 +24,8 @@ cross-checked against each other and against the tree:
 | `FEATURES.md` ids | 51 | each has a row in this file, each row's module is on disk |
 | `ROADMAP.md` ids | 27 | each has a row here; 26 are also FEATURES ids, and the 27th is `D2 timeout integration` — a roadmap label for defect D2's scheduler half, not a 27th feature |
 | `DEFECTS.md` sections | 28 | all 28 status lines read `closed`; none deferred, none "open by choice" |
-| Construct citations in the rows | 65 distinct | every `module.py` `symbol` resolves, skipping rows marked `(deleted)` |
-| Test citations in the rows | 78 distinct | every `file.py::test_name` resolves to a function of that name |
+| Construct citations in the rows | 66 distinct | every `module.py` `symbol` resolves, skipping rows marked `(deleted)` |
+| Test citations in the rows | 79 distinct | every `file.py::test_name` resolves to a function of that name |
 | Phase exit criteria | 7 | all seven `met` |
 | Phase 0 tests | 45 | collected from `test_phase0.py`, including the parametrised counter shapes |
 
@@ -34,7 +34,8 @@ table's labels are the checker's own keys, and a row it cannot recount is a
 failure rather than a pass. Before that check existed the table said 50, 28, 26,
 56, 75 and 37 — every one of them correct when written and every one stale by
 the time `F51`, `D29` and `D30` landed. A count in prose is a claim with no
-owner; this one has one.
+owner; this one has one. It caught its own author on the eleventh pass, when
+the rows added there moved the two citation counts to 66 and 79.
 
 Two extraction traps, both hit while building this, both instances of the same defect: the
 roadmap spells an item as a bullet (`- **B7 dependency graph**`) and the features list
@@ -273,23 +274,23 @@ Every row above was re-read against the tree, and the two things a table like th
 can be wrong about were checked directly rather than trusted.
 
 **Every evidence artefact exists and runs.** All 42 test files named in the
-Evidence column exist, and all 84 cited `test_file.py::test_name` ids resolve to
-a function of that name — 78 distinct tests, since six rows cite an id another
-row already cites. Running exactly those 42 files gives **1026 passed**; the
-whole suite is **1038**. A table whose evidence cannot be found is a table that
+Evidence column exist, and all 85 cited `test_file.py::test_name` ids resolve to
+a function of that name — 79 distinct tests, since six rows cite an id another
+row already cites. Running exactly those 42 files gives **1034 passed**; the
+whole suite is **1046**. A table whose evidence cannot be found is a table that
 has rotted; this one has not. (The first re-check, before the third pass below,
 counted 35 files and 38 ids; each re-check since has recounted from the table
 rather than incremented by hand, and every count has moved — which is the point
 of recounting. The whole-suite figure is the one number here that is *not*
-derived from the table, so it moves whenever any test is added anywhere; 1038 is
-`1026` plus the tests in files the register does not cite.
+derived from the table, so it moves whenever any test is added anywhere; 1046 is
+`1034` plus the tests in files the register does not cite.
 
 The fifth pass made that count mechanical, which is the only way it stays true:
 `scripts/ci_register.py` extracts the ids and the constructs from the table rows
 and *runs* the cited tests, so the figures above are its output rather than a
-hand count. It also reports the construct total — **74 pairs, 65 distinct**, the
+hand count. It also reports the construct total — **75 pairs, 66 distinct**, the
 pairs being higher because a row may cite the same construct twice — against the
-84 ids, which the paragraph used to omit. Running it found a citation I had
+85 ids, which the paragraph used to omit. Running it found a citation I had
 written from memory (`runner.py` `run_project`; the function is `run_gates`),
 which is the whole argument for a register that a machine reads.)
 
@@ -723,7 +724,7 @@ were not.
 | `DEFECTS.md` header | "Of the 26 findings, 24 are closed … 2 are open by choice." All 28 sections carry `closed`, and no row in either document is deferred. The sentence described a state two passes old. | `test_register.py::test_the_register_this_repo_ships_counts_agree_with_the_tree` | `—` |
 | `STATUS.md` phase-0 row | "`test_phase0.py`, 37 tests." pytest collects **45**: seven of the file's functions are parametrised. The figure counted `def test_` lines, which is a different quantity from the one a reader runs. | `test_register.py::test_the_register_this_repo_ships_counts_agree_with_the_tree` | `—` |
 | `FEATURES.md` header | "50 capabilities", "14,100 lines across 37 modules as of 2026-10-16". The tree is 51 capabilities, 15,615 lines across 39 modules — and 14,332 at `410aeaa`, so even the date it named did not match the figure. | `test_register.py::test_the_register_this_repo_ships_counts_agree_with_the_tree` | `—` |
-| `STATUS.md` re-check paragraph | "38 files … 962 passed … whole suite 974", "construct total 69". Recounted: 42 files, 1026 passed, 1038 in the suite, 74 construct pairs (65 distinct). | `test_register.py::test_the_register_this_repo_ships_counts_agree_with_the_tree` | `—` |
+| `STATUS.md` re-check paragraph | "38 files … 962 passed … whole suite 974", "construct total 69". Recounted: 42 files, 1026 passed, 1038 in the suite, 74 construct pairs (65 distinct). Those are the figures as of this pass; they move whenever a row is added, which is why the paragraph above is recounted rather than remembered. | `test_register.py::test_the_register_this_repo_ships_counts_agree_with_the_tree` | `—` |
 | `STATUS.md` features table | Two rows carried the id `F41` — the terminal UI and its interactive half, which `FEATURES.md` describes in one entry. Not a stale count but the same shape: an id is a claim to a unique row, and nothing checked it. Kept as two rows because they have two different pieces of evidence; the duplication is now stated in the row rather than silent. | — | `—` |
 
 The fix is `_check_counts` in `scripts/ci_register.py`. It parses the table's
@@ -756,6 +757,44 @@ exactly one wrong figure; `test_a_correct_count_table_passes` runs the same tree
 with the figure corrected. A checker that flagged every row would pass the first
 test and fail the second — which is the control the first test needs and did not
 have when this pass started.
+
+### Eleventh pass — the heading that contradicted its own body
+
+The tenth pass gave the register's numbers an owner. This pass ran every
+read-only mode of the tool and read what each one printed as an operator would,
+first line first. One mode failed that reading.
+
+| Where | What reported clean | Evidence | Commit |
+|---|---|---|---|
+| `attribute.py` `report` | Every result was headed `"<gate>: failing since <base>"` and then, in the body, said the opposite. A gate that passes with the whole diff applied is not failing since anything — the body's own words are *"the failure is not in this diff"*. A diff that cannot be computed never ran a probe at all, and was headed the same way. `--attribute HEAD~3` on a clean tree printed seven such headings, each contradicted two lines below it. | `test_attribute.py::test_the_report_does_not_claim_a_failure_it_did_not_observe` | `c83c3e4` |
+
+The heading now states what the search established. `Attribution.failed_at_base`
+is set in one place only — the endpoint-1 branch, where the gate was *observed*
+failing at `base` with no changed file applied — so `"already failing at"` is
+printed only when that was seen, and every other unattributed result reads
+`"no failure to attribute"`. The three outcomes are distinct because they call
+for different next steps, which is the same argument the `reason` field already
+carries.
+
+What the eleventh pass adds:
+
+**A claim in the first line is the claim that gets acted on, and nothing
+compared it to the body.** The body was already correct — it named which of the
+three endpoints had failed — so every test of `reason` passed while the heading
+said something the body denied. The defect is not in what the tool computed; it
+is in what it printed above the computation. That is the shape the fourth pass
+found in the verification harness: the report was cleaner than the run.
+
+**The fix needed a field, not a better sentence.** A heading chosen from the
+presence of `reason` alone cannot tell "the gate fails at base" from "there is
+no diff to read", because both are unattributed. `failed_at_base` is the fact
+the heading asserts, recorded where it is observed rather than reconstructed
+from prose at print time.
+
+**And the pair is the control.** One test asserts the clean-diff head is *not*
+`"failing since"`; the other asserts the base-failure head *is* `"already
+failing at"`. A single head that never says "failing since" would satisfy the
+first and be just as wrong for the gate that was seen failing.
 
 ### Checked, not a defect — five skip lists that disagree
 
