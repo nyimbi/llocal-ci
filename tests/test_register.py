@@ -245,3 +245,138 @@ def test_main_reports_a_bad_audit_citation(
 
     assert reg.main(["ci_register.py", str(tmp_path)]) == 1
     assert "PAST EOF" in capsys.readouterr().out
+
+
+# ── the count table ─────────────────────────────────────────────────────────
+
+
+def _counted_tree(reg: ModuleType, root: Path, count: int) -> None:
+    """A minimal tree whose count table asserts `count` for every label.
+
+    The documents are small enough to count by hand: 2 features, 1 roadmap
+    bullet, 1 defect section, 1 construct, 1 test id, 1 phase row, 1 test in
+    `test_phase0.py`. Anything the table says besides those is the test's
+    planted error.
+    """
+    (root / "docs" / "improvements").mkdir(parents=True)
+    (root / "tests").mkdir()
+    (root / "tests" / "test_phase0.py").write_text("def test_one():\n    pass\n")
+    (root / "src" / "llocal_ci").mkdir(parents=True)
+    (root / "src" / "llocal_ci" / "mod.py").write_text("def thing():\n    pass\n")
+    (root / "docs/improvements/FEATURES.md").write_text(
+        "**A1. one.**\n**A2. two.**\n", encoding="utf-8"
+    )
+    (root / "docs/improvements/ROADMAP.md").write_text("- **B7 one**\n", encoding="utf-8")
+    (root / "docs/improvements/DEFECTS.md").write_text(
+        "### D1. one\n\n> **Status (2026-10-16):** closed.\n", encoding="utf-8"
+    )
+    (root / reg.REGISTER).write_text(
+        "| A1 a claim | `mod.py` `thing` | `test_phase0.py::test_one` |\n\n"
+        "## Is the backlog empty?\n\n"
+        "| Claim | Count | Check |\n|---|---|---|\n"
+        f"| `FEATURES.md` ids | {count} | x |\n"
+        f"| `ROADMAP.md` ids | {count} | x |\n"
+        f"| `DEFECTS.md` sections | {count} | x |\n"
+        f"| Construct citations in the rows | {count} | x |\n"
+        f"| Test citations in the rows | {count} | x |\n"
+        f"| Phase exit criteria | {count} | x |\n"
+        f"| Phase 0 tests | {count} | x |\n\n"
+        "## Next\n\n"
+        "| 0 | a criterion | **met** |\n",
+        encoding="utf-8",
+    )
+
+
+def test_a_stale_count_is_a_failure(reg: ModuleType, tmp_path: Path) -> None:
+    """The defect: a number in prose with no owner.
+
+    Every label is right at 1 except `FEATURES.md` ids, which is 2 — so the
+    check must report exactly that row and leave the rest alone. A checker that
+    flagged every row would pass this test for the wrong reason, so the count
+    of failures is asserted, not just their presence.
+    """
+    _counted_tree(reg, tmp_path, count=1)
+    rows = reg._rows(tmp_path)
+    failures = reg._check_counts(tmp_path, rows)
+    assert len(failures) == 1, failures
+    assert "STALE COUNT" in failures[0] and "`FEATURES.md` ids" in failures[0], failures
+    assert "table says 1, tree has 2" in failures[0], failures
+
+
+def test_a_correct_count_table_passes(reg: ModuleType, tmp_path: Path) -> None:
+    """The control: the same tree with the right numbers is clean.
+
+    Without this the test above proves only that the checker can fail, not that
+    it can distinguish a stale count from a fresh one.
+    """
+    _counted_tree(reg, tmp_path, count=1)
+    text = (
+        (tmp_path / reg.REGISTER)
+        .read_text()
+        .replace("| `FEATURES.md` ids | 1 |", "| `FEATURES.md` ids | 2 |")
+    )
+    (tmp_path / reg.REGISTER).write_text(text)
+    assert reg._check_counts(tmp_path, reg._rows(tmp_path)) == []
+
+
+def test_a_count_row_with_no_counter_is_a_failure(reg: ModuleType, tmp_path: Path) -> None:
+    """A new row must come with something that recomputes it.
+
+    This is the direction that keeps the table from growing past the check: a
+    label the script does not know is a number nobody verifies, which is where
+    the original six figures came from.
+    """
+    _counted_tree(reg, tmp_path, count=1)
+    text = (
+        (tmp_path / reg.REGISTER)
+        .read_text()
+        .replace(
+            "| Phase 0 tests | 1 | x |", "| Phase 0 tests | 1 | x |\n| Something new | 3 | x |"
+        )
+    )
+    (tmp_path / reg.REGISTER).write_text(text)
+    failures = reg._check_counts(tmp_path, reg._rows(tmp_path))
+    assert any("NO COUNTER" in f and "Something new" in f for f in failures), failures
+
+
+def test_a_counter_with_no_row_is_a_failure(reg: ModuleType, tmp_path: Path) -> None:
+    """And the other direction: deleting a row must not silently drop a claim."""
+    _counted_tree(reg, tmp_path, count=1)
+    text = (tmp_path / reg.REGISTER).read_text().replace("| Phase 0 tests | 1 | x |\n", "")
+    (tmp_path / reg.REGISTER).write_text(text)
+    failures = reg._check_counts(tmp_path, reg._rows(tmp_path))
+    assert any("NO ROW" in f and "Phase 0 tests" in f for f in failures), failures
+
+
+def test_a_register_with_no_count_table_is_a_failure(reg: ModuleType, tmp_path: Path) -> None:
+    """A table that cannot be found has not passed; it has failed to look."""
+    _counted_tree(reg, tmp_path, count=1)
+    (tmp_path / reg.REGISTER).write_text("| A1 | x | `mod.py` `thing` |\n")
+    failures = reg._check_counts(tmp_path, reg._rows(tmp_path))
+    assert len(failures) == 1 and "NO COUNT TABLE" in failures[0], failures
+
+
+def test_the_register_this_repo_ships_counts_agree_with_the_tree(reg: ModuleType) -> None:
+    """Against the real documents: every figure in the table is recomputed."""
+    root = Path(__file__).resolve().parent.parent
+    assert reg._check_counts(root, reg._rows(root)) == []
+
+
+def test_main_reports_a_stale_count(
+    reg: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Through `main`: the count check must be wired, not merely present.
+
+    The register carries a resolving construct and id so the empty-extraction
+    guard does not fire first and return 1 for an unrelated reason.
+    """
+    _counted_tree(reg, tmp_path, count=1)
+    (tmp_path / reg.REGISTER).write_text(
+        "| A1 a claim | `mod.py` `thing` | `test_phase0.py::test_one` |\n\n"
+        "## Is the backlog empty?\n\n"
+        "| Claim | Count | Check |\n|---|---|---|\n"
+        "| `FEATURES.md` ids | 99 | x |\n",
+        encoding="utf-8",
+    )
+    assert reg.main(["ci_register.py", str(tmp_path)]) == 1
+    assert "STALE COUNT" in capsys.readouterr().out

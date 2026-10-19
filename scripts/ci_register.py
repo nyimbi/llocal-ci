@@ -3,8 +3,8 @@
 
 The register is the document that vouches for the other documents, so a citation
 in it that rots is worse than a rotted citation anywhere else: everything below
-it inherits the error. Three claims are checkable without judgement, and this
-script checks exactly those three:
+it inherits the error. Four claims are checkable without judgement, and this
+script checks exactly those four:
 
 1. Every `` `module.py` `symbol` `` pair in a table row resolves to a real
    def/class/assignment in that module.
@@ -12,6 +12,11 @@ script checks exactly those three:
    function in a real file.
 3. Those tests *pass* when run. Resolving is not passing, and the register's
    own sentence claims the second.
+4. Every number in the register's count table equals what the tree contains.
+   The table said 50, 28, 26, 56, 75 and 37 while the tree held 51, 27, 28, 65,
+   78 and 45 — each figure right when written and stale the moment the next
+   item landed, because nothing recomputed it. A count is a claim like any
+   other, and the ones in prose are the ones nobody owns.
 
 Reading the rows and judging them plausible is what let four invented construct
 names through in one pass, so none of this is done by reading.
@@ -70,6 +75,91 @@ def _line_cites(text: str) -> list[tuple[str, int]]:
     for m in re.finditer(r"`([a-z_][a-z0-9_/]*\.py):(\d+)", text):
         found.append((pathlib.Path(m.group(1)).name, int(m.group(2))))
     return found
+
+
+#: The register's own count table. Its rows are ``| <label> | <count> | ... |``,
+#: and each label is the key of a counter in `_counts`. The table said 50, 28,
+#: 26, 56, 75 and 37 for a while — every one correct when written, every one
+#: stale the moment `F51`, `D29` and `D30` landed, because a number in prose has
+#: no owner. Here the table *is* the assertion: a row whose count disagrees with
+#: the tree fails the gate, and a label with no counter fails too, so a new row
+#: cannot be added without something to recompute it.
+COUNT_TABLE = "## Is the backlog empty?"
+
+
+def _counts(root: pathlib.Path, rows: list[str]) -> dict[str, int]:
+    """Recompute every quantity the register's count table asserts.
+
+    Each value is derived from the documents and the tree, never from the table
+    — a counter that read the number it checks would agree with itself.
+    """
+    status = (root / REGISTER).read_text()
+    features = (root / "docs/improvements/FEATURES.md").read_text()
+    roadmap = (root / "docs/improvements/ROADMAP.md").read_text()
+    defects = (root / "docs/improvements/DEFECTS.md").read_text()
+    return {
+        "`FEATURES.md` ids": len(set(re.findall(r"^\*\*([A-Z]\d+)\.", features, re.M))),
+        "`ROADMAP.md` ids": len(set(re.findall(r"^- \*\*([A-Z]\d+)", roadmap, re.M))),
+        "`DEFECTS.md` sections": len(re.findall(r"^### (D\d+)\.", defects, re.M)),
+        "Construct citations in the rows": len(set(_constructs(rows))),
+        "Test citations in the rows": len(set(_test_ids(rows))),
+        "Phase exit criteria": len(re.findall(r"^\| [0-6] \|.*\*\*met\*\*", status, re.M)),
+        "Phase 0 tests": _collected(root, "tests/test_phase0.py"),
+    }
+
+
+def _collected(root: pathlib.Path, rel: str) -> int:
+    """How many tests pytest collects from one file, parametrisation included.
+
+    Counting `def test_` lines undercounts: one of `test_phase0.py`'s functions
+    is parametrised over seven counter shapes, so the file has 39 definitions
+    and 45 collected cases, and a table claiming 37 is describing a quantity
+    nobody runs. pytest is asked, because pytest is what decides.
+    """
+    out = subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", rel],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    m = re.search(r"^(\d+) tests? collected", out.stdout, re.M)
+    if m is None:
+        raise SystemExit(f"cannot collect {rel}: {out.stdout[-400:]}{out.stderr[-400:]}")
+    return int(m.group(1))
+
+
+def _check_counts(root: pathlib.Path, rows: list[str]) -> list[str]:
+    """Every row of the count table, recomputed. Returns one line per failure."""
+    status = (root / REGISTER).read_text()
+    if COUNT_TABLE not in status:
+        return [f"NO COUNT TABLE  {REGISTER}: {COUNT_TABLE!r} is gone"]
+    section = status.split(COUNT_TABLE, 1)[1].split("\n## ", 1)[0]
+    declared: dict[str, int] = {}
+    for line in section.splitlines():
+        m = re.match(r"\| ([^|]+?) \| (\d+) ", line)
+        if m:
+            declared[m.group(1).strip()] = int(m.group(2))
+    if not declared:
+        return [f"NO COUNTS  {REGISTER}: the table extracted zero rows"]
+
+    actual = _counts(root, rows)
+    failures = [
+        f"STALE COUNT  {label}: table says {n}, tree has {actual[label]}"
+        for label, n in declared.items()
+        if label in actual and n != actual[label]
+    ]
+    failures += [
+        f"NO COUNTER  {label}: the table asserts a count nothing recomputes"
+        for label in declared
+        if label not in actual
+    ]
+    failures += [
+        f"NO ROW  {label}: a counter exists that the table does not assert"
+        for label in actual
+        if label not in declared
+    ]
+    return failures
 
 
 def _source_index(root: pathlib.Path) -> dict[str, pathlib.Path]:
@@ -246,13 +336,15 @@ def main(argv: list[str]) -> int:
         + _check_ids(root, ids)
         + _check_test_files(root, files)
         + _check_line_cites(root)
+        + _check_counts(root, rows)
     )
     for f in failures:
         print(f)
     print(
         f"checked {len(constructs)} construct(s), {len(ids)} test id(s) and "
-        f"{len(files)} test file(s) in the register, and the line citations in "
-        f"{len(AUDITS)} audit document(s), {len(failures)} unresolved"
+        f"{len(files)} test file(s) in the register, the line citations in "
+        f"{len(AUDITS)} audit document(s), and the register's count table, "
+        f"{len(failures)} unresolved"
     )
     if failures:
         return 1

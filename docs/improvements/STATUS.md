@@ -1,6 +1,6 @@
 # Status — what landed, and what the exit criteria do not yet prove
 
-Written against `FEATURES.md` (50 items), `DEFECTS.md` (26 items) and the phases in
+Written against `FEATURES.md` (51 items), `DEFECTS.md` (28 items) and the phases in
 `ROADMAP.md`. Every row was checked against the tree, not against a commit message: the
 **Where** column names the module a reader can open, and the **Evidence** column names a
 test that fails if the row's claim stops being true. A row whose evidence is a test name
@@ -21,12 +21,20 @@ cross-checked against each other and against the tree:
 
 | Claim | Count | Check |
 |---|---|---|
-| `FEATURES.md` ids | 50 | each has a row in this file, each row's module is on disk |
-| `ROADMAP.md` ids | 28 | each has a row here; 27 are also FEATURES ids, and the 28th is `D2 timeout integration` — a roadmap label for defect D2's scheduler half, not a 28th feature |
-| `DEFECTS.md` sections | 26 | all 26 status lines read `closed`; none deferred, none "open by choice" |
-| Construct citations in the rows | 56 live | every `module.py` `symbol` resolves, skipping rows marked `(deleted)` |
-| Test citations in the rows | 75 distinct | every `file.py::test_name` resolves to a function of that name |
+| `FEATURES.md` ids | 51 | each has a row in this file, each row's module is on disk |
+| `ROADMAP.md` ids | 27 | each has a row here; 26 are also FEATURES ids, and the 27th is `D2 timeout integration` — a roadmap label for defect D2's scheduler half, not a 27th feature |
+| `DEFECTS.md` sections | 28 | all 28 status lines read `closed`; none deferred, none "open by choice" |
+| Construct citations in the rows | 65 distinct | every `module.py` `symbol` resolves, skipping rows marked `(deleted)` |
+| Test citations in the rows | 78 distinct | every `file.py::test_name` resolves to a function of that name |
 | Phase exit criteria | 7 | all seven `met` |
+| Phase 0 tests | 45 | collected from `test_phase0.py`, including the parametrised counter shapes |
+
+These seven numbers are recounted by `scripts/ci_register.py`, not trusted: the
+table's labels are the checker's own keys, and a row it cannot recount is a
+failure rather than a pass. Before that check existed the table said 50, 28, 26,
+56, 75 and 37 — every one of them correct when written and every one stale by
+the time `F51`, `D29` and `D30` landed. A count in prose is a claim with no
+owner; this one has one.
 
 Two extraction traps, both hit while building this, both instances of the same defect: the
 roadmap spells an item as a bullet (`- **B7 dependency graph**`) and the features list
@@ -122,7 +130,7 @@ that was watched failing against the pre-fix code.
 | F39 metrics export | `metrics.py` | `test_metrics.py` |
 | F40 duration regression detection | `history.py` `slow_gates` | `test_history.py` |
 | F41 terminal UI | `ui.py` | `test_ui.py` |
-| F41 interactive terminal UI | `ui.py` `_key`, `runner.py` `_wait_cancellable` | `test_interactive.py` |
+| F41 interactive terminal UI | `ui.py` `_key`, `runner.py` `_wait_cancellable` | `test_interactive.py` | Two rows, one feature id: `FEATURES.md` numbers the terminal UI `F41` and describes both halves in one entry, so the table splits it by evidence rather than inventing `F52`. The id count below is per document, not per row. |
 | F42 HTML run report | `report.py` | `test_report.py` |
 | F43 notification on completion | `notify.py` | `test_notify.py` |
 | F44 flake detection by repetition | `runner.py --repeat` | `test_repeat.py` |
@@ -238,7 +246,7 @@ and found to read nothing.
 
 | Phase | Criterion | Status |
 |---|---|---|
-| 0 | each fail-open path has a test that fails without the fix | **met** — `test_phase0.py`, 37 tests |
+| 0 | each fail-open path has a test that fails without the fix | **met** — `test_phase0.py`, 45 tests |
 | 1 | a run writes a manifest; a second run does not destroy the first's log | **met** |
 | 2 | two independent gates run concurrently under `--jobs`, with the critical path reported | **met** |
 | 3 | a gate with no canary is reported UNPROVEN, and `--falsify` clears it | **met** — `test_falsify.py::test_the_requirement_is_satisfied_by_running_the_falsification`; the "clears it" half was false until the ledger path was fixed |
@@ -264,25 +272,26 @@ the mark means.
 Every row above was re-read against the tree, and the two things a table like this
 can be wrong about were checked directly rather than trusted.
 
-**Every evidence artefact exists and runs.** All 38 test files named in the
-Evidence column exist, and all 77 cited `test_file.py::test_name` ids resolve to
-a function of that name — 75 distinct tests, since two rows cite an id another
-row already cites. Running exactly those 38 files gives **962 passed**; the
-whole suite is **974**. A table whose evidence cannot be found is a table that
+**Every evidence artefact exists and runs.** All 42 test files named in the
+Evidence column exist, and all 84 cited `test_file.py::test_name` ids resolve to
+a function of that name — 78 distinct tests, since six rows cite an id another
+row already cites. Running exactly those 42 files gives **1026 passed**; the
+whole suite is **1038**. A table whose evidence cannot be found is a table that
 has rotted; this one has not. (The first re-check, before the third pass below,
 counted 35 files and 38 ids; each re-check since has recounted from the table
 rather than incremented by hand, and every count has moved — which is the point
 of recounting. The whole-suite figure is the one number here that is *not*
-derived from the table, so it moves whenever any test is added anywhere; 974 is
-`962` plus the tests in files the register does not cite.
+derived from the table, so it moves whenever any test is added anywhere; 1038 is
+`1026` plus the tests in files the register does not cite.
 
 The fifth pass made that count mechanical, which is the only way it stays true:
 `scripts/ci_register.py` extracts the ids and the constructs from the table rows
 and *runs* the cited tests, so the figures above are its output rather than a
-hand count. It also reports the construct total — **69**, against the 77 ids —
-which the paragraph used to omit. Running it found a citation I had written from
-memory (`runner.py` `run_project`; the function is `run_gates`), which is the
-whole argument for a register that a machine reads.)
+hand count. It also reports the construct total — **74 pairs, 65 distinct**, the
+pairs being higher because a row may cite the same construct twice — against the
+84 ids, which the paragraph used to omit. Running it found a citation I had
+written from memory (`runner.py` `run_project`; the function is `run_gates`),
+which is the whole argument for a register that a machine reads.)
 
 Two ways the command for that is easy to get wrong, both hit while re-running it.
 The extraction has to be scoped to the **table rows** — a bare `grep -oE
@@ -293,10 +302,10 @@ an unquoted `$args`, so `pytest -q $args` receives one argument that is the whol
 list and reports `no tests ran` — a clean-looking failure that is really the
 runner never being invoked.
 
-**Every item in both registers has a row.** `DEFECTS.md`'s 26 `###` headings and
-`FEATURES.md`'s 50 `**Xn.**` headings are each present in the tables above; nothing
+**Every item in both registers has a row.** `DEFECTS.md`'s 28 `###` headings and
+`FEATURES.md`'s 51 `**Xn.**` headings are each present in the tables above; nothing
 was silently dropped from either spec. (The two documents share a `D` prefix —
-`DEFECTS.md` uses D1–D26 and `FEATURES.md` reuses D22–D28 for capabilities — so a
+`DEFECTS.md` uses D1–D30 and `FEATURES.md` reuses D22–D28 for capabilities — so a
 naive count of `D` rows in this file reads high. The ID collision is real and
 worth knowing about when grepping either document.)
 
@@ -555,9 +564,9 @@ their line numbers are claims about a pinned tree rather than about the moving
 one. That is a legitimate way to write an audit and it is why they were not
 rotted: 57 of `DEFECTS.md`'s 58 citations resolve exactly at the commit it
 names, and D4's and D21's were re-run by hand against that tree and are correct
-there. What no longer holds is the *reading* — `DEFECTS.md` presents all 26
-findings as live, and 24 of them are closed in this tree with a test each. A
-reader who opens the audit concludes the tool has 26 open defects.
+there. What no longer holds is the *reading* — `DEFECTS.md` presents all 28
+findings as live, and all 28 of them are closed in this tree with a test each. A
+reader who opens the audit concludes the tool has 28 open defects.
 
 | Where | What reported clean | Evidence | Commit |
 |---|---|---|---|
@@ -578,7 +587,7 @@ makes the same kind of claim.
 **A citation in a dated document is a claim about a tree, and the tree moves.**
 `DEFECTS.md` is honest — it dates itself, gives its reproduction command, and
 says where a claim rests on reasoning. It is still misleading, because nothing
-in it marks which of its 26 findings the tool has since closed. The document
+in it marks which of its 28 findings the tool has since closed. The document
 that dates itself needs the closure recorded in the document that does not.
 
 ### Seventh pass — the gate that declares what it reads
@@ -701,6 +710,52 @@ which name no file. The suffix — not "contains a slash" — is what separates 
 path from an argument, and the corpus test exists because that separation is the
 whole value of the check. A widened gate that fires on every gate in every
 project is a gate that gets switched off.
+
+### Tenth pass — the counts that nothing recounted
+
+The ninth pass widened what the register gate reads. This pass asked a narrower
+question about the register itself: **is every number in it still true?** Six
+were not.
+
+| Where | What reported clean | Evidence | Commit |
+|---|---|---|---|
+| `STATUS.md` count table | Said 50 features, 28 roadmap ids, 26 defect sections, 56 constructs, 75 test ids, 37 phase-0 tests. The tree held 51, 27, 28, 65, 77, 45. Every figure was correct at `410aeaa`, where the table was written; `F51`, `D29`, `D30` and the widened extractors landed after it. The table's own "Check" column says *each has a row* — it never said *and this number is still the number*, which is the half a machine can own. | `test_register.py::test_the_register_this_repo_ships_counts_agree_with_the_tree` | `—` |
+| `DEFECTS.md` header | "Of the 26 findings, 24 are closed … 2 are open by choice." All 28 sections carry `closed`, and no row in either document is deferred. The sentence described a state two passes old. | `test_register.py::test_the_register_this_repo_ships_counts_agree_with_the_tree` | `—` |
+| `STATUS.md` phase-0 row | "`test_phase0.py`, 37 tests." pytest collects **45**: seven of the file's functions are parametrised. The figure counted `def test_` lines, which is a different quantity from the one a reader runs. | `test_register.py::test_the_register_this_repo_ships_counts_agree_with_the_tree` | `—` |
+| `FEATURES.md` header | "50 capabilities", "14,100 lines across 37 modules as of 2026-10-16". The tree is 51 capabilities, 15,615 lines across 39 modules — and 14,332 at `410aeaa`, so even the date it named did not match the figure. | `test_register.py::test_the_register_this_repo_ships_counts_agree_with_the_tree` | `—` |
+| `STATUS.md` re-check paragraph | "38 files … 962 passed … whole suite 974", "construct total 69". Recounted: 42 files, 1026 passed, 1038 in the suite, 74 construct pairs (65 distinct). | `test_register.py::test_the_register_this_repo_ships_counts_agree_with_the_tree` | `—` |
+| `STATUS.md` features table | Two rows carried the id `F41` — the terminal UI and its interactive half, which `FEATURES.md` describes in one entry. Not a stale count but the same shape: an id is a claim to a unique row, and nothing checked it. Kept as two rows because they have two different pieces of evidence; the duplication is now stated in the row rather than silent. | — | `—` |
+
+The fix is `_check_counts` in `scripts/ci_register.py`. It parses the table's
+seven rows, recomputes each quantity from the documents and the tree — never
+from the table — and fails on a mismatch, on a row with no counter, and on a
+counter with no row. The last two directions matter as much as the first: they
+are what stops the table growing a number nobody verifies (where the original
+six came from) and stops a deleted row quietly dropping a claim.
+
+What the tenth pass adds:
+
+**A number in prose has no owner, and an unowned claim rots in the direction of
+confident.** The register was *built* to answer "is the backlog empty", and it
+answered with six figures that were each true when written. The gate checked
+citations and test outcomes and never the counts, because a count reads like
+prose and prose is what the fifth through ninth passes kept discovering was
+unchecked. The distinction that matters is not prose versus code — it is
+*recomputable* versus *asserted*, and a count is the most recomputable thing in
+the document.
+
+**A checker for a table must fail when the table is not there.** `_check_counts`
+returns a failure rather than `[]` when the section heading is missing and when
+it extracts zero rows, for the reason the fifth pass recorded: a check that
+finds nothing has failed to look. The canary for this one is
+`test_a_register_with_no_count_table_is_a_failure`.
+
+**The test that proves a checker works must also prove it discriminates.**
+`test_a_stale_count_is_a_failure` asserts exactly one failure on a tree with
+exactly one wrong figure; `test_a_correct_count_table_passes` runs the same tree
+with the figure corrected. A checker that flagged every row would pass the first
+test and fail the second — which is the control the first test needs and did not
+have when this pass started.
 
 ### Checked, not a defect — five skip lists that disagree
 

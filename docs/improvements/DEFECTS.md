@@ -7,10 +7,14 @@ alone; where a claim rests on reasoning rather than an observed failure, it says
 **Read the status line under each heading before the body.** This document is a snapshot
 of `7c40bed` and its prose is written in the present tense of that tree, so a "Verified"
 transcript below may show behaviour this tree no longer has — D4's, for instance, prints
-`0` here and raises `MeasurementError` today. Of the 26 findings, 24 are closed and each
-carries the test that holds it closed; 2 are open by choice, with the reason stated. The
+`0` here and raises `MeasurementError` today. Of the 28 findings, all 28 are closed and each
+carries the test that holds it closed; none is deferred and none is "open by choice". The
 authoritative, current disposition is `STATUS.md`'s Defects table; this document is where
 each finding was first established and why it mattered.
+
+`D29` and `D30` were found after the original audit and are appended here rather than
+renumbered, so the ids the audit gave to the first 26 findings still name the same
+findings in every commit message and test name that cites them.
 
 The organising question is the tool's own: **can this fail open?** A defect that makes a
 gate report green while verifying nothing is more serious here than a crash, because the
