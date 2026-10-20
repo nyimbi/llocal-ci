@@ -361,9 +361,7 @@ def campaign(
             source_root,
             worktree / "tree",
             symlinks=True,
-            ignore=shutil.ignore_patterns(
-                ".git", ".venv", "node_modules", ".ci-runs", "__pycache__"
-            ),
+            ignore=shutil.ignore_patterns(*sandbox.SCRATCH_EXCLUDES),
         )
         tree = worktree / "tree"
         # The control run: the gate on the *unmutated* copy, before any rewrite.

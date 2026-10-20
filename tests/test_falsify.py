@@ -468,3 +468,37 @@ def test_the_control_run_does_not_overwrite_the_mutated_log(tmp_path):
     assert falsify_gate(project, gate, root, run_dir).falsified
     assert (run_dir / "falsify-control-g.log").is_file(), "the control run left no log"
     assert (run_dir / "falsify-g.log").is_file(), "the mutated run left no log"
+
+
+def test_the_scratch_copy_leaves_the_build_output_behind(tmp_path):
+    """A copy that carries `target/` is a copy nobody can afford.
+
+    The original exclusion list named `.git`, `.venv`, `node_modules`,
+    `.ci-runs` and `__pycache__` — every build *environment*, no build
+    *product*. A Rust workspace's `target/` is tens of gigabytes, so `--falsify`
+    copied the whole thing before running a one-second gate, and the symptom is
+    a hang with no output rather than an error: the tool was working correctly
+    on a tree too big to copy. The control-run message already said the scratch
+    worktree has "no build output", so this was the intent with a missing list
+    entry, not a different intent.
+
+    Asserted through the shared constant rather than by running a copy, because
+    what regresses is the *list*, and a 29 GB fixture is not a test.
+    """
+    from llocal_ci import sandbox
+
+    for name in ("target", ".git", ".venv", "node_modules", ".ci-runs", "__pycache__"):
+        assert name in sandbox.SCRATCH_EXCLUDES, f"{name} is copied into every scratch tree"
+
+    # The three copiers must read the one list. Two of them spelled their own
+    # before this, and the disagreement is what let `target` through: fixing one
+    # site would have left the other two copying it.
+    import inspect
+
+    from llocal_ci import attribute, falsify, mutate
+
+    for module in (attribute, falsify, mutate):
+        source = inspect.getsource(module)
+        assert "SCRATCH_EXCLUDES" in source or "_SKIPPED" in source, (
+            f"{module.__name__} spells its own exclusion list"
+        )

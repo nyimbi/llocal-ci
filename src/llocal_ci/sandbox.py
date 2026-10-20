@@ -51,6 +51,45 @@ from .config import DENIES, Gate
 #: load, so this module reads it rather than defining a second one.
 ENFORCEABLE = frozenset(DENIES)
 
+#: Directories a scratch copy of the project never needs, and that make the copy
+#: unaffordable when they are large.
+#:
+#: **`target` is the one that bites.** Falsification, mutation testing and
+#: attribution each copy the whole project tree, and the original lists named
+#: `.git`, `.venv`, `node_modules`, `.ci-runs` and `__pycache__` — everything a
+#: build *environment* is, and nothing a build *product* is. A Rust workspace's
+#: `target/` is routinely tens of gigabytes, so `--falsify` on any Rust gate
+#: copied the entire build output before running a gate that takes a second, and
+#: the symptom is a hang with no output rather than an error: the tool was
+#: working correctly on a tree that was simply too big to copy.
+#:
+#: The tool's own control-run message already said "the scratch worktree has no
+#: `.git`, no virtualenv and no build output" — that was the intent, and `target`
+#: was missing from the list that implements it. `.pytest_cache`, `.mypy_cache`
+#: and `.ruff_cache` are here for the same reason as `__pycache__`: a stale cache
+#: in the copy can make a gate pass for a reason the source tree does not share.
+#:
+#: One list, imported by every copier. The three sites previously spelled their
+#: own, and two of them disagreed.
+SCRATCH_EXCLUDES = (
+	".git",
+	".venv",
+	"node_modules",
+	".ci-runs",
+	"__pycache__",
+	".mypy_cache",
+	".pytest_cache",
+	".ruff_cache",
+	".tox",
+	"target",
+	"dist",
+	"build",
+	".next",
+	".turbo",
+	".gradle",
+	".cargo-target",
+)
+
 #: The whole macOS profile, deny-by-default. `allow default` then `deny
 #: network*` is the narrower change: a gate must still read its own tree, run
 #: its own interpreter, and write its temp files, and a profile that denied

@@ -126,9 +126,7 @@ def falsify_gate(project: Project, gate: Gate, source_root: Path, run_dir: Path)
             source_root,
             worktree / "tree",
             symlinks=True,
-            ignore=shutil.ignore_patterns(
-                ".git", ".venv", "node_modules", ".ci-runs", "__pycache__"
-            ),
+            ignore=shutil.ignore_patterns(*sandbox.SCRATCH_EXCLUDES),
         )
         tree = worktree / "tree"
 
