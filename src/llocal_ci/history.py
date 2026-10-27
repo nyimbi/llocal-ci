@@ -680,7 +680,7 @@ class Cluster:
         return self.count >= MIN_CHRONIC and self.observed > 0 and len(self.runs) == self.observed
 
 
-def clusters(run_dir: Path, *, gate: str = "") -> list[Cluster]:
+def clusters(run_dir: Path, *, gate: str | set[str] = "") -> list[Cluster]:
     """Group failures across the history by normalised cause (D23).
 
     The per-run view can say "this gate failed". It cannot say whether that is
@@ -696,7 +696,14 @@ def clusters(run_dir: Path, *, gate: str = "") -> list[Cluster]:
     Sorted by count, descending, so the cause that costs the most attention is
     first. `causes` holds up to three *distinct* rendered examples: three
     identical strings say nothing the count did not.
+
+    `gate` takes a name or a set of names, so one filter serves both the
+    `--only one-gate` reading and the repeated `--only a --only b` one.
     """
+    only = {gate} if isinstance(gate, str) else set(gate)
+    # The default is `""`, and `{""}` is truthy — it would filter every gate
+    # out. An empty name means no filter, in either spelling.
+    only.discard("")
     grouped: dict[tuple[str, str], list[tuple[str, str, str, str]]] = {}
     observed: dict[str, set[str]] = {}
     for manifest in _manifests(run_dir):
@@ -704,7 +711,7 @@ def clusters(run_dir: Path, *, gate: str = "") -> list[Cluster]:
         when = stamp_of(manifest)
         for entry in gate_rows(manifest):
             name = entry.get("name", "")
-            if not name or (gate and name != gate):
+            if not name or (only and name not in only):
                 continue
             # The same statuses `GateHistory.observed` counts. A cached result
             # says the inputs were unchanged, which is a fact about the tree

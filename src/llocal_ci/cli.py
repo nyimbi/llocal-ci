@@ -575,7 +575,12 @@ def _parser() -> argparse.ArgumentParser:
     groups["Run"].add_argument(
         "--only",
         default=None,
-        help="run one gate by name, whatever its tier (overrides --tier)",
+        action="append",
+        metavar="GATE",
+        help=(
+            "run these gates by name, whatever their tier (overrides --tier). "
+            "Repeat the flag to name more than one"
+        ),
     )
     groups["Prove"].add_argument(
         "--canary",
@@ -1075,7 +1080,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
-        found = cluster_failures(run_dir, gate=args.only or "")
+        found = cluster_failures(run_dir, gate=set(args.only or ()))
         if not found:
             # "no failures" and "no history" are different answers, and this
             # sentence gave the first from a run directory holding nothing. An
@@ -1139,7 +1144,7 @@ def main(argv: list[str] | None = None) -> int:
         # identical mistake one line below, and `config.load` one line above.
         gates = project.tier(args.tier)
         if args.only:
-            gates = (project.by_name(args.only),)
+            gates = tuple(project.by_name(name) for name in args.only)
     except ConfigError as exc:
         print(f"ci.toml error: {exc}", file=sys.stderr)
         return 2
