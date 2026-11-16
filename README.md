@@ -3,7 +3,7 @@
 Run a project's CI locally, from a declarative `ci.toml`. No hosted runner, no
 billing, no green badge that means nothing.
 
-A hosted CI system can stop enforcing anything without saying so — an expired
+A hosted CI system can stop enforcing anything without saying so, an expired
 account, a runner that never starts, a workflow file kept in a directory nobody
 reads. A check you cannot watch run is not a check. This tool runs the same
 gates on the machine the code is written on, reports each one honestly, and
@@ -35,8 +35,8 @@ is readable, and the resource leases make concurrency *safe* rather than making
 it correct by luck. `--no-cache` re-runs every gate, ignoring results cached for
 identical inputs.
 
-Once gates overlap, the summary adds the critical path — the longest chain by
-wall-clock, which is the floor a perfect scheduler could reach — and the
+Once gates overlap, the summary adds the critical path, the longest chain by
+wall-clock, which is the floor a perfect scheduler could reach, and the
 unattributed time, the wall clock minus the union of the gate intervals. Tuning
 by "slowest gate" optimises the wrong thing whenever the answer is the schedule
 rather than the gate, and three 10s gates are 30s serially and 10s in parallel
@@ -45,13 +45,13 @@ intervals, so a gate that was slow because it queued behind a resource lease is
 on it for a reason a duration-only analysis would miss.
 
 `--repeat N` runs each gate N times and reports the fraction that passed.
-Anything below 1.0 is `UNSTABLE` — neither a pass nor a failure, and it fails the
+Anything below 1.0 is `UNSTABLE`, neither a pass nor a failure, and it fails the
 run, because a gate whose verdict is a coin flip is not evidence either way.
 `--allow-flaky` is the narrower escape: it exits `0` when the only non-passes
 are gates that passed on a retry. It does not reach `UNSTABLE`.
 
 `--only <name>` replaces the tier selection entirely, so it runs a gate of any
-tier — `--tier fast --only an-a11y-gate` runs the a11y gate. That is the useful
+tier, `--tier fast --only an-a11y-gate` runs the a11y gate. That is the useful
 reading for the inner loop, and it is a replacement rather than a filter: the
 two flags do not compose, and the gate named is the only gate considered.
 
@@ -100,7 +100,7 @@ the platform has one), `env`, `timeout`, `depends_on`, `touches`, `resource`,
 
 `env` merges in three layers, weakest first: the allowlisted part of the
 operator's environment, then the project's `[env]`, then the gate's own `env`. A
-gate's `env` is a *requirement* — "this suite needs this database" — so it wins
+gate's `env` is a *requirement*, "this suite needs this database", so it wins
 over ambient state, and a developer with a dev `DATABASE_URL` exported cannot
 have a `drop_all`-ing suite run against it. Everything outside the allowlist is
 withheld: a gate is an arbitrary shell command from a repository file, and
@@ -114,11 +114,11 @@ is a scan that reads as enabled and is not.
 `--config <path>` reads a config somewhere other than the repo root, and
 `--run-dir <path>` writes logs and manifests somewhere other than `.ci-runs`.
 `--schema` prints the schema this build implements and the gates it ships, and
-answers before the config is read — the question "what does this build support"
+answers before the config is read, the question "what does this build support"
 must be answerable on a tree whose config this build refuses.
 
 A config states the schema it needs (`schema_version`), and a key introduced
-after that version is refused by name rather than silently dropped — the tool is
+after that version is refused by name rather than silently dropped, the tool is
 installed editable and shared, so an old build reading a new config would
 otherwise run a `denies` as though the gate were not confined.
 
@@ -133,7 +133,7 @@ Two bounds on that refusal, both of which cost a defect to find. A gate that
 actually **failed** still exits `1`: the tree is broken, `1` sends the operator
 to a log that exists, and relabelling it `2` would tell a wrapper reading `2` as
 "not a tree failure" to ignore a real one. And the refusal governs the *run*
-only — `--falsify` is the remedy, `--canary-guard` tests the guard rather than
+only, `--falsify` is the remedy, `--canary-guard` tests the guard rather than
 the gates, and `--replay`, `--mutate` and `--attribute` each answer a different
 question with their own exit code, so demanding a proof inside them would
 conflate two findings in exactly the way the first bound avoids.
@@ -162,7 +162,7 @@ holding the manifest, the per-gate logs, and the cache.
     cache/                       results keyed by the inputs a gate declared
 ```
 
-The modes take a run id — `--run-id latest` is the default, and `latest` means
+The modes take a run id, `--run-id latest` is the default, and `latest` means
 the newest *readable* run rather than the newest directory. A run directory
 whose manifest is damaged is named rather than skipped, because the count in
 `--history` is a count of the readable runs and the number alone does not say so.
@@ -205,8 +205,8 @@ question, and each has its own section below.
 | `--json`, `--events` | The run as a document rather than a scrollback. Refused (exit 2) by a mode that answers a question and exits, since there is no run to emit |
 | `--search TERM`, `--help-all` | Which option does this, and the longer note for it |
 
-Options are grouped in `--help` by what they are for — run, inspect, diagnose,
-prove, replay, output, evidence, safety — rather than by declaration order, which
+Options are grouped in `--help` by what they are for, run, inspect, diagnose,
+prove, replay, output, evidence, safety, rather than by declaration order, which
 says nothing about what any of them does. `--search` matches the option name,
 its one-line help *and* its longer note, so a term you remember from the
 reasoning finds the flag even when the flag is spelled differently; it exits `2`
@@ -232,11 +232,11 @@ tier  = "default"
 proves = "the secrets scanner flags a planted secret and passes a fixture"
 ```
 
-- **`ratchet`** — counts may not increase over a baseline JSON file. Checks are
+- **`ratchet`**, counts may not increase over a baseline JSON file. Checks are
   declared under `[ratchet]`; each runs a command and counts its output
   (`json-array`, `pyright`, `stdout-int`, or `regex:<pattern>`). It only ever
   reads the baseline, so it cannot silently loosen.
-- **`secrets`** — runs gitleaks in both directions: a planted secret must be
+- **`secrets`**, runs gitleaks in both directions: a planted secret must be
   flagged, a legitimate fixture must not, and the tree is then scanned for real.
   A scanner that fails everything is as broken as one that fails nothing.
 
@@ -251,11 +251,11 @@ checks nothing.
 llocal-ci --health
 # gate                      score  verdict      why
 # migration-chain              45  suspect      passed all 40 runs it executed and has
-#                                                no falsification proof — passing is
+#                                                no falsification proof - passing is
 #                                                equally consistent with checking nothing
 ```
 
-`--list --verbose` prints what each gate *will* run — the resolved command, the
+`--list --verbose` prints what each gate *will* run, the resolved command, the
 declared environment, the guard's verdict, and whether a declared `denies` is
 actually enforced on this platform. Four separate defects were only visible in
 the resolved form, and finding them by running costs the whole wall clock.
@@ -271,7 +271,7 @@ not one the history supports.
 `--timeouts` shows the bound each gate would run under and where the number came
 from. A fixed default is wrong in both directions at once: a gate that takes two
 seconds hangs for half an hour before anyone hears about it, and a suite that
-legitimately takes forty minutes is killed every run — the state in which a
+legitimately takes forty minutes is killed every run, the state in which a
 timeout gets raised to infinity, or the gate deleted, and the bound is lost
 entirely. The derived bound is the gate's own **p99 plus headroom**, not its
 mean: a timeout exists for the tail, and a bound set on the average fires the
@@ -285,7 +285,7 @@ llocal-ci --timeouts
 # migration-chain              10.0s  derived: p99 3.0s over 14 runs × 1.5 headroom
 ```
 
-Three sources, and the order is the design. A declared `timeout` wins outright —
+Three sources, and the order is the design. A declared `timeout` wins outright, 
 it is a statement about the gate that no history overrides. Then a derived bound,
 and only where the history supports one: below ten observed runs the p99 *is* the
 max, so the bound would be set by whichever run happened to be slowest and would
@@ -302,7 +302,7 @@ where *these* globs moved.
 
 ```bash
 llocal-ci --touches HEAD
-#   LIKELY TO FAIL (1) — from the diff and 7 run(s) of history:
+#   LIKELY TO FAIL (1) - from the diff and 7 run(s) of history:
 #     - unit: src/** moved in 7 recorded run(s) and this gate failed in 7 of them (100%)
 ```
 
@@ -310,7 +310,7 @@ A frequency rather than a correlation coefficient, because the sample is a
 handful of runs and a coefficient on eight points is a number with a decimal
 point pretending to be a measurement. Three conditions keep it from crying
 wolf: the glob must have moved in at least five *failed* runs, the failure rate
-must exceed half, and a gate declaring no `touches` has no rule at all — its
+must exceed half, and a gate declaring no `touches` has no rule at all, its
 inputs are unknown, not empty. The denominator counts only runs where the gate
 **executed**: a cached result verified an earlier tree, and counting it as a run
 where the inputs turned out fine dilutes the rate until no rule survives.
@@ -322,8 +322,8 @@ nothing.
 
 `--blame` maps the lines a failing gate's log names to the commits that last
 touched them. A failing gate hands you a path, a line number and a diff; the
-question that decides what you do next — who changed this, when, and what did
-they say they were doing — takes a `git blame` per line, which nobody runs for
+question that decides what you do next, who changed this, when, and what did
+they say they were doing, takes a `git blame` per line, which nobody runs for
 four lines on a gate they did not write.
 
 ```bash
@@ -340,15 +340,15 @@ is usually the answer:
 ```bash
 llocal-ci --blame
 # unit: 1 location(s) named in the log
-#   1 line(s) are UNCOMMITTED — the failure is in work that is not in any commit:
+#   1 line(s) are UNCOMMITTED - the failure is in work that is not in any commit:
 #     tests/test_calc.py:5
 ```
 
 Only the paths the *log* names are blamed, never the gate's `touches` set: the
 log is what the gate reacted to, and a gate declaring twenty files while failing
 on one would otherwise produce nineteen blames of noise. A path that does not
-resolve at the root is matched against the tracked files by suffix — a gate that
-`cd`s into a subdirectory prints paths relative to it — but only when exactly
+resolve at the root is matched against the tracked files by suffix, a gate that
+`cd`s into a subdirectory prints paths relative to it, but only when exactly
 one file matches; two matches is a `cd` to be fixed, not a coin flip to be
 guessed, and it is reported as ambiguous. Paths that match nothing are named
 too, because a gate failing in a file that does not exist is a config problem,
@@ -358,7 +358,7 @@ which is a different finding from a gate failing in one that does.
 view can say "this gate failed"; it cannot say whether that is the fortieth time
 the same defect came back or the first time a new one arrived, and those call for
 different responses. Signatures survive what differs between two runs of one
-defect — a timestamp, an absolute temp path, a pid, a duration — so a defect that
+defect, a timestamp, an absolute temp path, a pid, a duration, so a defect that
 returns is one row and not forty. It distinguishes an empty history from a clean
 one and exits `3` on the first: "no failures in the history" reads as a fact
 about the tree, and on a fresh clone there is no history to be a fact about.
@@ -374,7 +374,7 @@ llocal-ci --clusters
 ```
 
 Two numbers, not one. `count` is how many times the cause appeared and `runs` is
-how many runs it appeared in — 4 failures across 4 runs is a defect no re-run
+how many runs it appeared in, 4 failures across 4 runs is a defect no re-run
 clears, and 4 across 20 is one that comes and goes. Only the first is called
 chronic, and a cause seen once is never called chronic: 1 failure in 1 run
 satisfies "failed in every run it appeared in" vacuously, and the honest reading
@@ -383,7 +383,7 @@ of that is "this gate is failing right now". `--only <gate>` scopes the walk.
 `--coverage` finds the holes two gates both appear to cover. Every result records
 a digest of the content of the files its gate declared it `touches`, so two gates
 that claim the same `proves` and whose inputs *never moved together* are two
-gates wearing one claim — a defect in the intersection is caught by neither. It
+gates wearing one claim, a defect in the intersection is caught by neither. It
 reports the claim it contradicts and the run count the finding rests on, and says
 "not enough shared history" rather than "clean" when there is nothing to compare.
 
@@ -391,7 +391,7 @@ reports the claim it contradicts and the run count the finding rests on, and say
 llocal-ci --coverage
 # a + b
 #   both claim 'frontend types', and their declared inputs moved together in
-#   0 of 6 runs — one is watching changes the other never sees
+#   0 of 6 runs - one is watching changes the other never sees
 ```
 
 Divergent inputs are not a defect: a frontend and a backend gate legitimately
@@ -401,7 +401,7 @@ fix the claim or the `touches` globs.
 `--attribute <base>` answers the question the tail does not: *which* of the
 changed files this gate is reacting to. It applies subsets of the diff to a
 scratch tree checked out at `base`, runs the gate, and halves the set until one
-file is left — every probe a real run, and the logs kept.
+file is left, every probe a real run, and the logs kept.
 
 ```bash
 llocal-ci --attribute HEAD~1
@@ -415,8 +415,8 @@ llocal-ci --attribute HEAD~1
 ```
 
 Both endpoints are confirmed before anything is narrowed. The empty subset must
-pass — which also proves the scratch tree can run the gate at all, so a missing
-interpreter is reported as a broken mechanism rather than as a cause — and the
+pass, which also proves the scratch tree can run the gate at all, so a missing
+interpreter is reported as a broken mechanism rather than as a cause, and the
 full change must fail. If either does not, the tool refuses and says which,
 rather than narrowing a failure that was never in the diff. Exit `2` when
 nothing could be attributed: the search ran and established nothing, which a
@@ -424,7 +424,7 @@ wrapper reading `$?` needs to tell apart from a successful attribution.
 
 `--probes N` sets the budget (default 8). Every probe is a real run of the gate,
 so the budget is a wall-clock decision, and a file past it is reported as *not
-searched* rather than as "made no difference" — the two are different findings
+searched* rather than as "made no difference", the two are different findings
 and only one of them clears the file.
 
 The halving assumes the failure survives every superset of its cause, which is
@@ -443,23 +443,23 @@ llocal-ci --observe
 # migration-chain          snapshot       0       1  dtruss wrote no trace to
 #                                                    .ci-runs/trace.out: no such file. It
 #                                                    failed before running the command, so
-#                                                    nothing was observed about it. — fell
+#                                                    nothing was observed about it. - fell
 #                                                    back to a snapshot
 #
 # 1 gate(s) were observed by snapshot, which sees writes and cannot see reads. Their
-# `reads` column is zero because nothing was measured, not because nothing was read —
+# `reads` column is zero because nothing was measured, not because nothing was read -
 # do not read it as an empty input set.
 #
 # DISCREPANCIES AGAINST `touches`:
-#   undeclared-write     migration-chain          .ci-tmp/alembic.ini — written but not
+#   undeclared-write     migration-chain          .ci-tmp/alembic.ini - written but not
 #                                                 declared: two runs of the same tree are
 #                                                 not the same run
 ```
 
 **Two methods, and the report says which.** A syscall trace (`strace` on Linux,
 `dtruss` on macOS) sees every `open` the gate and its children make, so it can
-answer "what did this read". Where no tracer can attach — macOS `dtruss` needs
-privileges `fs_usage` will not grant an ordinary user — the fallback is a
+answer "what did this read". Where no tracer can attach, macOS `dtruss` needs
+privileges `fs_usage` will not grant an ordinary user, the fallback is a
 before/after directory snapshot, which sees writes and **cannot see reads at
 all**. Those are kept in separate columns because reporting a snapshot's empty
 read set as "this gate reads nothing" is a confident wrong answer about a gate
@@ -472,17 +472,17 @@ That check runs everywhere, today, without a tracer.
 
 **An empty selection exits `3`, and leaves the recorded traces alone.** `--observe`
 with `--tier e2e` on a project that has no e2e gates observes nothing, which is
-`3` — the same code `--mutate` and `--falsify` return for the same empty
+`3`, the same code `--mutate` and `--falsify` return for the same empty
 selection, and the same meaning: nothing failed, and nothing was verified. It also
 does not rewrite the trace file. `record()` replaces rather than appends, so
-writing an empty list would delete the traces a previous `--observe` recorded —
+writing an empty list would delete the traces a previous `--observe` recorded, 
 and those are the only thing that lets a `cache_on_observed` gate be cached. The
 next ordinary run would then tell you to "Run `--observe` first" when you had.
 
 **The declaration stays the key.** A gate that opens a fixture only on the branch
 where a test fails will not have read it on a green run, and a cache keyed on the
 observed set would then serve a green result for the tree that fails. So the
-observation is *reported* and the declaration keeps keying the cache — unless a
+observation is *reported* and the declaration keeps keying the cache, unless a
 gate opts in:
 
 ```toml
@@ -494,7 +494,7 @@ cache_on_observed = true
 ```
 
 Now that gate's cache key covers the files it was *observed* to read, so a change
-to `docs/**` — declared, never opened — is served from the cache instead of
+to `docs/**`, declared, never opened, is served from the cache instead of
 re-running a gate it cannot affect. Opt in per gate, because you are asserting
 that this gate's read set is stable across the outcomes it can produce, and only
 you can know that. An opted-in gate with no recorded trace is not cached and says
@@ -517,7 +517,7 @@ weights = { db = 4.0, docker = 3.0, network = 1.0 }
 llocal-ci --cost
 # gate                          total  runs   per run   share  resource
 # migration-chain             6m40.0s     4   1m40.0s   90.9%  db:wakili_svc
-# frontend-types                40.0s     4     10.0s    9.1%  —
+# frontend-types                40.0s     4     10.0s    9.1%  -
 #
 # 7m20.0s of weighted gate time over 4 recorded run(s); 2m20.0s of it was gate duration.
 ```
@@ -537,7 +537,7 @@ Four rules, each a way a cost report lies:
 
 A class with no declared weight is 1.0 and is marked `(unweighted)` in the
 output, because a report that quietly assumes a database lease is free is a
-report that recommends removing the wrong gate. `--cost` runs nothing — it reads
+report that recommends removing the wrong gate. `--cost` runs nothing, it reads
 the manifests, so pricing the suite does not cost the suite.
 
 ## Can a gate detect this class of defect?
@@ -555,7 +555,7 @@ llocal-ci --mutate
 #         SURVIVED  a.py:14:12 compare: '==' -> '!='
 ```
 
-The operators are `compare`, `bool`, and `return` — classes of defect rather
+The operators are `compare`, `bool`, and `return`, classes of defect rather
 than arbitrary edits, so the report can say which kind a gate is blind to. A
 gate that kills none of them is a gate that checks nothing, whatever its
 `proves` line claims. The incident this answers: 24 unreachable endpoints behind
@@ -564,7 +564,7 @@ passes" and "the suite can detect this" are different claims.
 
 Four rules keep the measurement honest, and each is a way the naive version
 lies. A mutant that does not parse is killed by the interpreter, not the gate,
-so it is discarded and never counted as a kill — counting those is how a score
+so it is discarded and never counted as a kill, counting those is how a score
 reaches 100% on a gate that runs `true`. A rewrite that changes nothing is not a
 mutation. The jurisdiction is the gate's own `touches`: mutating the whole tree
 reports survivors that were never the gate's business, and the operator learns
@@ -572,21 +572,21 @@ to read the report as noise. And a campaign that generated no mutant exits `3`,
 because "nothing ran" and "everything was killed" must not share an exit code.
 
 A survivor is a question, not a verdict. Mutation testing has always had
-*equivalent mutants* — a rewrite that changes the text and not the meaning — and
+*equivalent mutants*, a rewrite that changes the text and not the meaning, and
 a survivor is either one of those or a hole in the gate. The file, the line, and
 the rewrite are printed so four lines of reading settles which. That is also why
 a survivor exits `0`: it is a finding for a human, not a machine.
 
 The budget (`--mutants`, default 12) is chosen to separate "kills everything"
 from "kills nothing" rather than to rank two working gates. Selection is
-deterministic — files sorted by path, sites by position — so the same tree
+deterministic, files sorted by path, sites by position, so the same tree
 scores the same on every machine, and a moving score is not a measurement.
 
 ## Facts that rot
 
 Some of the most useful evidence a gate carries is *negative*: a vendor page
 that returns 404, an endpoint that is not reachable. Those findings are true
-when written and then rot in a particular way — not by becoming false, but by
+when written and then rot in a particular way, not by becoming false, but by
 their status line changing while their substance holds. A 404 that becomes a
 redirect to a branded 404 page answers 302, and `curl -L` reports 200, so a
 re-checker running the command in the finding concludes the opposite of what
@@ -606,7 +606,7 @@ expects = { kind = "status", url = "https://vendor.example/pricing/",
 llocal-ci --recheck
 # HOLDS       vendor-pricing-404: https://vendor.example/pricing/ still answers 404, as recorded on 2026-10-14
 # MOVED       vendor-pricing-404: recorded 404 on 2026-10-14; ... answers 302 today (2026-11-02)
-# UNREACHABLE vendor-pricing-404: could not reach ... — this is a fact about the machine, not about the finding
+# UNREACHABLE vendor-pricing-404: could not reach ... - this is a fact about the machine, not about the finding
 ```
 
 `--recheck` re-derives the fact from the URL and the code with the standard
@@ -617,14 +617,14 @@ is the behaviour that causes the rot in the first place.
 Three verdicts, and the boundaries between them are the point. `HOLDS` is a
 fact re-derived. `MOVED` is a fact that no longer holds, reported with both
 dates and both codes because the question is which side rotted. `UNREACHABLE`
-is a fact about the machine — folding it into `MOVED` makes a laptop without
+is a fact about the machine, folding it into `MOVED` makes a laptop without
 network look like a rotted register, and folding it into `HOLDS` is the same
 lie one level down. The exit codes follow: `1` for a moved fact, `3` when
 nothing was re-checked or nothing could be reached.
 
 ## Telling somebody the run finished
 
-The long tiers — `e2e`, `live`, `security` — are the ones worth having and the
+The long tiers, `e2e`, `live`, `security`, are the ones worth having and the
 ones nobody sits through. `--notify` posts the outcome to every declared target
 whose events cover it, which is what makes them usable unattended.
 
@@ -641,7 +641,7 @@ gates     = ["migration-chain"]     # optional: whose output to include
 SLACK_WEBHOOK=https://hooks.slack.com/... llocal-ci --notify
 ```
 
-Four rules. **A target is a credential** — a webhook URL *is* the credential,
+Four rules. **A target is a credential**, a webhook URL *is* the credential,
 so `url` is refused by name at load and the config names the environment
 variable instead; a URL in `ci.toml` is a secret committed to the repository.
 **The payload is redacted** through the same `redact_log` the terminal and the
@@ -649,7 +649,7 @@ report use, because a chat channel is a shared destination and the widest
 audience this tool ever writes to. **A failed notification is not a failed
 run**: a webhook that is down never changes the exit code, because an operator
 who learns otherwise learns to remove the notifications. And **nothing is sent
-unless asked** — `[[notify]]` declares where, `--notify` is the decision to
+unless asked**, `[[notify]]` declares where, `--notify` is the decision to
 send.
 
 `failure` is the default event, and the filter on `gates` is checked at load: a
@@ -659,7 +659,7 @@ would silently never fire.
 ## Evidence you can attach to a PR
 
 A terminal summary is for the person who watched the run. `--report` renders a
-recorded run as one self-contained HTML document — per-gate results, timings,
+recorded run as one self-contained HTML document, per-gate results, timings,
 and the failing gate's output, with the tree hash and the changed files.
 
 ```bash
@@ -668,13 +668,13 @@ llocal-ci --run-id 20261014T180920-583e6db5 --report run.html
 ```
 
 Four rules, each a way a report like this goes wrong. It is **self-contained**:
-one file, no stylesheet link, no font, no CDN, no script — a CI artifact is read
+one file, no stylesheet link, no font, no CDN, no script, a CI artifact is read
 years after it was written, which is exactly when a CDN link is dead. It is
 **escaped**: a log is arbitrary bytes, and a test that prints `<script>` is a
 test that prints a script that would then run in the browser of whoever was
 sent the link. It is **redacted**, through the same `redact_log` the terminal
 path uses, because a report is the artifact most likely to be pasted into a bug
-report. And it is **honest about being a tail** — it says how many lines it is
+report. And it is **honest about being a tail**, it says how many lines it is
 not showing and where the full log is.
 
 `CACHED`, `FLAKY`, `UNSTABLE` and `QUARANTINED` render as themselves in a third
@@ -704,7 +704,7 @@ llocal-ci --list --verbose
 integration  [fast]
   run      uv run pytest tests/integration
   requires
-    ok   ../situ-cloudevents:types@a1b2c3d — types passed at a1b2c3d8bd0, unsigned
+    ok   ../situ-cloudevents:types@a1b2c3d - types passed at a1b2c3d8bd0, unsigned
 ```
 
 The proof is the other repository's recorded run, and **the commit is
@@ -716,11 +716,11 @@ which is the honest cost of a contract with an artifact rather than with a name.
 **An unmet requirement is a FAIL, not a skip.** `needs` skips because the
 machine cannot ask the question; this is the question answered *no*. The gate
 could run here, and its verdict would describe a tree whose premise is
-unverified — evidence that looks like more than it is. A skip would also be
+unverified, evidence that looks like more than it is. A skip would also be
 folded into "verified nothing" and could be excused; a FAIL cannot.
 
 ```
-  FAIL  integration: unmet requirement — no run of ../situ-cloudevents at
+  FAIL  integration: unmet requirement - no run of ../situ-cloudevents at
         commit a1b2c3d; it has runs at 6174259b8bd0
 ```
 
@@ -728,7 +728,7 @@ The check runs **before the cache**, for the same reason the DSN guard does: a
 cached PASS is a claim about a previous run, and a requirement that has since
 become false must not be answered with a green from when it held.
 
-An unsigned manifest satisfies a requirement and **says so** — refusing
+An unsigned manifest satisfies a requirement and **says so**, refusing
 unsigned evidence would make the feature unusable in the case it exists for,
 two repositories on one machine where neither operator has minted a key. Name a
 `signer` and it becomes a hard requirement: the manifest must carry a signature
@@ -737,7 +737,7 @@ from that key fingerprint.
 ## Evidence somebody else can check
 
 A manifest is a claim: these gates, this tree, these verdicts. Nothing about a
-JSON file makes the claim true, and nothing makes it yours — copy it to another
+JSON file makes the claim true, and nothing makes it yours, copy it to another
 machine and it is a text file someone could have written by hand.
 
 ```bash
@@ -761,13 +761,13 @@ Three verdicts, because they are three findings with three next moves:
 | `INVALID` | `1` | It changed after signing, or a different key signed it |
 | `UNSIGNED` | `3` | There is no signature to check |
 
-`UNSIGNED` exits `3`, not `1` — an unconfigured machine is not a tampered one,
+`UNSIGNED` exits `3`, not `1`, an unconfigured machine is not a tampered one,
 and a wrapper that cannot tell them apart will page someone at the wrong time.
 
 **What a signature does not say.** It does not attest that the gates ran, that
 they ran on the tree the manifest names, or that the tree is the one you meant.
 A tool that signs its own output cannot make its own output true, and the
-verifier prints that limit every time rather than documenting it once — a reader
+verifier prints that limit every time rather than documenting it once, a reader
 who sees `SIGNED` and stops reading has concluded the gates ran. Without
 `--public-key` the check is against the key carried in the manifest, which
 answers only whether the file is intact; anyone can generate a key and sign a
@@ -784,7 +784,7 @@ llocal-ci --run-id 20261014T180920-583e6db5 --attest
 Two things it deliberately does not do.
 
 **It does not emit a SLSA provenance predicate.** The SLSA predicate is a claim
-about how an artifact was *built* — builder identity, build definition,
+about how an artifact was *built*, builder identity, build definition,
 resolved dependencies, artifact digest. A test suite run is none of those, and a
 consumer's SLSA policy would accept a statement whose fields mean something
 other than the policy assumes. The predicate type is
@@ -793,12 +793,12 @@ that rejection is the correct behaviour rather than a bug to file.
 
 **It does not claim the subject digest is reproducible from a commit.** A gate
 run produces no artifact to hash. The subject carries the working-tree digest
-`tree_hash` computes — `sha256(HEAD + git status --porcelain)`, truncated — and
+`tree_hash` computes, `sha256(HEAD + git status --porcelain)`, truncated, and
 the predicate says so, including `reproducibleFromCommit: false`. A consumer
 that tried to recompute it from a commit would find a mismatch and conclude
 tampering.
 
-Gates that are not evidence — `CACHED`, `SKIP`, `QUARANTINED`, `FLAKY` — are
+Gates that are not evidence, `CACHED`, `SKIP`, `QUARANTINED`, `FLAKY`, are
 listed under `notVerified` rather than dropped, so a predicate cannot be read as
 "twelve gates verified" for a run where forty did nothing. The envelope is
 signed when a key exists and carries an `_unsigned` reason when one does not, so
@@ -808,8 +808,8 @@ operator having nothing to hand over.
 ## CI health as a time series
 
 `--history` answers "is this gate healthy" for the moment it is printed. The
-failure that matters is the one nobody is looking at — a suite four times slower
-over three months, a flake rate that climbed from zero — and both are invisible
+failure that matters is the one nobody is looking at, a suite four times slower
+over three months, a flake rate that climbed from zero, and both are invisible
 in any single run and obvious in a series.
 
 ```bash
@@ -820,12 +820,12 @@ llocal-ci --metrics /var/lib/prom/metrics/llocal-ci.prom
 The format is Prometheus' text exposition: a plain text contract, no client
 library, diffable in a repository, `curl` is enough to check it.
 
-Three rules decide the content. **A cached result is not a run** — a gate cached
+Three rules decide the content. **A cached result is not a run**, a gate cached
 four hundred times and run twice has two samples, and
 `llocal_ci_gate_runs_total` counts executions. **An absent series is not a
 zero**: a gate with no observations emits no `gate_pass_rate` sample rather than
 a `0`, because a zero rate and an unmeasured gate are the same number and
-opposite findings. That boundary is between a *count* and a *rate* — zero flakes
+opposite findings. That boundary is between a *count* and a *rate*, zero flakes
 is the truth about a gate that never flaked and is exported, while a zero rate
 is not. And **a gate name is escaped**: a name with a quote in it would
 otherwise make Prometheus reject the whole scrape, taking down every other
@@ -844,12 +844,12 @@ compares the verdicts, so non-determinism becomes a measurement.
 ```bash
 llocal-ci --replay latest
 # SAME     ruff-check               PASS -> PASS
-# DIFFERED migration-chain          PASS -> FAIL — same tree, different verdict
-# EXCUSED  db-tests                 CACHED — a claim about an earlier run
+# DIFFERED migration-chain          PASS -> FAIL - same tree, different verdict
+# EXCUSED  db-tests                 CACHED - a claim about an earlier run
 ```
 
 Three rules, each a way the naive version lies. **The cache is off**, because a
-served cache hit would report `SAME` for a gate that never executed — this
+served cache hit would report `SAME` for a gate that never executed, this
 tool's own defect class, inside the mode written to detect it. **The tree is
 checked first**: replaying against a different tree is a comparison of two runs,
 not a replay of one, and reporting "the results differ" there is a finding about
@@ -860,7 +860,7 @@ acknowledgement that you want the comparison anyway.
 skipped compared nothing and exits `3`. Each exclusion prints its own reason,
 because a gate dropped from a comparison without a line saying why is a gate the
 reader will assume was compared. A gate the config no longer declares is `GONE`
-and one the record never ran is `ADDED` — the comparison is partial and says so.
+and one the record never ran is `ADDED`, the comparison is partial and says so.
 
 Replay executes the recorded commands, so it passes through the trust check like
 any other run.
@@ -868,7 +868,7 @@ any other run.
 ## Watching a run that has not ended
 
 The plain output is transition-driven: a line per gate as it starts and
-finishes. That is exactly wrong for the failure it should catch — a gate that
+finishes. That is exactly wrong for the failure it should catch, a gate that
 hangs emits `start` and then nothing, so "RUN integration" for eleven minutes
 looks identical to "RUN integration" for eleven seconds.
 
@@ -876,7 +876,7 @@ looks identical to "RUN integration" for eleven seconds.
 llocal-ci --ui
 ```
 ```
-llocal-ci — demo — tier default
+llocal-ci - demo - tier default
   PASS        0.4s  lint
   NEARLY     16.3s  integration               sleep 30
   PENDING     0.0s  types
@@ -885,7 +885,7 @@ llocal-ci — demo — tier default
 
 The view is driven by a **clock**, not only by events: every running gate shows
 its elapsed time counting up. A gate that has used most of its own `timeout` is
-marked `NEARLY` — *before* the bound, not at it:
+marked `NEARLY`, *before* the bound, not at it:
 
 ```
   NEARLY     16.3s  integration               sleep 30
@@ -894,7 +894,7 @@ marked `NEARLY` — *before* the bound, not at it:
 ```
 
 A failed gate carries the last line of its log, so the row says what went wrong
-rather than only that something did — and it is the *last* line, which for a
+rather than only that something did, and it is the *last* line, which for a
 test run is the assertion rather than the banner:
 
 ```
@@ -917,7 +917,7 @@ are not output, and a run redirected to a file would get a log of cursor
 movements instead of a record, which is worse than the plain output and silent
 about it. It draws on **stderr**, so `--json` and `--events` on stdout stay
 parseable. And the last frame is **erased** before the summary prints, because
-the summary is authoritative and per-gate — leaving the transient frame above it
+the summary is authoritative and per-gate, leaving the transient frame above it
 prints every result twice, with a stale elapsed time on the first copy.
 
 ### Driving it
@@ -928,17 +928,17 @@ llocal-ci --ui-interactive
 
 `q` quits the view, `space` freezes the redraw, `j`/`k` move the selection,
 `enter` expands the selected gate's log tail, and `c` cancels the run. Cancel
-kills the gate's whole process group — a gate is a shell command, so killing the
+kills the gate's whole process group, a gate is a shell command, so killing the
 shell and leaving the suite it started running would report a cancellation that
 did not happen.
 
 The flag is separate from `--ui` because it changes what a gate *sees*. Gates
 run in their own session, and a gate that reads the terminal would block there
-until something killed it — a live view that can be hung by the gate it is
+until something killed it, a live view that can be hung by the gate it is
 watching is worse than no view. So interactive mode hands the gates
 `/dev/null` on stdin, and a plain `--ui` does not: the run's behaviour must not
 depend on how it was displayed. A run stopped this way exits `1` and the summary
-says `CANCELLED — stopped from the live view, so nothing was verified`, for the
+says `CANCELLED - stopped from the live view, so nothing was verified`, for the
 same reason an empty selection exits `3`: nothing failed, and nothing was
 checked.
 
@@ -950,13 +950,13 @@ llocal-ci --serve               # browse what was recorded, read-only
 ```
 
 `--serve-live` prints a URL before the first gate starts and exits with the
-run's own code when the last one finishes — a wrapper reading `$?` gets the
+run's own code when the last one finishes, a wrapper reading `$?` gets the
 verdict, not the server's. `--serve` serves the recorded runs and blocks until
 Ctrl-C, which is a clean stop and exits `0`. Both take an optional port;
 with none, an ephemeral one is used and printed, because a flag that serves
 without saying where is not a flag anyone can use.
 
-The page is one self-contained document — no CDN, no font, no external fetch —
+The page is one self-contained document, no CDN, no font, no external fetch, 
 and it polls `/api/state` once a second rather than holding a stream open.
 Routes: `/` (the newest run, live if one is in flight), `/runs`, `/runs/<id>`,
 `/runs/<id>/log/<gate>`, and `/history`.
@@ -965,16 +965,16 @@ There is **no authentication**. The server binds loopback and that is the whole
 boundary, so `--serve-host` refuses anything but a loopback address rather than
 quietly publishing every gate's log to a network. Three controls sit behind
 that, each with a test that shows it can fail: a log path that escapes the run
-directory is refused, a `Host` header naming another origin is refused — without
+directory is refused, a `Host` header naming another origin is refused, without
 it any page the operator visits can reach a loopback server through their
-browser — and every log byte goes through the same redactor the terminal view
+browser, and every log byte goes through the same redactor the terminal view
 uses.
 
 ## The guard
 
 Every DSN the runner exports is checked before any command runs. A gate pointed
-at a protected database — a production restore on a laptop, a shared staging
-box — fails with no DDL issued. The maintenance database `postgres` is refused
+at a protected database, a production restore on a laptop, a shared staging
+box, fails with no DDL issued. The maintenance database `postgres` is refused
 unconditionally.
 
 ```bash
@@ -988,14 +988,14 @@ The guard sees every DSN the runner *exports*. It cannot see one written into
 the source, which is the recorded incident: ten test modules hardcoding the
 production DSN, two of them seeding it. So before any gate runs, the tree is
 scanned for connection strings and the run is refused if one is found. Turn it
-off per project with `scan_dsns = false` — but a guard covers the paths that
+off per project with `scan_dsns = false`, but a guard covers the paths that
 read the variable, and a hardcoded one is exactly the path that does not.
 
 ## Running someone else's commands
 
 A gate's `run` is an arbitrary shell command read from a file in the repository.
 Checking out a branch someone else wrote and running `llocal-ci` executes their
-commands with your environment, your SSH agent, your credentials — and the
+commands with your environment, your SSH agent, your credentials, and the
 config is the last thing anyone reads, because it looks like configuration.
 
 The environment allowlist, the DSN guard and the log redaction all bound what a
@@ -1006,8 +1006,8 @@ config is hashed and compared against the hash this operator last acknowledged:
 llocal-ci --trust          # acknowledge the current ci.toml's commands
 ```
 
-The hash covers what executes — each gate's name, `run`, `uses`, `env` and
-`timeout` — not the whole file. A comment edit is not a change to what runs, and
+The hash covers what executes, each gate's name, `run`, `uses`, `env` and
+`timeout`, not the whole file. A comment edit is not a change to what runs, and
 a gate that stops the run for a comment is a gate that gets acknowledged without
 being read, which is worse than none because it trains the reflex the gate
 exists to interrupt. An unacknowledged change stops the run and prints the gates
@@ -1016,11 +1016,11 @@ that were added, removed or rewritten: "something changed" is not actionable and
 
 **A run with no acknowledgement yet is not refused.** Refusing the first run on
 a fresh clone would make the tool unusable in the one case where the operator is
-obviously reading the file — they just wrote it. The record is written on that
+obviously reading the file, they just wrote it. The record is written on that
 run, so the *next* change is the one that stops.
 
 The check runs before the cache and before any gate. The modes that execute the
-project's gates as declared — `--observe`, `--replay`, `--falsify` — pass
+project's gates as declared, `--observe`, `--replay`, `--falsify`, pass
 through it, because a mode that runs a repository's commands while exempting
 itself from the acknowledgement governing them is the trust check's own blind
 spot. `--mutate` and `--attribute` are exempt: neither runs the declared gate
@@ -1032,7 +1032,7 @@ run directory are exempt for the plainer reason that they execute nothing.
 - Report a **skip** as a pass. A gate whose `needs` is absent is printed as
   `SKIP:<reason>` and excluded from the pass tally.
 - Read a gate's status through a pipe. Each command's output goes to a log file
-  and the exit status is read directly — `pytest | tail -5` returns tail's
+  and the exit status is read directly, `pytest | tail -5` returns tail's
   status and a red suite reads green.
 - Exit 0 having run nothing. A run asked to verify something that verified
   nothing fails.
@@ -1043,19 +1043,19 @@ run directory are exempt for the plainer reason that they execute nothing.
   is neither a pass nor a failure and fails the run. A gate whose verdict is a
   coin flip is not evidence either way, and `--allow-flaky` does not reach it.
 - Quarantine a gate silently. `quarantine_until` defers a failing gate to a date,
-  and the gate still runs and still reports `QUARANTINED` — a deferral that
+  and the gate still runs and still reports `QUARANTINED`, a deferral that
   lapses, not a deletion.
 - Read a non-zero exit as one event. A gate may declare `exits = [0, 1]`, the
   alphabet it is allowed to return, and a code outside it is reported
-  `[CONTRACT]` — a different finding from a gate that looked at the tree and
+  `[CONTRACT]`, a different finding from a gate that looked at the tree and
   found something. `ruff` exits `2` for a file it cannot parse and `pytest`
   exits `2` for a config error; neither is a defect in the code, and without the
   declaration both read as one.
 - Print a `proves` line that contradicts its command. `proves` is the contract
   with the reader, so a claim naming types on a command that runs a formatter is
   reported by `--list --verbose` and counted in `--health`. The checker reads
-  only what is mechanical — a restated command, a category claimed on one side
-  and absent from the other — and stays quiet on a command it does not recognise.
+  only what is mechanical, a restated command, a category claimed on one side
+  and absent from the other, and stays quiet on a command it does not recognise.
 
 ## Exit codes
 
@@ -1079,7 +1079,7 @@ exited `1`, which told a wrapper the tree was broken and sent it looking for a
 failure that does not exist.
 
 The document agrees with `$?` in every case. `--json` carries an `exit_code`
-field, and it is the code the process actually exits with — including the `2`
+field, and it is the code the process actually exits with, including the `2`
 that `require_falsification` escalates to, which happens before the document is
 written. A wrapper reads `$?` to decide and the document to report; a
 disagreement between them is a script taking one action and logging another.
@@ -1091,8 +1091,8 @@ finding, and `--falsify` is the fix.
 
 The mode commands answer questions about runs and findings rather than about the
 tree, so they carry their own version of `3`: nothing could be put to the
-question. The rule is a category — **every mode whose answer is a claim about
-history** — and `--recheck`, `--mutate`, `--coverage`, `--clusters` and
+question. The rule is a category, **every mode whose answer is a claim about
+history**, and `--recheck`, `--mutate`, `--coverage`, `--clusters` and
 `--order` are the ones it was first applied to. `--coverage` on a fresh clone
 has no history to compare and says so in prose; it exits `3` rather than `0`,
 because a wrapper reading `0` would take "no coverage hole" from a run that
@@ -1103,11 +1103,11 @@ project, and an empty run directory supports neither.
 `--history` with a run directory whose manifests are all damaged is the same
 case from the other side, and returns `3`: an empty directory genuinely has no
 runs, while a directory of unreadable ones has runs nobody can read. The modes
-that print a count derived from those manifests — `--history`, `--health`,
-`--metrics`, `--cost` — name the ones they could not read, because the count is
+that print a count derived from those manifests, `--history`, `--health`,
+`--metrics`, `--cost`, name the ones they could not read, because the count is
 a count of the *readable* runs and the number alone does not say so.
 
-A finding still exits `0` — a hole, a survivor, a chronic cause. Those are for a
+A finding still exits `0`, a hole, a survivor, a chronic cause. Those are for a
 person to read, like a linter's report, not failures of the tree.
 
 ## Canary
@@ -1122,15 +1122,15 @@ llocal-ci --canary-guard   # a protected DSN is planted; the guard must refuse
 Both are needed and they prove different things. `--canary` runs the guard first
 and reports its refusal directly, so it proves the subprocess dispatcher reports
 failure and proves nothing about the guard. `--canary-guard` plants a DSN naming
-the maintenance database in every gate's *effective* environment — including a
-gate that overrides `DATABASE_URL`, which is the path the guard exists for — and
+the maintenance database in every gate's *effective* environment, including a
+gate that overrides `DATABASE_URL`, which is the path the guard exists for, and
 requires the refusal.
 
 ## The tool's own gates
 
 `ci.toml` at the repo root is the tool applied to itself, and it is the reason
 to trust any of the above: until it existed, nothing in this repo ran the tool,
-and three defects in it were invisible — both shipped gates were unreachable
+and three defects in it were invisible, both shipped gates were unreachable
 through the loader, `--falsify` proved gates that had detected nothing, and the
 tree had never satisfied the lint gates it declared.
 
@@ -1148,7 +1148,7 @@ otherwise has no machine behind it:
 - **`register`** runs `scripts/ci_register.py`, which extracts every
   `` `module.py` `symbol` `` and every `` `test_file.py::test_name` `` from
   `docs/improvements/STATUS.md`'s table rows, asserts each resolves, and then
-  *runs* the cited tests — resolving is not passing, and the register's sentence
+  *runs* the cited tests, resolving is not passing, and the register's sentence
   claims the second. It resolves the audit documents' `file.py:line` citations,
   and recomputes every figure in the register's "Is the backlog empty" table
   from the tree, so a count that goes stale fails the gate rather than reading
@@ -1164,9 +1164,9 @@ otherwise has no machine behind it:
 The config sets `require_falsification = true`, so a gate whose declared
 mutation has not been run fails the run with exit 2 instead of being reported
 and forgotten. Every gate declares a `falsify` mutation disjoint from what it
-asserts — breaking import order for `ruff`, which asserts line length; retyping
+asserts, breaking import order for `ruff`, which asserts line length; retyping
 a return annotation for `types`; planting a real-looking credential for
-`secrets` — and `--falsify` reports all seven `PROVEN`.
+`secrets`, and `--falsify` reports all seven `PROVEN`.
 
 ## Tests
 
@@ -1176,7 +1176,7 @@ uv run pyright                                  # types
 ```
 
 The suite is in `tests/`, one file per module. Gates are real subprocesses
-against a `tmp_path` repo — the only things patched are the environment
+against a `tmp_path` repo, the only things patched are the environment
 (`monkeypatch.setenv`) and the two probes that would otherwise need the network,
 `registry._tcp` and `shutil.which`. That is deliberate: every defect this tool
 has had was a control that reported clean, and a test that stubs the control
@@ -1186,12 +1186,12 @@ cannot see one.
 for the run, the second one JSON object per line as gates start and finish, so a
 wrapper can stream it. Both go to stdout, which is why `--ui` draws on stderr.
 Both are refused with exit `2` by any mode that answers a question and returns
-before a run exists — `--health`, `--list`, `--history`, `--cost`, `--report`,
+before a run exists, `--health`, `--list`, `--history`, `--cost`, `--report`,
 `--verify` and the rest. Those modes accepted the flag and printed the same text
 with and without it, so a wrapper parsing stdout as JSON got a table and
 reported success.
 
-The tool canary-tests itself — `scripts/ci_canary.py`, run by `ci.toml`'s
+The tool canary-tests itself, `scripts/ci_canary.py`, run by `ci.toml`'s
 `canary` gate, does exactly the two invocations above and asserts their exit
 codes. Anything built on this tool should do the same: exit `0` from a check you
 have never watched fail is not evidence the check runs.
@@ -1199,6 +1199,6 @@ have never watched fail is not evidence the check runs.
 ## Docs
 
 `docs/improvements/` carries the defect register, the feature register, and
-`STATUS.md` — every entry with the test and commit that discharges it. Every
+`STATUS.md`, every entry with the test and commit that discharges it. Every
 "where" cell names a construct rather than a line number, because a line number
 in a register rots silently the first time the file is edited.

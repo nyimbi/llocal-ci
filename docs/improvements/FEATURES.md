@@ -1,11 +1,11 @@
-# Functional expansion — 51 capabilities for llocal-ci
+# Functional expansion: 51 capabilities for llocal-ci
 
 This audit was written against `7df3df0`, where the tool was ~1,125 lines across eight
-files. It is not that any more — 15,615 lines across 39 modules as of `c3f354c` — and
+files. It is not that any more, 15,615 lines across 39 modules as of `c3f354c`, and
 the anchors below are `7df3df0` line numbers, so treat them as historical. The
 capabilities are the durable part; `STATUS.md` carries which of the 51 have landed.
 
-The tool answers one question — *did each declared check run, and what did it say?* — and
+The tool answers one question, *did each declared check run, and what did it say?*, and
 answers it honestly. Everything below extends the question.
 
 The organising principle is the tool's own thesis, from README:6-10: **a check you cannot
@@ -18,14 +18,14 @@ possible that is not possible now). Anchors name the file and line the change la
 
 ---
 
-## A. Verification integrity — proving the gates can fail
+## A. Verification integrity: proving the gates can fail
 
 The `--canary` flag (`runner.py:178`) proves the dispatcher reports failure. It does not
 prove any individual gate *can* fail, and it does not canary the guard (D11). This family
 generalises canarying from a flag into an enforced property of every gate.
 
 **A1. Per-gate falsifiability contract.** Each gate declares, in `ci.toml`, a mutation that
-must make it fail — a file to plant, a symbol to break, a value to corrupt. The runner
+must make it fail, a file to plant, a symbol to break, a value to corrupt. The runner
 applies the mutation in a scratch worktree, runs the gate, and asserts non-zero.
 *Mechanism:* `Gate` gains `falsify = { mutate, expect }` (`config.py:45-61`); a new
 `canary.py` drives `git worktree add` + patch + run. *Lift:* "this gate has never once
@@ -37,7 +37,7 @@ a gate was green because it was never wired to anything.
 route's reachability) is run against a mutated source tree; surviving mutations are
 reported. *Mechanism:* reuse A1's worktree machinery with a mutation operator set
 (rename symbol, invert predicate, delete branch). *Lift:* distinguishes "the test suite
-passes" from "the test suite can detect this class of defect" — the difference between
+passes" from "the test suite can detect this class of defect", the difference between
 Wakili's 24 unreachable `/ops/*` endpoints behind a green suite and actual coverage.
 
 **A3. Gate canary ledger.** Every canary run appends to a signed ledger: gate, mutation,
@@ -53,8 +53,8 @@ jurisdiction. *Mechanism:* group by `proves`, intersect surviving mutation sets.
 **A5. Negative-result re-verification.** A gate whose evidence is a status code or a
 negative assertion records its expected *shape*, and the tool re-checks it on a schedule.
 *Mechanism:* `proves` gains a machine-checkable form; a `--recheck` mode re-runs just those.
-*Lift:* the Lindela `[E:S-032]` / Fleet `[E:S-008]` class — a true negative finding whose
-status line rotted to the opposite answer — becomes self-detecting.
+*Lift:* the Lindela `[E:S-032]` / Fleet `[E:S-008]` class, a true negative finding whose
+status line rotted to the opposite answer, becomes self-detecting.
 
 **A6. Exit-code contract verification.** A gate declares its full exit-code alphabet
 (`0` pass, `1` findings, `2` config error, `3` skipped-internally). The runner asserts the
@@ -64,7 +64,7 @@ read as a pass. Closes D4 at the contract level rather than the counter level.
 
 ---
 
-## B. Execution model — from a list to a graph
+## B. Execution model: from a list to a graph
 
 Today: a sequential loop over file order (`runner.py:140-204`), O(Σ t_i). This family makes
 the registry a dependency graph and the runner a scheduler.
@@ -78,7 +78,7 @@ positional surgery. Directly fixes D15.
 *Mechanism:* `asyncio` + `Semaphore(N)`, or a process pool; logs already go to separate
 files (`runner.py:177`) so isolation is free. *Lift:* wall-clock falls from Σ t_i toward
 the critical path. For a 40-gate registry this is the difference between an inner loop
-nobody runs and one they do — and a check nobody runs is the failure the tool exists for.
+nobody runs and one they do, and a check nobody runs is the failure the tool exists for.
 
 **B9. Resource leases.** Gates declare exclusive access to a named resource (a database, a
 port, a docker network). *Mechanism:* `resource = "db:wakili_svc"`; the scheduler serialises
@@ -100,7 +100,7 @@ becomes sub-second on a docs-only change, which is what makes a pre-commit hook 
 **B12. Gate-level caching keyed by content hash.** A gate's result is reused when its
 inputs (declared globs + the command + the env subset that matters) hash identically.
 *Mechanism:* content-addressed cache under `.ci-runs/cache/`; a cache hit is reported as
-`CACHED`, never as `PASS` — a cached result is a claim about a previous run and must be
+`CACHED`, never as `PASS`, a cached result is a claim about a previous run and must be
 visibly distinct from a verification that just happened. *Lift:* the ratchet's cost
 becomes amortised. The reporting distinction is the whole design: conflating the two is
 how a cache becomes a lie.
@@ -113,7 +113,7 @@ complete result.
 **B14. Retry policy per gate with flake accounting.** A gate may declare `retries = 2`; a
 gate that passes only on retry is reported `FLAKY`, not `PASS`. *Mechanism:*
 `Result.status` gains `FLAKY`; the summary counts it separately. *Lift:* the most common
-way a CI suite lies — a flaky gate averaged into green — becomes visible. `exit_code`
+way a CI suite lies, a flaky gate averaged into green, becomes visible. `exit_code`
 (`runner.py:74-86`) treats FLAKY as non-passing unless the project opts in.
 
 ---
@@ -125,7 +125,7 @@ Today: a log file, overwritten each run (`runner.py:177`), no record of what pro
 **C15. Run manifest.** Every run writes a manifest: git SHA, dirty-tree hash, tool version,
 resolved commands, effective env (with secrets redacted), per-gate timing and exit.
 *Mechanism:* `manifest.py`, written to `.ci-runs/<run-id>/manifest.json`. *Lift:* "which
-code produced this green" becomes answerable, including for a dirty tree — the tree hash,
+code produced this green" becomes answerable, including for a dirty tree, the tree hash,
 not the commit, is the identity.
 
 **C16. Append-only run history.** Runs accumulate under a run-id directory rather than
@@ -139,7 +139,7 @@ run 50 times a day does not accumulate 2,000 near-identical files.
 
 **C18. Signed gate results.** Each gate result is signed with a local key and the manifest
 carries the signature. *Mechanism:* ed25519 via a dependency-free implementation or
-`cryptography`. *Lift:* a run's evidence becomes transferable — a colleague or a server can
+`cryptography`. *Lift:* a run's evidence becomes transferable, a colleague or a server can
 verify the claim "this passed on that tree" without trusting the reporter. This is what
 makes the tool's output usable as an artifact rather than a terminal scroll.
 
@@ -161,7 +161,7 @@ globals (B11) with observed inputs, which is the difference between a checker an
 
 ---
 
-## D. Diagnosis — from "it failed" to "this is why"
+## D. Diagnosis: from "it failed" to "this is why"
 
 **D22. Failure attribution across the diff.** On failure, the tool identifies which changed
 file is causally implicated by bisecting the diff against the gate. *Mechanism:* apply
@@ -177,7 +177,7 @@ express.
 **D24. New-vs-known failure classification.** A failure whose signature appears in the
 baseline history is marked `KNOWN` with its first-seen run; a novel one is marked `NEW`.
 *Mechanism:* signature index over C16. *Lift:* attention goes to what changed. Directly
-mirrors the ratchet's philosophy — refuse to get worse — applied to failures rather than
+mirrors the ratchet's philosophy, refuse to get worse, applied to failures rather than
 counts.
 
 **D25. Blame-aware failure mapping.** For a failed gate, map the failing lines to the
@@ -191,11 +191,11 @@ has not failed in 400 runs and has no canary is a candidate for the "never once 
 suspicion; a gate that flakes 5% is a candidate for quarantine. Neither is visible today.
 
 **D27. Quarantine with expiry.** A flaky gate can be quarantined: it runs, reports, and
-does not fail the build — for a bounded number of days, after which it fails again.
+does not fail the build, for a bounded number of days, after which it fails again.
 *Mechanism:* `Result.status = QUARANTINED` with an expiry in `ci.toml`. *Lift:* the
 temptation to delete a flaky gate (which loses the check permanently) is replaced by a
 bounded, visible deferral that forces resolution. This is the pressure-valve design that
-keeps a gate from being switched off — the failure mode the tool was built to prevent.
+keeps a gate from being switched off, the failure mode the tool was built to prevent.
 
 **D28. Causal gate ordering from observed failures.** When gate B fails only in runs where
 gate A also failed, the tool proposes `depends_on`. *Mechanism:* correlation over history
@@ -217,10 +217,10 @@ inspects three named DSNs while the gate can read all of them; this closes that 
 *Mechanism:* pattern-match variable names in `gate_env` rather than iterating
 `GUARDED_VARS` (`runner.py:32`). *Lift:* a project that adds `REPLICA_DATABASE_URL` gets
 the guard automatically instead of silently. Same shape as the "control that exists is not
-applied" defect — 19 call sites out of 27.
+applied" defect, 19 call sites out of 27.
 
 **E31. DSN normalisation to the form the driver will use.** *Mechanism:* percent-decode
-before the denylist comparison (`guard.py:96-112`) — `unquote(database_name(dsn))`, and
+before the denylist comparison (`guard.py:96-112`), `unquote(database_name(dsn))`, and
 nothing else, because libpq does not normalise trailing slashes or dot segments and
 refusing shapes that cannot connect is over-refusal. *Lift:* closes D1, the S1 guard
 bypass. The general form: the guard must compare names in the same normal form the driver
@@ -229,11 +229,11 @@ resolves them in, and the only way to know that form is to test it against the d
 **E32. Guard the DSNs a gate *discovers*, not only those exported.** A gate's own config
 files and `.env` files are scanned for DSN-shaped strings and checked. *Mechanism:* pre-run
 scan of tracked config files for connection-string patterns, reusing `guard_dsn`.
-*Lift:* closes the residual hole in D1 — the DSN hardcoded in a test module is exactly
+*Lift:* closes the residual hole in D1, the DSN hardcoded in a test module is exactly
 the path that bypasses an environment guard. This is the "grep the source for the DSN too"
-lesson made mechanical. (This cited `D1/D30`; the audit defines D1–D26 and never defines a
+lesson made mechanical. (This cited `D1/D30`; the audit defines D1-D26 and never defines a
 D30. The second half of the claim is real and lives in `ROADMAP.md` as E32's own exit
-criterion — "a DSN hardcoded in a test module is refused before the gate runs" — so the
+criterion, "a DSN hardcoded in a test module is refused before the gate runs", so the
 label pointed at nothing while the substance was recorded one document away. A citation to
 a finding that does not exist is worse than no citation: it reads as load-bearing.)
 
@@ -245,7 +245,7 @@ declares no network cannot exfiltrate.
 
 **E34. Secrets-material containment in logs.** Detected secret-shaped strings in a gate log
 are redacted before the tail is printed (`runner.py:199-201`). *Mechanism:* run the
-configured gitleaks ruleset over the log tail. *Lift:* fixes the residual exposure in D19 —
+configured gitleaks ruleset over the log tail. *Lift:* fixes the residual exposure in D19, 
 a failing test that prints its config prints the credential into the terminal and the
 scrollback.
 
@@ -283,11 +283,11 @@ slower over three months and nobody noticed" failure, caught at the commit that 
 
 **F41. Terminal UI with live per-gate status.** A curses/rich view showing each gate's
 state, elapsed, and the failing tail. *Mechanism:* a renderer over F38. *Lift:* the
-operator watching a 10-minute run can see which gate is stuck — the D2 hang becomes visible
+operator watching a 10-minute run can see which gate is stuck, the D2 hang becomes visible
 immediately rather than after the run fails to end. **Built, and driven** (`--ui`,
 `--ui-interactive`, `ui.py`): `q` quit, `space` pause, `j`/`k` select, `enter` expand the
 selected gate's log, `c` cancel the run. Cancel kills the gate's process group, and the
-interactive flag is separate from `--ui` because it redirects the gates' stdin — the run's
+interactive flag is separate from `--ui` because it redirects the gates' stdin, the run's
 behaviour must not depend on how it was displayed.
 
 **F42. HTML run report.** A self-contained report with per-gate results, timings, logs, and
@@ -303,7 +303,7 @@ renders. `--serve-live` runs the gates and serves them while they run, then exit
 run's own code; `--serve` serves the recorded runs read-only and blocks until Ctrl-C.
 *Mechanism:* a stdlib `ThreadingHTTPServer` over the same `live.RunState` the terminal view
 reduces, polled through `/api/state` rather than streamed. *Lift:* a run watched from
-another machine or a phone, and — the part that matters — a subscriber that joins *late*
+another machine or a phone, and, the part that matters, a subscriber that joins *late*
 still sees every gate, because the state is seeded from the gate list rather than learned
 from events. Numbered after F47 because ids are allocated in writing order, not by section.
 
@@ -322,7 +322,7 @@ rather than inferred; a gate with 0.9 stability is quantified instead of cursed 
 
 **F45. Adaptive timeouts.** A gate's timeout is set from its own p99 plus headroom rather
 than a fixed number. *Mechanism:* C16 history feeds D2's timeout. *Lift:* timeouts that do
-not need hand-tuning and do not fire spuriously — which is the condition under which people
+not need hand-tuning and do not fire spuriously, which is the condition under which people
 keep a timeout rather than disabling it.
 
 **F46. Predictive failure warning.** A gate whose inputs changed in a way historically

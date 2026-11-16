@@ -109,3 +109,14 @@ flag = true
 name = "a placement key in its test form"
 body = 'API_KEY = "llc_test_aaaaaaaaaaaaaaaaaaaaaaaa"'
 flag = false
+
+# Document QA: every active Markdown document passes the global docs-qa gate.
+[[gates]]
+name = "docs-qa"
+run = "python3 ~/.claude/scripts/docs_qa.py --canary && python3 ~/.claude/scripts/docs_qa.py --root . --errors-only"
+tier = "fast"
+falsify = { file = "README.md", find = "# llocal-ci", replace = "# llocal-ci —" }
+proves = "active Markdown passes the document QA hard checks, and the gate canary catches planted defects"
+touches = ["**/*.md", "ci.toml"]
+timeout = 120
+exits = [0, 1]
