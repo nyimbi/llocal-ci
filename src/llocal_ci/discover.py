@@ -273,13 +273,57 @@ def find_dsns(text: str) -> list[str]:
     return out
 
 
-def _python_literals(text: str) -> list[tuple[int, str]]:
+def _env_fallback(call: ast.Call) -> tuple[str, ast.expr] | None:
+    """`(variable, default)` when `call` reads an env var with a literal default.
+
+    Matches `os.environ.setdefault(V, d)`, `os.environ.get(V, d)`,
+    `os.getenv(V, d)` and the `environ.`/`getenv` spellings imported bare, with
+    `V` a string literal. Anything else, including a computed variable name, is
+    not a fallback: the scan cannot tell which variable it reads.
+    """
+    func = call.func
+    if isinstance(func, ast.Attribute) and func.attr in ("setdefault", "get"):
+        target = func.value
+        is_environ = (isinstance(target, ast.Name) and target.id == "environ") or (
+            isinstance(target, ast.Attribute)
+            and target.attr == "environ"
+            and isinstance(target.value, ast.Name)
+            and target.value.id == "os"
+        )
+        if not is_environ:
+            return None
+    elif isinstance(func, ast.Attribute) and func.attr == "getenv":
+        if not (isinstance(func.value, ast.Name) and func.value.id == "os"):
+            return None
+    elif not (isinstance(func, ast.Name) and func.id == "getenv"):
+        return None
+    if not call.args or not isinstance(call.args[0], ast.Constant):
+        return None
+    variable = call.args[0].value
+    if not isinstance(variable, str):
+        return None
+    if len(call.args) >= 2:
+        return variable, call.args[1]
+    for kw in call.keywords:
+        if kw.arg in ("default", "value"):
+            return variable, kw.value
+    return None
+
+
+def _python_literals(text: str, exported: frozenset[str] = frozenset()) -> list[tuple[int, str]]:
     """Non-docstring string literals, as `(line, value)`.
 
     A docstring is a string literal the interpreter never hands to a driver, and
     it is where a DSN example belongs. Excluding it is what lets the guard's own
     documentation show `postgresql:///postgre%73` without refusing the run.
     Comments are not in the tree at all.
+
+    The default of an env read (`os.environ.setdefault("DATABASE_URL", d)`) is
+    excluded when the runner exports that variable to every gate: under the
+    runner the read returns the exported value, which the env guard has
+    already checked, and `d` is never used. The variable must be in `exported`;
+    a fallback for a variable the runner does not set is the value the gate
+    connects with, and stays a finding.
     """
     try:
         tree = ast.parse(text)
@@ -295,6 +339,12 @@ def _python_literals(text: str) -> list[tuple[int, str]]:
             if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
                 if isinstance(body[0].value.value, str):
                     docstrings.add(id(body[0].value))
+    if exported:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                fallback = _env_fallback(node)
+                if fallback and fallback[0] in exported:
+                    docstrings.update(id(n) for n in ast.walk(fallback[1]))
     out: list[tuple[int, str]] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -325,7 +375,7 @@ def _acknowledged(text: str, line: int) -> bool:
     return bool(match and match.group(1).strip())
 
 
-def scan(root: Path, project: str = "") -> list[Finding]:
+def scan(root: Path, project: str = "", exported: frozenset[str] = frozenset()) -> list[Finding]:
     """Every tracked connection string naming a protected database.
 
     O(files read); each candidate is read once. Bounded by the tree rather than
@@ -366,7 +416,7 @@ def scan(root: Path, project: str = "") -> list[Finding]:
         if suffix in (".py", ".pyi") or path.name == "Makefile":
             # Makefile: `#` comments, but recipes matter. Treat as text.
             literals = (
-                _python_literals(text)
+                _python_literals(text, exported)
                 if suffix in (".py", ".pyi")
                 else _text_literals(text, _COMMENT_LEADERS)
             )

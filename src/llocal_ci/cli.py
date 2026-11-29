@@ -1181,7 +1181,11 @@ def main(argv: list[str] | None = None) -> int:
         from .discover import ScanError, report, scan
 
         try:
-            findings = scan(path.parent, project=project.project)
+            # A variable every gate receives: the project's `[env]`, or one
+            # each gate sets itself. Only these make a source fallback dead.
+            per_gate = [set(g.env) for g in gates] or [set()]
+            exported = frozenset(set(project.env) | set.intersection(*per_gate))
+            findings = scan(path.parent, project=project.project, exported=exported)
         except ScanError as exc:
             # A scan that could not run is not a scan that found nothing. Left
             # unguarded, this escaped `main` and was reported as exit 1 — "a

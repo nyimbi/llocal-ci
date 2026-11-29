@@ -356,3 +356,64 @@ def test_a_finding_does_not_print_its_own_credential(tmp_path):
     assert "postgresql://" not in rendered
     # The parts an operator acts on are still there.
     assert "t.py" in rendered and "wakili" in rendered
+
+
+# ── an env fallback the runner overrides is not a connection ───────────────
+
+
+_FALLBACKS = {
+    "setdefault": f'import os\nos.environ.setdefault("DATABASE_URL", "{PROD}")\n',
+    "get": f'import os\nDB = os.environ.get("DATABASE_URL", "{PROD}")\n',
+    "getenv": f'import os\nDB = os.getenv("DATABASE_URL", "{PROD}")\n',
+    "multiline": f'import os\nos.environ.setdefault(\n    "DATABASE_URL",\n    "{PROD}",\n)\n',
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_FALLBACKS))
+def test_a_fallback_for_an_exported_variable_is_not_refused(tmp_path, shape):
+    """Under the runner the read returns the exported value; the default is dead."""
+    root = _repo(tmp_path, {"tests/test_x.py": _FALLBACKS[shape]})
+    assert scan(root, project="wakili", exported=frozenset({"DATABASE_URL"})) == []
+
+
+@pytest.mark.parametrize("shape", sorted(_FALLBACKS))
+def test_a_fallback_for_an_unexported_variable_is_refused(tmp_path, shape):
+    """The control: with nothing exported the default is what the gate connects with."""
+    root = _repo(tmp_path, {"tests/test_x.py": _FALLBACKS[shape]})
+    assert len(scan(root, project="wakili")) == 1
+    other = frozenset({"OTHER_URL"})
+    assert len(scan(root, project="wakili", exported=other)) == 1
+
+
+def test_the_exemption_covers_only_the_default(tmp_path):
+    """A literal elsewhere on the same file is still a connection."""
+    body = f'import os\nos.environ.setdefault("DATABASE_URL", "{PROD}")\nDB2 = "{PROD}"\n'
+    root = _repo(tmp_path, {"tests/test_x.py": body})
+    findings = scan(root, project="wakili", exported=frozenset({"DATABASE_URL"}))
+    assert [f.line for f in findings] == [3]
+
+
+def test_a_computed_variable_name_is_not_a_fallback(tmp_path):
+    """The scan cannot tell which variable `os.environ.get(name, d)` reads."""
+    body = f'import os\nname = "DATABASE_URL"\nDB = os.environ.get(name, "{PROD}")\n'
+    root = _repo(tmp_path, {"tests/test_x.py": body})
+    assert len(scan(root, project="wakili", exported=frozenset({"DATABASE_URL"}))) == 1
+
+
+def test_the_cli_exempts_a_fallback_for_a_project_env_variable(tmp_path, capsys):
+    """End to end: `[env]` exports the variable, so the run is not refused."""
+    from llocal_ci.cli import main
+
+    root = _repo(
+        tmp_path,
+        {
+            "tests/test_x.py": _FALLBACKS["setdefault"],
+            "ci.toml": (
+                'project = "wakili"\nschema_version = 14\n'
+                '[env]\nDATABASE_URL = "postgresql://u:p@localhost:5432/wakili_ci"\n'
+                '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n'
+            ),
+        },
+    )
+    code = main(["--config", str(root / "ci.toml"), "--list"])
+    assert code == 0, capsys.readouterr()
