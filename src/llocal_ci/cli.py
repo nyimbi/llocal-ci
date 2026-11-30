@@ -1160,6 +1160,13 @@ def main(argv: list[str] | None = None) -> int:
         gates = affected(gates, path.parent, args.touches)
         changed = changed_files(path.parent, args.touches) or []
 
+    # `depends_on` is a prerequisite, so a selection carries it. `--only
+    # tests-ci` used to run tests-ci alone against whatever db-prepare had
+    # left, and `--tier fast` dropped a dependency declared in `default`.
+    from .schedule import with_dependencies
+
+    gates = with_dependencies(project.gates, gates)
+
     # A capability endpoint that cannot be parsed is a config error, reported
     # before any gate runs. Validated here at the boundary rather than relying
     # on the probe: `Probe` is `Callable[[str], bool]`, so the probe must stay
@@ -1197,7 +1204,7 @@ def main(argv: list[str] | None = None) -> int:
             print(report(findings), file=sys.stderr)
             return 2
 
-    decisions = decide(gates)
+    decisions = decide(gates, env=project.env)
 
     # A gate's `run` is arbitrary code from a file. The environment is
     # allowlisted, the DSNs guarded, the logs redacted — none of which covers

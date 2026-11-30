@@ -600,8 +600,7 @@ def test_retries_must_be_a_non_negative_integer(tmp_path):
 FAIL_FAST = (
     'project = "d"\nschema_version = 4\n'
     '[[gates]]\nname = "boom"\nrun = "false"\ntier = "fast"\n'
-    '[[gates]]\nname = "after"\nrun = "echo ran > after.txt"\n'
-    'tier = "fast"\ndepends_on = ["boom"]\n'
+    '[[gates]]\nname = "after"\nrun = "echo ran > after.txt"\ntier = "fast"\n'
 )
 
 

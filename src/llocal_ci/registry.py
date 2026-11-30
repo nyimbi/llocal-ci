@@ -91,7 +91,7 @@ class Decision:
 DEFAULT_DB_TARGET = ("localhost", 5432)
 
 
-def db_target() -> tuple[str, int]:
+def db_target(dsn: str | None = None) -> tuple[str, int]:
     """The host and port the `db` probe should check.
 
     Taken from `DATABASE_URL` when one is configured, so the probe checks the
@@ -100,7 +100,7 @@ def db_target() -> tuple[str, int]:
     contract, and a malformed DSN is the guard's finding to report with its own
     message, not something a capability probe should pre-empt with a crash.
     """
-    dsn = os.environ.get("DATABASE_URL", "").strip()
+    dsn = (dsn if dsn is not None else os.environ.get("DATABASE_URL", "")).strip()
     if not dsn:
         return DEFAULT_DB_TARGET
     try:
@@ -124,7 +124,7 @@ def _tcp(host: str, port: int, timeout: float = 0.5) -> bool:
         return False
 
 
-def default_probe(need: str) -> bool:
+def default_probe(need: str, dsn: str | None = None) -> bool:
     """Whether this machine can satisfy `need` right now.
 
     Total by contract: `Probe` is `Callable[[str], bool]`, so a probe that
@@ -145,7 +145,7 @@ def default_probe(need: str) -> bool:
         # for a gate pointed at a remote host, and the skip reason is the
         # operator's only clue — naming a host the gate never uses sends them to
         # the wrong machine.
-        host, port = db_target()
+        host, port = db_target(dsn)
         return _tcp(host, port)
     if need == "spicedb":
         # The endpoint is a host:port in `SPICEDB_ENDPOINT` (`spicedb:50051`
@@ -163,9 +163,9 @@ def default_probe(need: str) -> bool:
     return True
 
 
-def _reason(need: str) -> str:
+def _reason(need: str, dsn: str | None = None) -> str:
     endpoint = os.environ.get("SPICEDB_ENDPOINT", DEFAULT_SPICEDB_ENDPOINT)
-    host, port = db_target()
+    host, port = db_target(dsn)
     return {
         "docker": "docker not installed",
         "redis": "no redis on localhost:6379",
@@ -178,13 +178,26 @@ def _reason(need: str) -> str:
     }.get(need, f"{need} unavailable")
 
 
-def decide(gates: tuple[Gate, ...], probe: Probe = default_probe) -> list[Decision]:
-    """Resolve each gate to run-or-skip against the machine's capabilities."""
+def decide(
+    gates: tuple[Gate, ...],
+    probe: Probe | None = None,
+    env: dict[str, str] | None = None,
+) -> list[Decision]:
+    """Resolve each gate to run-or-skip against the machine's capabilities.
+
+    The `db` probe checks the DSN the gate will be handed: the gate's own
+    `DATABASE_URL`, else the project's `[env]` one (`env`), else the operator's.
+    Probing only the operator's environment checked `localhost:5432` for a gate
+    whose config pointed elsewhere, and ran it against a database that was not
+    there.
+    """
     decisions: list[Decision] = []
     for gate in gates:
-        missing = [n for n in gate.needs if not probe(n)]
+        dsn = gate.env.get("DATABASE_URL") or (env or {}).get("DATABASE_URL")
+        check = probe or (lambda need, dsn=dsn: default_probe(need, dsn))
+        missing = [n for n in gate.needs if not check(n)]
         if missing:
-            decisions.append(Decision(gate, run=False, reason=_reason(missing[0])))
+            decisions.append(Decision(gate, run=False, reason=_reason(missing[0], dsn)))
         else:
             decisions.append(Decision(gate, run=True))
     return decisions

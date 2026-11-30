@@ -36,7 +36,7 @@ from . import cache, requires, sandbox
 from .config import Gate, Project
 from .guard import GuardError, guard_dsn
 from .registry import Decision
-from .schedule import schedule
+from .schedule import _waves, schedule
 
 #: Guards the log-name allocator, which two concurrent gates can otherwise
 #: interleave: both sanitise to the same name, both see it free, one log
@@ -612,7 +612,23 @@ def run_gates(
     if jobs and jobs > 1 and len(runnable) > 1:
         ordered = schedule(runnable, jobs=jobs)
     else:
-        ordered = [[d] for d in runnable]
+        # Sequential still honours `depends_on`: declaration order alone ran a
+        # dependent first whenever it was declared above its prerequisite.
+        position = {d.gate.name: d for d in runnable}
+        ordered = [[position[g.name]] for wave in _waves([d.gate for d in runnable]) for g in wave]
+
+    # A gate whose prerequisite did not pass is not run. Running it measured
+    # the state a failed prerequisite left behind, and it could report PASS.
+    settled_ok = {"PASS", "CACHED", "FLAKY"}
+
+    def _blocked(decision: Decision) -> Result | None:
+        status = {r.name: r.status for r in outcome.results}
+        bad = [d for d in decision.gate.depends_on if d in status and status[d] not in settled_ok]
+        if not bad:
+            return None
+        reason = f"not run: depends on {', '.join(bad)}, which did not pass"
+        say(f"  SKIP  {decision.gate.name}: {reason}")
+        return Result(decision.gate.name, "SKIP", 0.0, reason=reason)
 
     cache_dir = run_dir / cache.CACHE_DIR
     stop = False
@@ -631,6 +647,11 @@ def run_gates(
                         reason="not run: an earlier gate failed and --fail-fast was given",
                     )
                 )
+            continue
+        held = [b for b in map(_blocked, wave) if b]
+        outcome.results.extend(held)
+        wave = [d for d in wave if d.gate.name not in {b.name for b in held}]
+        if not wave:
             continue
         if len(wave) == 1:
             result = _execute(

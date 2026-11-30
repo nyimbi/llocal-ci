@@ -354,7 +354,7 @@ def replay(
     # `use_cache=False` is load-bearing. A cache hit is a claim about a previous
     # run, so a replay that served one would report SAME for a gate that never
     # executed — this tool's own defect class, in the mode written to detect it.
-    run = run_gates(project, decide(wanted), run_dir=run_dir, use_cache=False)
+    run = run_gates(project, decide(wanted, env=project.env), run_dir=run_dir, use_cache=False)
     write_manifest(run, project, config)
 
     rows = compare(recorded, run, gates=gates)

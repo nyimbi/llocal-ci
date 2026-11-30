@@ -28,6 +28,23 @@ from .config import Gate
 from .registry import Decision
 
 
+def with_dependencies(declared: tuple[Gate, ...], selected: tuple[Gate, ...]) -> tuple[Gate, ...]:
+    """`selected` plus every gate it transitively `depends_on`, in declaration order.
+
+    A dependency is a prerequisite, not a suggestion: a selection that omits
+    it runs the dependent against state nobody prepared.
+    """
+    by_name = {g.name: g for g in declared}
+    wanted = {g.name for g in selected}
+    stack = list(wanted)
+    while stack:
+        for dep in by_name[stack.pop()].depends_on:
+            if dep not in wanted:
+                wanted.add(dep)
+                stack.append(dep)
+    return tuple(g for g in declared if g.name in wanted)
+
+
 def _waves(gates: list[Gate]) -> list[list[Gate]]:
     """Group gates into dependency waves, preserving declaration order.
 
@@ -38,7 +55,9 @@ def _waves(gates: list[Gate]) -> list[list[Gate]]:
     the execution is not.
     """
     remaining = list(gates)
-    done: set[str] = set()
+    # A dependency outside this set was skipped or not selected; the runner
+    # reports the dependent as blocked, so for ordering it counts as settled.
+    done: set[str] = {d for g in gates for d in g.depends_on} - {g.name for g in gates}
     waves: list[list[Gate]] = []
     while remaining:
         ready = [g for g in remaining if all(d in done for d in g.depends_on)]
