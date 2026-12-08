@@ -400,8 +400,12 @@ def _script(word: str) -> str | None:
       repository cannot be covered by `touches` at all, so a finding about it is
       one no edit can clear — a gate that can never pass is indistinguishable
       from no gate.
+    * The home-relative form (`~/.claude/scripts/docs_qa.py`) is the same case
+      as the absolute one: `~` resolves outside the repository, no `touches`
+      glob can name it, and the selector cannot watch it. Skipping it is the
+      only finding-free reading.
     """
-    if word.startswith("/") or "/" not in word:
+    if word.startswith("/") or word.startswith("~") or "/" not in word:
         return None
     if not word.endswith(_SCRIPT_SUFFIXES):
         return None

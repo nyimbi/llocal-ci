@@ -1,0 +1,105 @@
+# llocal-ci — LLM/agent usage guide
+
+> llocal-ci runs a project's CI locally from a declarative `ci.toml` (no hosted runner). It executes gates, records evidence per run under `.ci-runs/`, and exits with a stable contract. It is stdlib-first (optional `cryptography` only for signing).
+
+## What to optimize for
+- Treat a gate as evidence only when it actually ran and passed. `SKIP`, `CACHED`, `FLAKY`, `UNSTABLE`, `QUARANTINED` are not plain passes.
+- Prefer declarative config (`ci.toml`) over ad-hoc commands; the tool is config-driven and schema-validated.
+- Inspect before executing on an untrusted/changed config: see "Safety model" and "Safe first steps".
+- Never invent pass/fail from prose; use exit code and/or `--json`.
+
+## Install / run
+- Install (editable, shared): `uv tool install --editable ~/src/pjs/llocal-ci`
+- Run in a project that has `ci.toml`:
+  - `llocal-ci`                         # default selection: fast + default tiers
+  - `llocal-ci --tier fast`             # inner loop
+  - `llocal-ci --tier fast,security`    # compose tiers (comma-separated)
+  - `llocal-ci --only <gate> [--only <gate2>]`  # overrides --tier; runs named gate(s) regardless of tier
+  - `llocal-ci --list` / `--list --verbose`     # show what would run (resolved command/env/guard/confinement)
+  - `llocal-ci --help` / `--help-all` / `--search <term>`
+- Useful run controls: `--jobs N` (bounded concurrency), `--fail-fast`, `--no-cache`, `--repeat N`, `--allow-flaky` (only excuses retry-passed flakies; never UNSTABLE), `--touches BASE` (select gates affected by `BASE..HEAD` diff), `--config <path>`, `--run-dir <path>`.
+
+## Exit codes (contract)
+- `0` = every selected gate passed, was cached, or was quarantined (something was verified).
+- `1` = a gate failed (tree broken).
+- `2` = invocation/config error, or `require_falsification` refusal (unproven gate) — not a tree failure; fix config/proof, not product code.
+- `3` = nothing failed but nothing was verified (all skipped / empty selection / no usable history for some modes).
+`--json` includes `exit_code` matching the process exit code. Modes that answer questions (not "run the tree") may use their own `0/2/3` semantics; `--search/--help-all` describe them.
+
+## Result states (do not collapse)
+- `PASS` = verified this run. `CACHED` = reused identical-input result (verified earlier, keyed by inputs). `FLAKY` = failed then passed on retry. `UNSTABLE` = disagreed across `--repeat N` (fails the run). `SKIP:<reason>` = unmet `needs`/unavailable capability (never a pass). `QUARANTINED` = failing but excused until `quarantine_until` (still reported). Contract/timeout/cancel details are reported separately; a cancelled gate fails the run.
+
+## Config (`ci.toml`) — essentials
+Top-level keys (schema-versioned): `project`, `schema_version`, `env`, `gates`, `scan_dsns`, `notify`, `cost`, `require_falsification`, `copy_excludes`, and gate-table keys for shipped gates (`ratchet`, `secrets`). Unknown keys / keys newer than declared `schema_version` are refused by name (fail-closed).
+
+```toml
+project = "myproj"
+schema_version = 14                # must be <= tool's supported schema
+
+[env]                              # merged: allowlisted operator env < project env < gate env
+DATABASE_URL = "postgresql://.../myproj_test"
+
+[[gates]]
+name   = "ruff"                   # unique; used by --only
+run    = "uv run ruff check ."     # or: uses = "ratchet" / "secrets" (shipped gates)
+tier   = "fast"                    # fast|default|e2e|a11y|live|security|docker (default includes fast)
+proves = "lint"                    # one-line claim shown in summary (kept honest)
+needs  = ["db"]                    # db|redis|docker|network|spicedb (skip if unmet)
+denies = ["network"]               # enforced only where sandbox supports it
+timeout = 300
+depends_on = ["other-gate"]
+touches = ["src/**/*.py", "tests/**/*.py", "pyproject.toml"]  # drives --touches selection + cache/coverage
+resource = "db:myproj"             # exclusive lease for concurrency
+retries = 1
+quarantine_until = "2026-12-31"    # YYYY-MM-DD; bounded deferral, not silent deletion
+exits = [0, 1]                     # allowed exit codes; others = contract breach (FAIL)
+cache_on_observed = false          # opt-in: key cache on observed reads (assert read set is stable)
+# falsify = { file = "src/x.py", find = "...", replace = "..." }  # proof the gate can fail
+# expects = { kind = "status", url = "https://...", code = 404, on = "2026-10-14" }
+# requires = [...]                 # cross-repo gate evidence (see requires.py / README)
+```
+
+Notes:
+- `uses` resolves to a shipped gate module (`python -m ... --project-root "$PWD" --config <config>`); see `--schema` for shipped gates (`ratchet`, `secrets`).
+- `run` commands execute via the shell from the project root; output goes to log files (exit status read directly, never via pipes).
+- Gate env is a requirement (overrides ambient). Operator env is allowlisted; secrets/DSN-like vars are guarded/redacted.
+- When adding a new config key: bump `src/llocal_ci/schema.py` `SCHEMA` and add the key to `FEATURES` in the same commit. Unknown keys must remain errors.
+
+## Safety model (matters for agents)
+- **Trust / untrusted config:** config command changes are hash-acknowledged (`llocal-ci --trust`). Hash covers what executes (gate name/run/uses/env/timeout), not comments. Modes that execute declared commands check trust; read-only/reporting modes do not. First run records; later command changes stop until acknowledged.
+- **Env allowlist:** gates do not inherit the full operator environment; only an allowlist plus declared env is passed.
+- **DSN guard:** DSN-like vars (`*_URL/*_DSN/*_CONN/*_URI` and guarded names) are checked before running; protected DB names / `postgres` / bad DSNs refused. An empty required DSN is a refusal. Hardcoded DSNs in tracked source are scanned (`scan_dsns = true` by default); acknowledge a specific line with `# ci-dsn-ok: <reason>` rather than disabling.
+- **Sandbox / denies:** `denies = ["network"]` is enforced only where the platform supports it; `--list --verbose` reports `confined` vs `NOT CONFINED`. Never assume confinement that is not reported.
+- **Scratch copies:** falsify/mutate/attribute/replay work on scratch copies; respect `copy_excludes` / built-in excludes.
+
+## Run artifacts
+- Written under `.ci-runs/` (or `--run-dir`): `trust.json`, `falsify.jsonl`, and `<utc>-<tree>/manifest.json` + `<gate>.log` + `cache/`.
+- `.ci-runs/` is machine evidence (gitignore it). `--run-id latest` (default) means newest readable run.
+
+## Common agent workflows
+- **Understand what will run (no execution):** `llocal-ci --list --verbose` (resolved commands, env diff, guard verdict, confinement, proves/contract warnings).
+- **Fast local check:** `llocal-ci --tier fast` (or `--only <gate>` while iterating). Use `--jobs N` only when safe/desired; sequential is deterministic.
+- **Select by change:** `llocal-ci --touches <base>` (relies on accurate `touches` globs).
+- **Debug a failure:** read the failing gate log named in output/manifest; `--blame` maps failing log lines to commits; `--attribute BASE` bisects changed files against a failing gate (runs gate in scratch trees).
+- **Inspect history/health:** `--history`, `--health`, `--cost`, `--timeouts`, `--metrics [PATH]`, `--coverage`, `--clusters`, `--order`.
+- **Prove/falsify:** `--falsify` runs declared falsify mutations (records proofs); `--mutate` probes defect classes; `--recheck` re-derives `expects` facts; `--canary` / `--canary-guard` prove dispatcher/guard fail-closed.
+- **Reproduce/compare:** `--replay [--run-id latest] [--replay-force]`.
+- **Machine/attachable output:** `--json` / `--events`; `--report [PATH]`; `--attest [PATH]`; `--metrics [PATH]`; `--sign/--verify/--keygen`.
+- **Live/watch:** `--ui` / `--ui-interactive`; `--serve [PORT]` (recorded, read-only) / `--serve-live [PORT]`.
+
+## Gotchas
+- `--only` REPLACES tier selection (does not filter within it).
+- `--fail-fast` stops starting new gates; the in-flight wave completes.
+- A cache hit is not a fresh pass (`CACHED`); use `--no-cache` to force re-run.
+- `--allow-flaky` does NOT accept UNSTABLE.
+- `require_falsification = true` makes unproven gates exit `2` (config/proof problem) except real gate failures remain `1`.
+- Config/schema is strict: misspelled/unknown keys fail load; keep `schema_version`/FEATURES aligned when extending.
+- Do not weaken guard/trust/sandbox semantics to "make it pass"; fix the config or the environment.
+
+## Code map (for changes)
+- CLI/dispatch: `src/llocal_ci/cli.py`; config/schema: `config.py`, `schema.py`; decisions: `registry.py`.
+- Execution core: `runner.py`, `schedule.py`, `cache.py`, `select.py`, `guard.py`, `sandbox.py`, `globs.py`, `contract.py`, `observe.py`, `requires.py`.
+- Analysis/proof: `falsify.py`, `mutate.py`, `recheck.py`, `coverage.py`, `blame.py`, `attribute.py`, `history.py`, `critical.py`, `cost.py`, `metrics.py`, `replay.py`.
+- Evidence/UX: `report.py`, `attest.py`, `sign.py`, `trust.py`, `web.py`, `ui.py`, `live.py`, `notify.py`.
+- Shipped gates: `src/llocal_ci/gates/` (entry-point group `llocal_ci.gates`).
+- Tests: `tests/test_*.py` (pytest). Project gates: see `ci.toml`.

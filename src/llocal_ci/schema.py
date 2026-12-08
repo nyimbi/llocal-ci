@@ -24,7 +24,7 @@ from importlib.metadata import PackageNotFoundError, entry_points, version
 #: The config schema this build implements. Bumped whenever a key is added to a
 #: `[[gates]]` entry or to the top level. A config declaring a higher number
 #: than this is refused rather than run.
-SCHEMA = 13
+SCHEMA = 14
 
 #: Config keys, and the schema version that introduced them. A config using a
 #: key introduced after the version it declares is refused by name.
@@ -80,6 +80,12 @@ FEATURES: dict[str, int] = {
     # was to invoke the module directly and skip the tool.
     "ratchet": 13,
     "secrets": 13,
+    # schema 14 — directories a project's own caches live in, skipped by every
+    # scratch copy. Without it a repo that keeps a multi-gigabyte model or data
+    # directory at its root copies it once per gate: `--falsify` on this
+    # workspace's main project would have copied 18 GB seventeen times, of
+    # which 16 GB is caches no gate reads.
+    "copy_excludes": 14,
     # Signing adds no config key: `--sign` is a flag, and a config at version 9
     # is honoured identically by a build that can sign and one that cannot. A
     # phantom entry here would make this table a list of things rather than a

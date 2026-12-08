@@ -38,10 +38,11 @@ from __future__ import annotations
 
 import shutil
 import sys
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .config import DENIES, Gate
+from .config import DENIES, Gate, Project
 
 #: Declarations this module can enforce. Imported from `config` rather than
 #: restated: two lists that agree today are not one source of truth, and the
@@ -72,23 +73,52 @@ ENFORCEABLE = frozenset(DENIES)
 #: One list, imported by every copier. The three sites previously spelled their
 #: own, and two of them disagreed.
 SCRATCH_EXCLUDES = (
-	".git",
-	".venv",
-	"node_modules",
-	".ci-runs",
-	"__pycache__",
-	".mypy_cache",
-	".pytest_cache",
-	".ruff_cache",
-	".tox",
-	"target",
-	"dist",
-	"build",
-	".next",
-	".turbo",
-	".gradle",
-	".cargo-target",
+    ".git",
+    ".venv",
+    "node_modules",
+    ".ci-runs",
+    "__pycache__",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".tox",
+    "target",
+    "dist",
+    "build",
+    ".next",
+    ".turbo",
+    ".gradle",
+    ".cargo-target",
 )
+
+
+def copy_ignore(
+    project: Project | None = None, *extra: str
+) -> Callable[[str, list[str]], Iterable[str]]:
+    """The `ignore` callable every scratch copy passes to `shutil.copytree`.
+
+    One function rather than `ignore_patterns(*SCRATCH_EXCLUDES)` spelled at
+    each site, because a project's own `copy_excludes` has to reach all three
+    and the previous version of this constant exists precisely because "the
+    three sites previously spelled their own, and two of them disagreed".
+
+    Returned as the `copytree` callable itself: the three call sites pass it
+    straight through, and a `object` annotation would only push the cast into
+    each of them.
+
+    A `None` project keeps the built-in list, so a caller that has no config —
+    a test, a probe — behaves exactly as before.
+
+    `*extra` is for a copier with its own names beyond the shared list. It
+    exists because `attribute.py` carries `venv` (no dot) that
+    `SCRATCH_EXCLUDES` does not, and folding that site onto this function
+    without it would have silently stopped excluding a virtualenv.
+    """
+    declared = project.copy_excludes if project is not None else ()
+    # A name in both lists is not an error; `ignore_patterns` takes a set, and
+    # a project repeating `.next` is a reader being explicit, not a conflict.
+    return shutil.ignore_patterns(*SCRATCH_EXCLUDES, *declared, *extra)
+
 
 #: The whole macOS profile, deny-by-default. `allow default` then `deny
 #: network*` is the narrower change: a gate must still read its own tree, run

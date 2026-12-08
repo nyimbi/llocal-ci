@@ -51,12 +51,6 @@ from .select import changed_files
 #: would then refuse for the wrong cause.
 _LINKED = (".venv", "venv", ".tox", "node_modules")
 
-#: Directories never worth carrying into a probe tree. The shared list from
-#: `sandbox`, not a local spelling of it: three copiers each had their own and
-#: two of them disagreed, which is how a 29 GB `target/` came to be copied on
-#: every falsification run.
-_SKIPPED = sandbox.SCRATCH_EXCLUDES
-
 #: Probes allowed by default. Each one is a real gate run, so this is a wall
 #: clock budget, and eight halves the space 256-fold — enough for a normal
 #: change set. A larger diff is truncated from the front rather than silently
@@ -215,7 +209,7 @@ def attribute(
             root,
             tree,
             symlinks=True,
-            ignore=shutil.ignore_patterns(*_SKIPPED, *_LINKED),
+            ignore=sandbox.copy_ignore(project, *_LINKED),
         )
         _link_heavy_dirs(root, tree)
         # The base content of every candidate, read from the *revision* rather

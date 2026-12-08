@@ -104,6 +104,7 @@ TOP_KEYS = frozenset(
         "notify",
         "cost",
         "require_falsification",
+        "copy_excludes",
         "ratchet",
         "secrets",
     }
@@ -253,6 +254,21 @@ class Project:
     #: incidents of. Reported as UNPROVEN by an ordinary run either way; this is
     #: what makes it *fail*.
     require_falsification: bool = False
+    #: Extra directory names every scratch copy skips, on top of
+    #: `sandbox.SCRATCH_EXCLUDES`.
+    #:
+    #: The built-in list names the directories *this tool's* ecosystems create —
+    #: `node_modules`, `.venv`, `.next`. It cannot know a project's own local
+    #: caches, and a repo that keeps a multi-gigabyte model or data directory at
+    #: its root makes `--falsify` and `--mutate` copy it once per gate. On the
+    #: repo that prompted this the tree is 18 GB and 16 GB of it is caches no
+    #: gate reads, so proving seventeen gates meant copying 300 GB.
+    #:
+    #: The cost of getting this wrong is asymmetric and worth stating: too small
+    #: a list is slow, while excluding something a gate reads makes that gate
+    #: fail on an unmutated copy — which `falsify_gate` reports as a control
+    #: failure, not as a proof. A wrong exclude cannot manufacture a pass.
+    copy_excludes: tuple[str, ...] = ()
 
     def tier(self, expression: str) -> tuple[Gate, ...]:
         """The gates in a tier *expression*.
@@ -554,6 +570,7 @@ def load(path: Path) -> Project:
 
     notify = _notify(raw.get("notify", []), path, {g.name for g in gates})
     cost_weights = _cost_weights(raw.get("cost", {}), path)
+    copy_excludes = _copy_excludes(raw.get("copy_excludes", []), path)
 
     _validate_dependencies(gates, path)
     return Project(
@@ -565,6 +582,7 @@ def load(path: Path) -> Project:
         notify=notify,
         cost_weights=cost_weights,
         require_falsification=require_falsification,
+        copy_excludes=copy_excludes,
     )
 
 
@@ -602,6 +620,44 @@ def _cost_weights(raw: object, path: Path) -> dict[str, float]:
             )
         out[klass] = float(value)
     return out
+
+
+def _copy_excludes(raw: object, path: Path) -> tuple[str, ...]:
+    """Parse `copy_excludes = ["data", ".uv-cache"]`.
+
+    Names only, no globs and no paths. `shutil.ignore_patterns` matches a
+    *basename*, so a value containing a separator would silently match nothing —
+    the exclusion would read as declared and copy everything anyway, which is
+    the "a filter that excludes nothing reports clean forever" shape. Refused at
+    load instead, where the operator can see it.
+
+    An empty string would make `ignore_patterns("")` match nothing for the same
+    silent reason, and a `..` or a leading `/` names something outside the tree
+    this option is scoped to.
+    """
+    if raw in ({}, None):
+        return ()
+    if not isinstance(raw, list):
+        raise ConfigError(f"{path}: `copy_excludes` must be a list of directory names.")
+    out: list[str] = []
+    for value in raw:
+        if not isinstance(value, str):
+            raise ConfigError(f"{path}: copy_excludes entry {value!r} is not a string.")
+        name = value.strip()
+        if not name:
+            raise ConfigError(
+                f"{path}: copy_excludes has an empty entry. An empty pattern "
+                "matches nothing, so the exclusion would read as declared and "
+                "skip no directory at all."
+            )
+        if "/" in name or "\\" in name:
+            raise ConfigError(
+                f"{path}: copy_excludes entry {name!r} contains a path separator. "
+                "Each entry is a directory *name*, matched against basenames at "
+                "any depth; a path matches nothing and copies everything."
+            )
+        out.append(name)
+    return tuple(out)
 
 
 def _notify(entries: object, path: Path, gate_names: set[str]) -> tuple:

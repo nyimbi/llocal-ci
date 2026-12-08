@@ -286,3 +286,105 @@ def test_replace_loses_an_init_false_field_quietly():
         derived: str = dataclasses.field(init=False, default="d")
 
     assert dataclasses.replace(WithDefault(name="a"), name="b").derived == "d"
+
+
+def _with_top_level(body: str, line: str, *, schema: int | None = None) -> str:
+    """Insert a top-level key above the first table header.
+
+    Concatenating onto `GOOD` puts the key *inside* the last `[ratchet.checks]`
+    table, where it is silently a member of that table and not of the project —
+    which is exactly how the first version of these tests "failed to raise":
+    the value never reached `_copy_excludes` at all.
+
+    `schema` rewrites the declared version, for a key introduced later than the
+    one `GOOD` declares. Passing it here rather than bumping `GOOD` keeps the
+    schema-13 tests testing schema 13 — the negotiation is what refuses a key
+    the declared version does not cover, and a fixture that always declared the
+    newest version would never exercise that branch.
+    """
+    head, sep, tail = body.partition("\n[")
+    assert sep, "GOOD has no table to anchor against"
+    if schema is not None:
+        assert "schema_version = 13" in head, "GOOD no longer declares 13"
+        head = head.replace("schema_version = 13", f"schema_version = {schema}")
+    return f"{head}\n{line}{sep}{tail}"
+
+
+def test_copy_excludes_defaults_to_empty(tmp_path):
+    """Absent, the project adds nothing — the built-in list still applies."""
+    assert load(_write(tmp_path, GOOD)).copy_excludes == ()
+
+
+def test_copy_excludes_are_read(tmp_path):
+    project = load(
+        _write(tmp_path, _with_top_level(GOOD, 'copy_excludes = ["data", ".uv-cache"]', schema=14))
+    )
+    assert project.copy_excludes == ("data", ".uv-cache")
+
+
+def test_copy_excludes_rejects_a_path_separator(tmp_path):
+    """A path matches no basename, so the exclusion would copy everything anyway.
+
+    The silent version of this is the "a filter that excludes nothing reports
+    clean forever" shape: the option reads as declared and skips nothing.
+    """
+    with pytest.raises(ConfigError, match="path separator"):
+        load(_write(tmp_path, _with_top_level(GOOD, 'copy_excludes = ["cache/data"]', schema=14)))
+
+
+def test_copy_excludes_rejects_an_empty_name(tmp_path):
+    with pytest.raises(ConfigError, match="empty entry"):
+        load(_write(tmp_path, _with_top_level(GOOD, 'copy_excludes = [""]', schema=14)))
+
+
+def test_copy_excludes_rejects_a_non_string(tmp_path):
+    with pytest.raises(ConfigError, match="not a string"):
+        load(_write(tmp_path, _with_top_level(GOOD, "copy_excludes = [3]", schema=14)))
+
+
+def test_copy_ignore_applies_the_project_names(tmp_path):
+    """The function the copiers call, not the field they read.
+
+    Asserting the parsed tuple leaves the join unproven; this plants a
+    directory name and asks the callable `copytree` would receive whether it
+    excludes it.
+    """
+    from llocal_ci.sandbox import SCRATCH_EXCLUDES, copy_ignore
+
+    project = Project(project="p", gates=(), copy_excludes=("data",))
+    ignore = copy_ignore(project)
+    assert ignore(str(tmp_path), ["data"]) == {"data"}
+    assert ignore(str(tmp_path), ["src"]) == set()
+    # And the built-in list still applies, so a project's names are additive.
+    builtin = SCRATCH_EXCLUDES[0]
+    assert ignore(str(tmp_path), [builtin]) == {builtin}
+
+
+def test_copy_ignore_without_a_project_keeps_the_builtin_list(tmp_path):
+    from llocal_ci.sandbox import SCRATCH_EXCLUDES, copy_ignore
+
+    ignore = copy_ignore(None)
+    assert ignore(str(tmp_path), [SCRATCH_EXCLUDES[0]]) == {SCRATCH_EXCLUDES[0]}
+    assert ignore(str(tmp_path), ["data"]) == set()
+
+
+def test_copy_ignore_keeps_a_callers_extra_names(tmp_path):
+    """`attribute.py` carries `venv` (no dot); folding it onto this function
+    without a way to pass it would have silently stopped excluding it."""
+    from llocal_ci.sandbox import copy_ignore
+
+    ignore = copy_ignore(None, "venv")
+    assert ignore(str(tmp_path), ["venv"]) == {"venv"}
+
+
+def test_copy_excludes_needs_the_schema_that_introduced_it(tmp_path):
+    """A config declaring 13 must be refused, not silently dropped.
+
+    The negotiation exists because the tool is installed editable and shared:
+    a `ci.toml` using a key the *installed* build does not implement would run
+    and quietly ignore the declaration. Found by accident — the first version
+    of these tests appended the key to a schema-13 fixture and the loader
+    refused it, which is the branch working. Pinned here so it stays working.
+    """
+    with pytest.raises(ConfigError, match="needs schema_version 14"):
+        load(_write(tmp_path, _with_top_level(GOOD, 'copy_excludes = ["data"]')))

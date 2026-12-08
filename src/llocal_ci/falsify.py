@@ -126,7 +126,7 @@ def falsify_gate(project: Project, gate: Gate, source_root: Path, run_dir: Path)
             source_root,
             worktree / "tree",
             symlinks=True,
-            ignore=shutil.ignore_patterns(*sandbox.SCRATCH_EXCLUDES),
+            ignore=sandbox.copy_ignore(project),
         )
         tree = worktree / "tree"
 

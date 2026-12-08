@@ -490,15 +490,29 @@ def test_the_scratch_copy_leaves_the_build_output_behind(tmp_path):
     for name in ("target", ".git", ".venv", "node_modules", ".ci-runs", "__pycache__"):
         assert name in sandbox.SCRATCH_EXCLUDES, f"{name} is copied into every scratch tree"
 
-    # The three copiers must read the one list. Two of them spelled their own
+    # The three copiers must reach the one list. Two of them spelled their own
     # before this, and the disagreement is what let `target` through: fixing one
     # site would have left the other two copying it.
+    #
+    # Matched on the *entry point*, not on the constant's name. This assertion
+    # used to look for `SCRATCH_EXCLUDES` or `_SKIPPED` in each module's source,
+    # which was the same thing only while the constant was the only way in. When
+    # the copiers moved to `sandbox.copy_ignore(project)` — so a project's own
+    # `copy_excludes` could reach them — the spelling vanished and the gate
+    # condemned three modules that were more correct than before. A gate keyed
+    # on a spelling stops seeing its jurisdiction the day the code renames it.
     import inspect
 
     from llocal_ci import attribute, falsify, mutate
 
+    checked = 0
     for module in (attribute, falsify, mutate):
         source = inspect.getsource(module)
-        assert "SCRATCH_EXCLUDES" in source or "_SKIPPED" in source, (
-            f"{module.__name__} spells its own exclusion list"
+        assert "copy_ignore" in source, f"{module.__name__} does not use the shared copier"
+        # And nobody builds a second list beside it: `ignore_patterns` at a
+        # call site is a private spelling of the shared one.
+        assert "ignore_patterns" not in source, (
+            f"{module.__name__} builds its own exclusion patterns"
         )
+        checked += 1
+    assert checked == 3, f"only {checked} copiers were checked — the walk is wrong"

@@ -591,10 +591,17 @@ def test_a_dot_slash_script_path_is_the_same_path():
 def test_a_script_outside_the_repository_is_not_a_finding():
     """An absolute path cannot be covered by `touches` at all, so a finding
     about it is one no edit can clear — and a gate that can never pass is
-    indistinguishable from no gate."""
+    indistinguishable from no gate. The home-relative form (`~`) is the same
+    case: it resolves outside the repository, so no glob can name it."""
     from llocal_ci.coverage import undeclared_inputs
 
     assert undeclared_inputs([_gate(run="/usr/local/bin/thing.py", touches=("src/**",))]) == []
+    assert (
+        undeclared_inputs(
+            [_gate(run="python3 ~/.claude/scripts/docs_qa.py --canary", touches=("**/*.md",))]
+        )
+        == []
+    )
 
 
 def test_a_command_naming_no_file_is_not_a_finding():
