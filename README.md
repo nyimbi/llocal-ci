@@ -179,6 +179,9 @@ question, and each has its own section below.
 | `--list [--verbose]` | What will run, and in what environment |
 | `--doctor [--strict]` | Will the run work at all: config, touches, proofs, guards, sandbox, without running a gate |
 | `--capabilities [--json]` | What this build can do, as one machine-readable contract for agents |
+| `--explain [--json]` | Why each gate has the status it has (recorded), or what a run would do (planned) |
+| `--plan [--json]` | The run computed before it runs: waves, probes, timeouts, cache status |
+| `--changed` / `--staged` | Select gates by the worktree or index change set, through the `touches` matcher |
 | `--health` | Which gates are worth their runtime |
 | `--history` | The raw counts behind a gate's score |
 | `--timeouts` | What bound each gate runs under, and where the number came from |
@@ -249,6 +252,31 @@ from the code.
 $ llocal-ci --tier fast --fail-fast --json   # the agent loop's inner step
 $ llocal-ci --capabilities --json | jq .agent_commands
 ```
+
+`--explain` answers the question behind a status. Given a recorded run
+(`--run-id`, default latest) it renders one row per gate whose `why` is
+derived from the status and reason fields alone (`cached: identical declared
+inputs; original run <id>`, `skipped, not passed: <reason>`, with the
+quarantine/contract-breach/cancel notes appended), so a wrapper can branch on
+`why` instead of re-deriving a mapping from prose. With no recorded runs it
+falls back to a *planned* explanation (selection, wave, skip verdict, cache
+key, guard, sandbox, trust) and says so on stderr; a named `--run-id` that
+does not exist is exit 2.
+
+`--plan` is the same question one step earlier: the run computed before it
+runs. Selection with its reason, dependency waves, resolved commands, per-need
+probe status, guard and sandbox verdicts, timeout bounds and their sources, and
+cache hit/miss against the run directory the run will use, all from the logic
+the run itself will call, so the plan cannot drift from the outcome. It
+executes nothing, needs no trust acknowledgement, and exits 3 on an empty
+selection.
+
+`--changed` and `--staged` select by change set without a base ref: the
+worktree (`git diff HEAD` plus untracked files) or the index
+(`git diff --cached`), fed through the same `touches` matcher `--touches`
+uses. They are mutually exclusive with each other and with `--touches`, and a
+tree git cannot answer is exit 2, because an unknown change set is not an empty
+one.
 
 ## Gates the tool ships
 

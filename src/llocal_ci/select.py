@@ -101,6 +101,55 @@ def changed_files(root: Path, base: str) -> list[str] | None:
     return sorted(found)
 
 
+def changed_worktree_files(root: Path) -> list[str] | None:
+    """`--changed`: uncommitted changes plus untracked files, or `None`.
+
+    The union `git diff --name-only --diff-filter=ACMR HEAD` and
+    `git ls-files --others --exclude-standard`, deduplicated and sorted. No
+    base ref is required: the question is "what is not committed", and a tree
+    that answers it with nothing has changed nothing. `None` when git cannot
+    answer (not a repository, or the diff command fails) — the same contract
+    `changed_files` keeps, because the two feed the same matcher.
+    """
+    answered = False
+    found: set[str] = set()
+    for args in (
+        ["git", "diff", "--name-only", "--diff-filter=ACMR", "HEAD"],
+        ["git", "ls-files", "--others", "--exclude-standard"],
+    ):
+        proc = subprocess.run(args, cwd=root, capture_output=True, text=True, check=False)
+        if proc.returncode != 0:
+            continue
+        answered = True
+        found.update(line for line in proc.stdout.splitlines() if line.strip())
+    if not answered:
+        return None
+    return sorted(found)
+
+
+def staged_files(root: Path) -> list[str] | None:
+    """`--staged`: the index against HEAD, or `None` when git cannot answer."""
+    proc = subprocess.run(
+        ["git", "diff", "--name-only", "--cached", "--diff-filter=ACMR"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return None
+    return sorted(line for line in proc.stdout.splitlines() if line.strip())
+
+
+def select_gates(gates: tuple[Gate, ...], files: list[str]) -> tuple[Gate, ...]:
+    """The diff selector as a pure function: one matcher, every caller.
+
+    `affected` and the `--changed`/`--staged` selectors feed the same
+    `_matches`, so a gate's jurisdiction is one answer across the tool.
+    """
+    return tuple(g for g in gates if _matches(g, files))
+
+
 def _matches(gate: Gate, changed: list[str]) -> bool:
     if not gate.touches:
         return True

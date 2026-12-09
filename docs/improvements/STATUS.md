@@ -277,7 +277,7 @@ can be wrong about were checked directly rather than trusted.
 |---|---|---|
 | test files cited | 42 | each exists; pytest collects from it |
 | cited tests | 1075 | collected from exactly those files, parametrisation included |
-| whole suite | 1119 | `pytest --collect-only` over `tests/` |
+| whole suite | 1145 | `pytest --collect-only` over `tests/` |
 | Construct citations in the rows | 72 distinct | the same counter the backlog table asserts |
 | Test citations in the rows | 88 distinct | likewise, a figure stated twice must agree |
 

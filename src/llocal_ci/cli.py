@@ -255,7 +255,23 @@ _NOTES: dict[str, str] = {
         "missing paths, guards that will refuse, capabilities that are down, and "
         "what the sandbox will and will not confine. Runs no gate command and needs "
         "no trust acknowledgement. `--json` emits a findings document; errors exit "
-        "2, warnings exit 0 — unless `--strict`."
+        "2, warnings exit 0, unless `--strict`."
+    ),
+    "--explain": (
+        "Why a gate has the status it has, from the recorded run (`--run-id`, "
+        "default latest): a deterministic `why` per result, derived from the "
+        "status and reason fields, never from a log. With no recorded runs it "
+        "falls back to a planned explanation — selection, wave, skip verdict, "
+        "cache key, guard, sandbox, trust — and says so. `--json` emits the rows; "
+        "a named `--run-id` that does not exist is exit 2."
+    ),
+    "--plan": (
+        "The run computed before it runs: selection with its reason, dependency "
+        "waves, resolved commands, per-need probe status, guard and sandbox "
+        "verdicts, timeout bounds and their sources, and cache hit/miss against "
+        "the run directory the run will use. Executes nothing and needs no trust "
+        "acknowledgement; capability probes are read-only machine questions. "
+        "Empty selection is exit 3; the plan itself exits 0."
     ),
     "--strict": (
         "With `--doctor`: warnings exit 2 as well. Off by default, because a "
@@ -312,6 +328,20 @@ _NOTES: dict[str, str] = {
         "A conditional frequency over the recorded diffs, not a correlation "
         "coefficient: the sample is a handful of runs and a coefficient on eight "
         "points is a number with a decimal point pretending to be a measurement."
+    ),
+    "--changed": (
+        "The worktree change set without a base ref: `git diff --name-only "
+        "--diff-filter=ACMR HEAD` unioned with `git ls-files --others "
+        "--exclude-standard`, so uncommitted edits and brand-new files both "
+        "reach the selector. Mutually exclusive with `--staged` and `--touches` "
+        "(two answers to one question); a tree git cannot answer is exit 2, "
+        "because an unknown change set is not an empty one."
+    ),
+    "--staged": (
+        "The index against HEAD: what `git commit` would record, and what the "
+        "gates should therefore verify before the commit exists. Mutually "
+        "exclusive with `--changed` and `--touches`, and the same fail-closed "
+        "contract when git cannot answer."
     ),
     "--attribute": (
         "Applies subsets of the diff to a scratch tree checked out at BASE, runs "
@@ -596,6 +626,22 @@ def _parser() -> argparse.ArgumentParser:
             "Repeat the flag to name more than one"
         ),
     )
+    groups["Run"].add_argument(
+        "--changed",
+        action="store_true",
+        help=(
+            "select gates by the uncommitted change set: `git diff HEAD` plus "
+            "untracked files, through the same `touches` matcher --touches uses"
+        ),
+    )
+    groups["Run"].add_argument(
+        "--staged",
+        action="store_true",
+        help=(
+            "select gates by the staged change set: `git diff --cached`, through "
+            "the same `touches` matcher --touches uses"
+        ),
+    )
     groups["Prove"].add_argument(
         "--canary",
         action="store_true",
@@ -646,6 +692,23 @@ def _parser() -> argparse.ArgumentParser:
         "--strict",
         action="store_true",
         help="with --doctor: warnings become exit 2 (errors always are)",
+    )
+    groups["Inspect"].add_argument(
+        "--explain",
+        action="store_true",
+        help=(
+            "explain a recorded run's results (or, with no runs, what a run "
+            "would do); --json emits the rows"
+        ),
+    )
+    groups["Inspect"].add_argument(
+        "--plan",
+        action="store_true",
+        help=(
+            "compute the run without running it: selection, waves, resolved "
+            "commands, need probes, guard/sandbox verdicts, timeouts, cache "
+            "status; --json emits the plan document"
+        ),
     )
     groups["Run"].add_argument("--run-dir", default=None, help="where gate logs are written")
     groups["Run"].add_argument(
@@ -1028,6 +1091,8 @@ def main(argv: list[str] | None = None) -> int:
             "schema",
             "capabilities",
             "doctor",
+            "explain",
+            "plan",
             "clusters",
             "list",
             "coverage",
@@ -1069,7 +1134,7 @@ def main(argv: list[str] | None = None) -> int:
     # so `--json` is a claim it honours rather than a run output it drops. The
     # set grows only when a mode's document schema is implemented and tested;
     # every other inspection mode keeps refusing `--json`.
-    json_doc_modes = {"capabilities", "doctor"}
+    json_doc_modes = {"capabilities", "doctor", "explain", "plan"}
     if inspection and args.events:
         print(
             f"--events cannot be combined with --{inspection[0]}: that mode answers a "
@@ -1083,6 +1148,25 @@ def main(argv: list[str] | None = None) -> int:
             f"--json cannot be combined with --{inspection[0]}: that mode answers a "
             "question about the config or the recorded runs and exits, so there is "
             "no run to emit. Ask for one or the other.",
+            file=sys.stderr,
+        )
+        return 2
+
+    # Two answers to one question is a contradiction, not a preference: the
+    # worktree, the index, and a base ref are three different change sets, and
+    # a run that picked one silently would not be reporting on the one asked
+    # for. Refused at the boundary, before the config is read.
+    if args.changed and args.staged:
+        print(
+            "--changed and --staged ask different questions (the worktree versus "
+            "the index); pick one.",
+            file=sys.stderr,
+        )
+        return 2
+    if (args.changed or args.staged) and args.touches:
+        print(
+            "--changed/--staged and --touches are two answers to one question "
+            "(the current change set versus a diff against a base); pick one.",
             file=sys.stderr,
         )
         return 2
@@ -1227,6 +1311,23 @@ def main(argv: list[str] | None = None) -> int:
         gates = affected(gates, path.parent, args.touches)
         changed = changed_files(path.parent, args.touches) or []
 
+    if args.changed or args.staged:
+        # The same matcher as `--touches`, fed a change set this invocation
+        # names instead of a diff. An unknown set is exit 2: the selection has
+        # no answer to build on, and "run everything" would hide that.
+        from .select import changed_worktree_files, select_gates, staged_files
+
+        files = changed_worktree_files(path.parent) if args.changed else staged_files(path.parent)
+        if files is None:
+            print(
+                "cannot determine changed files: this is not a git repository, "
+                "or git failed, so the selection has no answer to build on.",
+                file=sys.stderr,
+            )
+            return 2
+        gates = select_gates(gates, files)
+        changed = files
+
     # `depends_on` is a prerequisite, so a selection carries it. `--only
     # tests-ci` used to run tests-ci alone against whatever db-prepare had
     # left, and `--tier fast` dropped a dependency declared in `default`.
@@ -1302,6 +1403,8 @@ def main(argv: list[str] | None = None) -> int:
         or args.timeouts
         or args.blame
         or args.doctor
+        or args.explain
+        or args.plan
         # `--serve` only reads the run directory and serves it; it executes
         # nothing. `--serve-live` is deliberately *not* here: it runs the
         # project's gates, so it goes through the trust check like any other
@@ -1381,6 +1484,85 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(doctor_mod.render(project, path, gates, findings))
         return doctor_mod.exit_code(findings, strict=args.strict)
+
+    if args.explain:
+        # Recorded when a run resolves; planned, with a note, when none does.
+        # A named --run-id that cannot be read is an invocation error (2); the
+        # default `latest` falling through to the planned explanation is not.
+        from . import explain as explain_mod
+        from .report import ReportError
+        from .report import latest as latest_run
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        explicit = args.run_id != "latest"
+        root = project.source.parent if project.source else path.parent
+        if args.only:
+            selection = "only:" + ",".join(args.only)
+        else:
+            selection = f"tier:{args.tier}"
+        if args.touches:
+            selection += f"+touches:{args.touches}"
+        rid = ""
+        try:
+            rid = latest_run(run_dir) if not explicit else args.run_id
+            _, rows = explain_mod.recorded_rows(run_dir, rid)
+            mode, note = "recorded", ""
+        except (ReportError, explain_mod.ExplainError) as exc:
+            if explicit:
+                print(f"cannot explain: {exc}", file=sys.stderr)
+                return 2
+            rows = explain_mod.planned_rows(
+                project, gates, root, selection_note=selection, run_dir=run_dir
+            )
+            mode, note = "planned", "no recorded runs; showing planned explanation"
+            print(f"note: {note}", file=sys.stderr)
+        if args.json:
+            print(
+                json.dumps(
+                    explain_mod.document(
+                        mode,
+                        project=project.project,
+                        config=str(path),
+                        rows=rows,
+                        run_id=rid if mode == "recorded" else "",
+                        note=note,
+                    ),
+                    indent=2,
+                )
+            )
+        else:
+            print(
+                explain_mod.render(mode, rows, run_id=rid if mode == "recorded" else "", note=note)
+            )
+        return 0
+
+    if args.plan:
+        # The run computed, not run: every field comes from the logic the run
+        # itself will use, so the plan cannot drift from the outcome.
+        from . import plan as plan_mod
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        root = project.source.parent if project.source else path.parent
+        if not gates:
+            print(
+                "nothing selected: this invocation would run no gates.",
+                file=sys.stderr,
+            )
+            return 3
+        selection = {
+            "tier": args.tier,
+            "only": list(args.only or []),
+            "touches": args.touches,
+            "changed": bool(args.changed),
+            "staged": bool(args.staged),
+            "affected": None,
+        }
+        doc = plan_mod.build(project, path, gates, root=root, run_dir=run_dir, selection=selection)
+        if args.json:
+            print(json.dumps(doc, indent=2))
+        else:
+            print(plan_mod.render(doc))
+        return 0
 
     if args.attribute is not None:
         from .attribute import (
