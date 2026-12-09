@@ -30,19 +30,26 @@ markdown_extensions:
       permalink: true
   - pymdownx.highlight
   - pymdownx.superfences
-  # The front page is the README itself, included at build time so there is
-  # exactly one copy of it. Paths are resolved from the working directory.
-  - pymdownx.snippets:
-      base_path: ["."]
-      check_paths: true
 
 nav:
   - Home: index.md
-  - Plugins: plugins.md
-  - Output schemas: schema/output-schemas.md
-  - Register: improvements/STATUS.md
-  - Defects: improvements/DEFECTS.md
-  - Features: improvements/FEATURES.md
-  - Roadmap: improvements/ROADMAP.md
-  - Plan: plans/2026-12-08-next-horizon-plan.md
-  - Research: research/2026-12-08-local-ci-competitive-analysis.md
+  - Getting started:
+      - Installation: installation.md
+      - Quick start: quickstart.md
+  - Concepts:
+      - How it works: how-it-works.md
+  - Guides:
+      - Using llocal-ci: usage.md
+      - Writing gates: gates.md
+  - Reference:
+      - Gate plugins: plugins.md
+      - Output schemas: schema/output-schemas.md
+      - Full README (GitHub): https://github.com/nyimbi/llocal-ci#readme
+  - Project:
+      - Contributing: contributing.md
+      - Register: improvements/STATUS.md
+      - Defects: improvements/DEFECTS.md
+      - Features: improvements/FEATURES.md
+      - Roadmap: improvements/ROADMAP.md
+      - Plan: plans/2026-12-08-next-horizon-plan.md
+      - Research: research/2026-12-08-local-ci-competitive-analysis.md
