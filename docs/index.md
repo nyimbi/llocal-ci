@@ -42,6 +42,7 @@ killed and asked awkward questions.
 | understand the design and the honest-evidence rules | [How it works](how-it-works.md) |
 | see every mode and selector | [Using llocal-ci](usage.md) |
 | write your own gates, matrix or cross-repo requirements | [Writing gates](gates.md) |
+| hand the tool to a coding agent | [Agent prompts](agent-prompts.md) |
 | ship a gate of your own | [Gate plugins](plugins.md) |
 | contribute to the tool | [Contributing](contributing.md) |
 

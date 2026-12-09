@@ -118,5 +118,8 @@ Notes:
 - Shipped gates: `src/llocal_ci/gates/` (entry-point group `llocal_ci.gates`).
 - Tests: `tests/test_*.py` (pytest). Project gates: see `ci.toml`.
 
+## Agent prompts
+- Ready-to-paste task prompts (standing rules, set up CI, fix a failing run, add one gate, flaky investigation, inner loop, cross-repo requires, pre-commit, review someone else's config): `docs/agent-prompts.md` (published at https://nyimbi.github.io/llocal-ci/agent-prompts/).
+
 ## License and contributing
 - GPL-3.0-or-later (`LICENSE`). Contributors: `CONTRIBUTORS.md`; contribution loop and invariants: `AGENTS.md`.

@@ -41,6 +41,7 @@ nav:
   - Guides:
       - Using llocal-ci: usage.md
       - Writing gates: gates.md
+      - Agent prompts: agent-prompts.md
   - Reference:
       - Gate plugins: plugins.md
       - Output schemas: schema/output-schemas.md
