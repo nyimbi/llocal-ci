@@ -439,6 +439,22 @@ _NOTES: dict[str, str] = {
         "passes through the trust check like any other run — unlike `--serve`, "
         "which only reads."
     ),
+    "--junit": (
+        "A recorded run as JUnit XML, so a hosted consumer can read what this "
+        "tool verified. Statuses keep their identity: CACHED and FLAKY pass "
+        "carrying their `llocal_ci.status` property, QUARANTINED skips carrying "
+        "its dates, UNSTABLE and FAIL fail with the cause in the type. Failing "
+        "logs carry a redacted tail. A projection of the manifest, never a "
+        "second source of truth; `--json`/`--events` are refused like every "
+        "question-answering mode."
+    ),
+    "--sarif": (
+        "A recorded run as SARIF 2.1.0, for code-scanning consumers: one result "
+        "per non-pass gate, levels per the decision record (errors for what "
+        "fails the run, warnings for what is excused), and no locations — the "
+        "manifest records no file/line, and a fabricated location is a claim "
+        "the evidence does not make."
+    ),
     "--report": (
         "One self-contained HTML file: no stylesheet link, no font, no CDN, no "
         "script — a CI artifact is read years after it was written, which is "
@@ -898,6 +914,28 @@ def _parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help="export the run history as Prometheus metrics (default: stdout)",
     )
+    groups["Output"].add_argument(
+        "--junit",
+        default=None,
+        nargs="?",
+        const="-",
+        metavar="PATH",
+        help=(
+            "export a recorded run as JUnit XML for CI consumers "
+            "(default: stdout); CACHED/FLAKY carry their status properties"
+        ),
+    )
+    groups["Output"].add_argument(
+        "--sarif",
+        default=None,
+        nargs="?",
+        const="-",
+        metavar="PATH",
+        help=(
+            "export a recorded run as SARIF 2.1.0 for code-scanning consumers "
+            "(default: stdout); no result for a plain pass, no fabricated locations"
+        ),
+    )
     groups["Evidence"].add_argument(
         "--sign",
         action="store_true",
@@ -1124,6 +1162,10 @@ def main(argv: list[str] | None = None) -> int:
         inspection.append("replay")
     if args.attribute is not None:
         inspection.append("attribute")
+    if args.junit is not None:
+        inspection.append("junit")
+    if args.sarif is not None:
+        inspection.append("sarif")
     # Truthiness for the boolean flags, `is not None` for the optional-value
     # ones. `--sign` and `--replay` are `store_true` with a `False` default, so
     # `is not None` is always true there and made `--json` refuse every
@@ -1134,7 +1176,20 @@ def main(argv: list[str] | None = None) -> int:
     # so `--json` is a claim it honours rather than a run output it drops. The
     # set grows only when a mode's document schema is implemented and tested;
     # every other inspection mode keeps refusing `--json`.
-    json_doc_modes = {"capabilities", "doctor", "explain", "plan"}
+    json_doc_modes = {
+        "capabilities",
+        "doctor",
+        "explain",
+        "plan",
+        "list",
+        "history",
+        "health",
+        "coverage",
+        "timeouts",
+        "cost",
+        "clusters",
+        "order",
+    }
     if inspection and args.events:
         print(
             f"--events cannot be combined with --{inspection[0]}: that mode answers a "
@@ -1232,6 +1287,49 @@ def main(argv: list[str] | None = None) -> int:
 
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         found = cluster_failures(run_dir, gate=set(args.only or ()))
+        if args.json:
+            if not found:
+                if not recorded_runs(run_dir):
+                    damaged = unreadable_manifests(run_dir)
+                    print(
+                        json.dumps(
+                            {
+                                "kind": "clusters",
+                                "exit_code": 3,
+                                "clusters": [],
+                                "note": (
+                                    "no readable history: manifests are damaged"
+                                    if damaged
+                                    else "no history"
+                                ),
+                            },
+                            indent=2,
+                        )
+                    )
+                    return 3
+                print(json.dumps({"kind": "clusters", "exit_code": 0, "clusters": []}, indent=2))
+                return 0
+            print(
+                json.dumps(
+                    {
+                        "kind": "clusters",
+                        "exit_code": 0,
+                        "clusters": [
+                            {
+                                "gate": c.gate,
+                                "count": c.count,
+                                "runs": list(c.runs),
+                                "first_seen": c.first_seen,
+                                "causes": list(c.causes),
+                                "chronic": c.chronic,
+                            }
+                            for c in found
+                        ],
+                    },
+                    indent=2,
+                )
+            )
+            return 0
         if not found:
             # "no failures" and "no history" are different answers, and this
             # sentence gave the first from a run directory holding nothing. An
@@ -1405,6 +1503,8 @@ def main(argv: list[str] | None = None) -> int:
         or args.doctor
         or args.explain
         or args.plan
+        or args.junit is not None
+        or args.sarif is not None
         # `--serve` only reads the run directory and serves it; it executes
         # nothing. `--serve-live` is deliberately *not* here: it runs the
         # project's gates, so it goes through the trust check like any other
@@ -1600,6 +1700,36 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if any(r.conclusive for r in results) else 2
 
     if args.list:
+        if args.json:
+            rows = []
+            for gate in gates:
+                row: dict[str, object] = {
+                    "name": gate.name,
+                    "tier": gate.tier,
+                    "proves": gate.proves,
+                    "run": gate.run,
+                    "depends_on": list(gate.depends_on),
+                    "resource": gate.resource,
+                    "timeout": gate.timeout,
+                    "needs": list(gate.needs),
+                }
+                if args.verbose:
+                    # The same structured rows the verbose table prints.
+                    from .doctor import gate_plan
+
+                    plan = gate_plan(
+                        project, gate, project.source.parent if project.source else path.parent
+                    )
+                    row["guard"] = "refused" if plan.guard_refusals else "passes"
+                    row["sandbox"] = {
+                        "confined": plan.confinement.confined,
+                        "reason": plan.confinement.reason,
+                    }
+                    row["env_keys"] = sorted(plan.env)
+                    row["contract"] = list(plan.contract)
+                rows.append(row)
+            print(json.dumps({"kind": "list", "exit_code": 0, "gates": rows}, indent=2))
+            return 0
         if not args.verbose:
             for gate in gates:
                 depends = f" after {','.join(gate.depends_on)}" if gate.depends_on else ""
@@ -1621,13 +1751,43 @@ def main(argv: list[str] | None = None) -> int:
         claims = {g.name: g.proves for g in project.gates}
         found = holes(run_dir, claims)
         examined = examined_pairs(run_dir, claims)
-        print(coverage_report(found, examined=examined, claimed=claimed_pairs(claims)))
         # The single-gate half of the same question, and the one that needs no
         # history: a gate whose command or proof touches a path outside its
         # declared `touches` is a gate the selector will skip for a change that
-        # alters what it checks. Printed after the pair report because a hole is
-        # about history and this is about the declaration in force now.
+        # alters what it checks. Computed before either report prints, so the
+        # JSON document and the prose read the same findings.
         undeclared = undeclared_inputs(project.gates)
+        if args.json:
+            # The same exit semantics as the human report: an undeclared input
+            # is a config finding (1), no comparable history is 3, else 0.
+            exit_code = 1 if undeclared else (3 if not found and not examined else 0)
+            print(
+                json.dumps(
+                    {
+                        "kind": "coverage",
+                        "exit_code": exit_code,
+                        "holes": [
+                            {
+                                "gates": list(h.gates),
+                                "claim": h.claim,
+                                "support": h.support,
+                                "moved": h.moved,
+                                "reason": h.reason,
+                            }
+                            for h in found
+                        ],
+                        "examined": examined,
+                        "undeclared": [
+                            {"gate": u.gate, "path": u.path, "why": u.why} for u in undeclared
+                        ],
+                    },
+                    indent=2,
+                )
+            )
+            return exit_code
+        print(coverage_report(found, examined=examined, claimed=claimed_pairs(claims)))
+        # Printed after the pair report because a hole is about history and the
+        # undeclared input is about the declaration in force now.
         print()
         print(jurisdiction_report(undeclared))
         # `3` when no pair had enough history to compare, for the reason the
@@ -1694,6 +1854,59 @@ def main(argv: list[str] | None = None) -> int:
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         edges = propose_dependencies(run_dir)
         declared = {(g.name, d) for g in gates for d in g.depends_on}
+        if args.json:
+            if not edges:
+                if not recorded_runs(run_dir):
+                    damaged = unreadable_manifests(run_dir)
+                    print(
+                        json.dumps(
+                            {
+                                "kind": "order",
+                                "exit_code": 3,
+                                "edges": [],
+                                "note": (
+                                    "no readable history: manifests are damaged"
+                                    if damaged
+                                    else "no history"
+                                ),
+                            },
+                            indent=2,
+                        )
+                    )
+                    return 3
+                print(
+                    json.dumps(
+                        {
+                            "kind": "order",
+                            "exit_code": 0,
+                            "edges": [],
+                            "note": "no gate has failed in enough runs to propose from",
+                        },
+                        indent=2,
+                    )
+                )
+                return 0
+            print(
+                json.dumps(
+                    {
+                        "kind": "order",
+                        "exit_code": 0,
+                        "edges": [
+                            {
+                                "gate": e.gate,
+                                "depends_on": e.depends_on,
+                                "support": e.support,
+                                "total": e.total,
+                                "reason": e.reason,
+                                "already_declared": (e.gate, e.depends_on) in declared,
+                            }
+                            for e in edges
+                        ],
+                    },
+                    indent=2,
+                )
+            )
+            return 0
         if not edges:
             # Same distinction as `--clusters` above, and the same false claim
             # without it: "no gate has failed in enough runs" describes a
@@ -1765,14 +1978,26 @@ def main(argv: list[str] | None = None) -> int:
 
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         stats = suggested_timeouts(run_dir)
-        print(f"{'gate':24} {'timeout':>9}  source")
+        rows = []
         for gate in gates:
             bound, origin = timeout_for(run_dir, gate, DEFAULT_TIMEOUT)
-            print(f"{gate.name:24} {bound:>8.1f}s  {origin}")
+            rows.append({"name": gate.name, "timeout": bound, "source": origin})
+        thin = [g.name for g in gates if g.name not in stats and g.timeout is None]
+        if args.json:
+            print(
+                json.dumps(
+                    {"kind": "timeouts", "exit_code": 0, "gates": rows, "thin": sorted(thin)},
+                    indent=2,
+                )
+            )
+            return 0
+        print(f"{'gate':24} {'timeout':>9}  source")
+        for row in rows:
+            print(f"{row['name']:24} {row['timeout']:>8.1f}s  {row['source']}")
         # A gate with too little history is the reason the feature does nothing
         # on a fresh tree, and saying so is the difference between "no
-        # suggestion" and "the tool is broken".
-        thin = [g.name for g in gates if g.name not in stats and g.timeout is None]
+        # suggestion" and "the tool is broken". (`thin` is computed above the
+        # table so the JSON document and the prose read the same list.)
         if thin:
             print(
                 f"\n{len(thin)} gate(s) have fewer than {MIN_TIMEOUT_SAMPLES} observed "
@@ -1804,6 +2029,28 @@ def main(argv: list[str] | None = None) -> int:
             for gate in gates
         ]
         assessments.sort(key=lambda a: (a.score, a.gate))
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "kind": "health",
+                        "exit_code": 0,
+                        "gates": [
+                            {
+                                "name": a.gate,
+                                "score": a.score,
+                                "verdict": a.verdict,
+                                "why": list(a.reasons),
+                            }
+                            for a in assessments
+                        ],
+                        "damaged": sorted(damaged),
+                        "unproven": sorted(unproven_names),
+                    },
+                    indent=2,
+                )
+            )
+            return 0
         print(f"{'gate':24} {'score':>5}  verdict      why")
         for a in assessments:
             why = "; ".join(a.reasons) if a.reasons else "no findings"
@@ -1832,6 +2079,52 @@ def main(argv: list[str] | None = None) -> int:
                 f"and are not in the counts below ({', '.join(sorted(damaged))})",
                 file=sys.stderr,
             )
+        if args.json:
+            if not history:
+                exit_code = 3 if damaged else 0
+                print(
+                    json.dumps(
+                        {
+                            "kind": "history",
+                            "exit_code": exit_code,
+                            "gates": [],
+                            "damaged": sorted(damaged),
+                            "note": (
+                                "no readable history: manifests are damaged"
+                                if damaged
+                                else "no history yet"
+                            ),
+                        },
+                        indent=2,
+                    )
+                )
+                return exit_code
+            slow = slow_gates(run_dir)
+            print(
+                json.dumps(
+                    {
+                        "kind": "history",
+                        "exit_code": 0,
+                        "gates": [
+                            {
+                                "name": name,
+                                "runs": gate.runs,
+                                "observed": gate.observed,
+                                "pass_rate": gate.pass_rate,
+                                "flake_rate": gate.flake_rate,
+                                "median_seconds": gate.median_seconds,
+                                "p95_seconds": gate.p95_seconds,
+                                "health": gate.health(),
+                            }
+                            for name, gate in sorted(history.items())
+                        ],
+                        "slow": {name: stats for name, stats in sorted(slow.items())},
+                        "damaged": sorted(damaged),
+                    },
+                    indent=2,
+                )
+            )
+            return 0
         if not history:
             if damaged:
                 print(
@@ -1867,6 +2160,30 @@ def main(argv: list[str] | None = None) -> int:
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         destination = None if args.report == "-" else Path(args.report)
         return write_report(run_dir, args.run_id, destination)
+
+    if args.junit is not None or args.sarif is not None:
+        # Exports are projections of the manifest, dispatched like `--report`:
+        # a recorded run, a named --run-id or the newest readable one, and a
+        # missing run is exit 2 rather than an empty document.
+        from . import export
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        try:
+            manifest, rid = export.load_run(run_dir, args.run_id)
+        except export.ExportError as exc:
+            print(f"cannot export: {exc}", file=sys.stderr)
+            return 2
+        try:
+            if args.junit is not None:
+                doc = export.render_junit(manifest, run_dir, run_id=rid)
+                destination = None if args.junit == "-" else Path(args.junit)
+            else:
+                doc = export.render_sarif(manifest, run_dir, run_id=rid)
+                destination = None if args.sarif == "-" else Path(args.sarif)
+        except export.ExportError as exc:
+            print(f"cannot export: {exc}", file=sys.stderr)
+            return 2
+        return export.write(doc, destination)
 
     if args.serve is not None:
         from .web import Server, WebError
@@ -1904,7 +2221,36 @@ def main(argv: list[str] | None = None) -> int:
                 "runs than the directory holds",
                 file=sys.stderr,
             )
-        print(cost_report(measure(project, run_dir)))
+        ledger = measure(project, run_dir)
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "kind": "cost",
+                        "exit_code": 0,
+                        "runs": ledger.runs,
+                        "wall_seconds": ledger.wall_seconds,
+                        "total": ledger.total,
+                        "costs": [
+                            {
+                                "gate": c.gate,
+                                "seconds": c.seconds,
+                                "runs": c.runs,
+                                "resource": c.resource,
+                                "weight": c.weight,
+                                "weighted": c.weighted,
+                                "unreadable": c.unreadable,
+                            }
+                            for c in ledger.costs
+                        ],
+                        "unmeasured": [c.gate for c in ledger.unmeasured()],
+                        "damaged": sorted(damaged),
+                    },
+                    indent=2,
+                )
+            )
+            return 0
+        print(cost_report(ledger))
         return 0
 
     if args.observe:

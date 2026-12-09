@@ -200,6 +200,7 @@ question, and each has its own section below.
 | `--recheck` | Whether a declared negative fact still holds |
 | `--report [PATH]` | A recorded run as one self-contained HTML document |
 | `--attest [PATH]` | The same run as an in-toto/DSSE attestation |
+| `--junit [PATH]` / `--sarif [PATH]` | A recorded run as JUnit XML / SARIF 2.1.0 for CI and code-scanning consumers |
 | `--keygen`, `--sign`, `--verify` | Whether the evidence is yours and unchanged |
 | `--notify` | Tell somebody the long tiers finished |
 | `--canary`, `--canary-guard` | Whether the dispatcher and the guard can fail |
@@ -209,6 +210,15 @@ question, and each has its own section below.
 | `--serve-live [PORT]` | Watch the gates run in a browser, then exit with the run's code |
 | `--json`, `--events` | The run as a document rather than a scrollback. Refused (exit 2) by a mode that answers a question and exits, since there is no run to emit |
 | `--search TERM`, `--help-all` | Which option does this, and the longer note for it |
+
+The question-answering modes answer in JSON too: `--list`, `--history`,
+`--health`, `--coverage`, `--timeouts`, `--cost`, `--clusters`, `--order`,
+`--doctor`, `--explain`, `--plan`, and `--capabilities` each accept `--json`
+and emit one document carrying `kind` and an `exit_code` that matches the
+process exit. `--events` stays a run-stream flag and is refused by all of
+them. `docs/schema/output-schemas.md` documents every shape; the config
+schema itself is generated from the code constants
+(`scripts/gen_config_schema.py` → `docs/schema/ci-config.schema.json`).
 
 Options are grouped in `--help` by what they are for, run, inspect, diagnose,
 prove, replay, output, evidence, safety, rather than by declaration order, which

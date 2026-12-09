@@ -359,23 +359,40 @@ def test_an_all_cached_run_is_zero_and_the_docstring_says_so(tmp_path):
 def test_json_is_refused_by_a_mode_that_never_runs_a_gate(tmp_path, capsys):
     """A flag that reads as applied and is not is the failure this tool refuses.
 
-    `--health --json`, `--history --json`, `--list --json`, `--cost --json` and
-    seven more printed byte-for-byte what they print without it: the inspection
-    modes answer their question and return before a run exists, and `--json`
-    was never read on those paths. A wrapper that parses stdout as JSON got a
-    table, or an empty document, and reported success.
+    A mode that answers a question and returns before a run exists either
+    honours `--json` with a document of its own (`kind` + `exit_code`) or
+    refuses it by name at `2`, like `--serve`/`--serve-live`. What it must not
+    do is accept it and drop it: the wrapper parsing stdout got a table, or an
+    empty document, and reported success.
 
-    Refused by name at `2`, like `--serve`/`--serve-live`. The control is the
-    second half: `--json` on an ordinary run still emits a document.
+    The modes whose document schema is implemented and tested honour it; the
+    rest still refuse. The control is the second half: `--json` on an ordinary
+    run still emits a document.
     """
     from llocal_ci.cli import main
 
     config = _write(tmp_path, HEAD + '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n')
-    for mode in ("--health", "--list", "--history", "--cost", "--timeouts", "--clusters"):
+    # No document schema yet: refused by name.
+    for mode in ("--schema", "--blame", "--falsify"):
         assert main(["--config", str(config), mode, "--json"]) == 2, mode
         err = capsys.readouterr().err
         assert "--json cannot be combined with" in err, (mode, err)
         assert mode in err, (mode, err)
+    # Document schema implemented: honoured, with a matching exit_code.
+    kinds = {
+        "--health": "health",
+        "--list": "list",
+        "--history": "history",
+        "--cost": "cost",
+        "--timeouts": "timeouts",
+        "--clusters": "clusters",
+    }
+    for mode, kind in kinds.items():
+        code = main(["--config", str(config), mode, "--json"])
+        captured = capsys.readouterr()
+        doc = json.loads(captured.out)
+        assert doc["kind"] == kind, mode
+        assert doc["exit_code"] == code, mode
 
 
 def test_every_mode_that_returns_before_a_run_refuses_json(tmp_path, capsys):
@@ -415,8 +432,15 @@ def test_every_mode_that_returns_before_a_run_refuses_json(tmp_path, capsys):
     ]
     assert len(modes) == 14, modes
     for mode in modes:
-        assert main(["--config", str(config), mode, "--json"]) == 2, mode
-        assert "--json cannot be combined with" in capsys.readouterr().err, mode
+        code = main(["--config", str(config), mode, "--json"])
+        captured = capsys.readouterr()
+        if code == 2 and "--json cannot be combined with" in captured.err:
+            continue  # refused by name: the control works
+        # Otherwise it emitted a document of its own, and the document's
+        # exit_code matches the process.
+        doc = json.loads(captured.out)
+        assert isinstance(doc.get("kind"), str), mode
+        assert doc["exit_code"] == code, mode
 
     # The modes that take a value rather than being a boolean, so they cannot be
     # enumerated from the parser the same way. Each was checked by hand against

@@ -89,7 +89,8 @@ Notes:
 - **Inspect history/health:** `--history`, `--health`, `--cost`, `--timeouts`, `--metrics [PATH]`, `--coverage`, `--clusters`, `--order`.
 - **Prove/falsify:** `--falsify` runs declared falsify mutations (records proofs); `--mutate` probes defect classes; `--recheck` re-derives `expects` facts; `--canary` / `--canary-guard` prove dispatcher/guard fail-closed.
 - **Reproduce/compare:** `--replay [--run-id latest] [--replay-force]`.
-- **Machine/attachable output:** `--json` / `--events`; `--report [PATH]`; `--attest [PATH]`; `--metrics [PATH]`; `--sign/--verify/--keygen`.
+- **Machine/attachable output:** `--json` / `--events`; `--report [PATH]`; `--attest [PATH]`; `--metrics [PATH]`; `--junit [PATH]` / `--sarif [PATH]` (recorded runs for CI/code-scanning consumers); `--sign/--verify/--keygen`.
+- **JSON for every question mode:** `--list/--history/--health/--coverage/--timeouts/--cost/--clusters/--order/--doctor/--explain/--plan/--capabilities` all accept `--json` and emit `kind` + `exit_code` documents; shapes are in `docs/schema/output-schemas.md`. The config schema is generated: `scripts/gen_config_schema.py` → `docs/schema/ci-config.schema.json` (a sync test keeps it honest).
 - **Live/watch:** `--ui` / `--ui-interactive`; `--serve [PORT]` (recorded, read-only) / `--serve-live [PORT]`.
 
 ## Gotchas
