@@ -164,6 +164,11 @@ class Result:
     #: recording nothing is the honest record of that.
     observed_reads_count: int = 0
     observed_reads_digest: str = ""
+    #: The bound this gate ran under and where the number came from
+    #: (`declared`, `default`, or `derived: …`). Additive; a skipped or cached
+    #: result carries no bound, because no process was bounded.
+    timeout_source: str = ""
+    timeout_seconds: float = 0.0
     #: The cross-repository evidence this gate's `requires` resolved to, one
     #: entry per requirement, empty when the gate declares none. Recorded on the
     #: result and not only in the failure, so a manifest says *which* commit of
@@ -367,6 +372,8 @@ class Run:
                     "inputs": r.inputs,
                     "observed_reads_count": r.observed_reads_count,
                     "observed_reads_digest": r.observed_reads_digest,
+                    "timeout_source": r.timeout_source,
+                    "timeout_seconds": r.timeout_seconds,
                     "requirements": r.requirements,
                     "log": str(r.log) if r.log else None,
                 }
@@ -1139,10 +1146,15 @@ def execute_gate(
     if confinement.reason:
         say(f"        {confinement.reason}")
     timeout = gate.timeout if gate.timeout is not None else DEFAULT_TIMEOUT
+    # The bound and its provenance, captured at the one point that decides it,
+    # so the manifest can answer "why did this gate run under that bound"
+    # without re-deriving the decision from history after the fact.
+    timeout_source = "declared" if gate.timeout is not None else "default"
     if adaptive and gate.timeout is None and history_dir is not None:
         from .history import timeout_for
 
         timeout, origin = timeout_for(history_dir, gate, DEFAULT_TIMEOUT)
+        timeout_source = origin
         if origin != "default":
             say(f"        timeout {timeout:g}s — {origin}")
     say(f"  RUN   {gate.name} — {gate.proves or gate.run}")
@@ -1209,6 +1221,8 @@ def execute_gate(
             inputs=inputs,
             requirements=resolved,
             cancelled=True,
+            timeout_source=timeout_source,
+            timeout_seconds=timeout,
         )
     if attempts > 1 and returncode == 0:
         say(f"  FLAKY {gate.name} (passed on attempt {attempts}, {elapsed:.1f}s)")
@@ -1247,6 +1261,8 @@ def execute_gate(
             start_offset=offset,
             inputs=inputs,
             requirements=resolved,
+            timeout_source=timeout_source,
+            timeout_seconds=timeout,
         )
     if timed_out:
         excused = _quarantine(gate)
@@ -1280,6 +1296,8 @@ def execute_gate(
             quarantined_until=excused,
             inputs=inputs,
             requirements=resolved,
+            timeout_source=timeout_source,
+            timeout_seconds=timeout,
         )
     if returncode == 0:
         say(f"  PASS  {gate.name} ({elapsed:.1f}s)")
@@ -1302,6 +1320,8 @@ def execute_gate(
             start_offset=offset,
             inputs=inputs,
             requirements=resolved,
+            timeout_source=timeout_source,
+            timeout_seconds=timeout,
         )
 
     # A breach is a fact about the gate's behaviour, not about the tree, and it
@@ -1358,6 +1378,8 @@ def execute_gate(
         start_offset=offset,
         quarantined_until=excused,
         contract_breach=breach,
+        timeout_source=timeout_source,
+        timeout_seconds=timeout,
         inputs=inputs,
         requirements=resolved,
     )

@@ -201,6 +201,8 @@ question, and each has its own section below.
 | `--report [PATH]` | A recorded run as one self-contained HTML document |
 | `--attest [PATH]` | The same run as an in-toto/DSSE attestation |
 | `--junit [PATH]` / `--sarif [PATH]` | A recorded run as JUnit XML / SARIF 2.1.0 for CI and code-scanning consumers |
+| `--graph json\|dot` | The dependency structure of the selection, as JSON or DOT |
+| `--watch [--interval S]` | Run now, then re-run the selection on every settled tree change |
 | `--keygen`, `--sign`, `--verify` | Whether the evidence is yours and unchanged |
 | `--notify` | Tell somebody the long tiers finished |
 | `--canary`, `--canary-guard` | Whether the dispatcher and the guard can fail |
@@ -294,6 +296,22 @@ depends on them, transitively, because a gate whose prerequisite moved can
 break even when its own inputs did not. Prerequisites of the result are always
 included. It applies only to a diff-based selection; `--affected deps` without
 `--touches`/`--changed`/`--staged` is exit 2.
+
+`--graph json|dot` exports the selection's dependency structure: nodes carry
+tier, resource, `depends_on`, and the scheduler's own wave; edges run
+prerequisite → dependent. The critical path is marked only where a recorded
+run matches the selection exactly; otherwise every node says so. Read-only.
+
+`--watch` runs the selection now and again on every settled tree change, with
+`--interval` setting the poll and debounce window (minimum 0.2s). Each cycle
+is an ordinary invocation with your own flags, so trust, guards, selection,
+and the manifest are the tool's existing ones. Ctrl-C stops cleanly; a config
+change stops the watch at exit 2 for review.
+
+Timeouts record their provenance: every gate result carries `timeout_source`
+and `timeout_seconds` (declared, default, or derived from history), and
+`--doctor` warns when a gate's own p99 over enough samples implies a bound
+above the default with no adaptive policy enabled.
 
 `--doctor` also checks input truth at per-pattern granularity: a touches glob
 that matches nothing is named (`touches.glob_empty`), and a path the command

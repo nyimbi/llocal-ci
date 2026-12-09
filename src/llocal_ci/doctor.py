@@ -280,7 +280,13 @@ def _command_path_findings(gate: Gate, root: Path) -> list[Finding]:
     return out
 
 
-def collect(project: Project, config_path: Path, gates: tuple[Gate, ...]) -> list[Finding]:
+def collect(
+    project: Project,
+    config_path: Path,
+    gates: tuple[Gate, ...],
+    *,
+    run_dir: Path | None = None,
+) -> list[Finding]:
     """Every doctor finding, in the fixed check order the plan defines.
 
     Order is the report: config-level and selection-level findings first, then
@@ -371,6 +377,33 @@ def collect(project: Project, config_path: Path, gates: tuple[Gate, ...]) -> lis
                     {"needs": list(gate.needs)},
                 )
             )
+
+        if run_dir is not None and gate.timeout is None:
+            # The advisory the timeout policy asks for: a gate whose own tail
+            # outgrows the default, with enough samples to say so, and no
+            # adaptive bound enabled. A warning, because the machine is the
+            # authority on its own load and the default may be right anyway.
+            from .history import MIN_TIMEOUT_SAMPLES, suggested_timeouts
+            from .runner import DEFAULT_TIMEOUT
+
+            stats = suggested_timeouts(run_dir).get(gate.name)
+            if (
+                stats
+                and stats.get("samples", 0) >= MIN_TIMEOUT_SAMPLES
+                and stats["p99"] * 1.5 > DEFAULT_TIMEOUT
+            ):
+                out.append(
+                    Finding(
+                        "warning",
+                        "timeout.adaptive_advisory",
+                        gate.name,
+                        f"this gate's p99 ({stats['p99']:.1f}s over "
+                        f"{int(stats['samples'])} runs) implies a bound above the "
+                        f"{DEFAULT_TIMEOUT:g}s default; declare a `timeout` or run "
+                        "with adaptive timeouts enabled",
+                        {"p99": stats["p99"], "samples": stats["samples"]},
+                    )
+                )
 
         if gate.cache_on_observed:
             # The hazard the opt-in carries, stated once per gate: the read set

@@ -1,0 +1,168 @@
+"""`--watch`: the tree watcher's pieces, tested without a wall clock.
+
+The loop is a parent of full runs; what it adds is the questions "did the tree
+move" and "is the move settled". Both are pure functions here, and the loop
+itself is tested with an injected runner and sleeper — a watcher whose only
+test is a real subprocess would be a watcher nobody can pin.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from llocal_ci.watch import (
+    build_excludes,
+    has_changed,
+    snapshot,
+    strip_watch_flags,
+    watch,
+)
+
+
+def _tree(tmp_path: Path) -> Path:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").write_text("ref\n", encoding="utf-8")
+    (tmp_path / ".ci-runs").mkdir()
+    (tmp_path / ".ci-runs" / "manifest.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / "pkg.js").write_text("x\n", encoding="utf-8")
+    return tmp_path
+
+
+EXCLUDES = build_excludes(
+    scratch=("node_modules", ".venv", ".next"), copy_excludes=("data",), run_dir_name=".ci-runs"
+)
+
+
+def test_snapshot_sees_files_and_prunes_excluded_dirs(tmp_path):
+    root = _tree(tmp_path)
+    snap = snapshot(root, EXCLUDES)
+    assert "src/a.py" in snap
+    # The git dir, the run dir, and scratch excludes are never counted.
+    assert not any(name.startswith(".git") for name in snap)
+    assert not any(name.startswith(".ci-runs") for name in snap)
+    assert not any(name.startswith("node_modules") for name in snap)
+
+
+def test_snapshot_counts_a_change_as_a_change(tmp_path):
+    root = _tree(tmp_path)
+    before = snapshot(root, EXCLUDES)
+    (root / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    after = snapshot(root, EXCLUDES)
+    assert has_changed(before, after)
+
+
+def test_snapshot_counts_a_new_file_as_a_change(tmp_path):
+    root = _tree(tmp_path)
+    before = snapshot(root, EXCLUDES)
+    (root / "src" / "b.py").write_text("y = 1\n", encoding="utf-8")
+    assert has_changed(before, snapshot(root, EXCLUDES))
+
+
+def test_snapshot_counts_a_deletion_as_a_change(tmp_path):
+    root = _tree(tmp_path)
+    before = snapshot(root, EXCLUDES)
+    (root / "src" / "a.py").unlink()
+    assert has_changed(before, snapshot(root, EXCLUDES))
+
+
+def test_identical_snapshots_are_not_a_change(tmp_path):
+    root = _tree(tmp_path)
+    assert not has_changed(snapshot(root, EXCLUDES), snapshot(root, EXCLUDES))
+
+
+def test_strip_watch_flags_removes_the_loop_and_keeps_the_run():
+    argv = ["--watch", "--tier", "fast", "--interval", "2.5", "--changed", "--json"]
+    assert strip_watch_flags(argv) == ["--tier", "fast", "--changed", "--json"]
+    assert strip_watch_flags(["--interval=0.5", "--tier", "fast"]) == ["--tier", "fast"]
+
+
+class _End(Exception):
+    """Raised by a test runner to end the loop deterministically."""
+
+
+def _mutate_soon(root: Path, delay: float = 0.3):
+    """Change the tree from a background thread, after the watcher has taken
+    its baseline. A mutation from the runner itself would land *before* the
+    baseline snapshot and the loop would never see it — which is the exact
+    failure this helper exists to avoid."""
+    import threading
+
+    def mutate():
+        (root / "src" / "a.py").write_text("x = changed\n", encoding="utf-8")
+
+    timer = threading.Timer(delay, mutate)
+    timer.daemon = True
+    timer.start()
+    return timer
+
+
+def test_the_loop_reruns_on_a_settled_change(tmp_path):
+    """Cycle one runs, the tree moves, the debounce settles, cycle two runs.
+    The tree is mutated from a background thread after the baseline; the
+    runner raises `_End` on its second call, which ends the loop."""
+    root = _tree(tmp_path)
+    runs: list[list[str]] = []
+
+    def runner(argv):
+        runs.append(list(argv))
+        if len(runs) == 1:
+            _mutate_soon(root)
+            return 0
+        raise _End()
+
+    try:
+        watch(
+            ["--tier", "fast"],
+            root,
+            interval=0.2,
+            excludes=EXCLUDES,
+            runner=runner,
+            sleeper=lambda _s: None,
+        )
+    except _End:
+        pass
+    assert len(runs) == 2
+
+
+def test_a_config_error_stops_the_watch(tmp_path):
+    root = _tree(tmp_path)
+    runs: list[list[str]] = []
+
+    def runner(argv):
+        runs.append(list(argv))
+        return 2  # the child refused: config or invocation problem
+
+    code = watch(["--tier", "fast"], root, interval=0.2, excludes=EXCLUDES, runner=runner)
+    assert code == 2
+    assert len(runs) == 1  # no polling loop after a refusal
+
+
+def test_a_tree_failure_keeps_the_watch_going(tmp_path):
+    """Exit 1 is a fact about the tree the watch exists to re-measure, not a
+    reason to stop: after a failing run the loop polls again, and a later
+    change brings another cycle."""
+    root = _tree(tmp_path)
+    runs: list[list[str]] = []
+
+    def runner(argv):
+        runs.append(list(argv))
+        if len(runs) == 1:
+            _mutate_soon(root)
+            return 1  # the tree is broken; keep watching
+        raise _End()
+
+    try:
+        watch(
+            ["--tier", "fast"],
+            root,
+            interval=0.2,
+            excludes=EXCLUDES,
+            runner=runner,
+            sleeper=lambda _s: None,
+        )
+    except _End:
+        pass
+    assert len(runs) == 2

@@ -343,6 +343,19 @@ _NOTES: dict[str, str] = {
         "exclusive with `--changed` and `--touches`, and the same fail-closed "
         "contract when git cannot answer."
     ),
+    "--watch": (
+        "Run now, then again on every settled tree change. The loop is a parent "
+        "of full runs: each cycle is an ordinary invocation with your own flags, "
+        "so trust, guards, selection, and the manifest are the ones the tool "
+        "already defines. Changes are debounced — a second scan one interval "
+        "later must agree — and Ctrl-C stops cleanly with `watch stopped`. A "
+        "config change stops the watch at exit 2: review it, then restart."
+    ),
+    "--interval": (
+        "The watcher's poll interval and debounce window, in seconds (minimum "
+        "0.2). One knob, because the two are the same question: how long must "
+        "the tree be still before the change is real."
+    ),
     "--affected": (
         "Propagation distance for a diff-based selection. `direct` runs the "
         "gates the change set touches; `deps` adds every gate that depends on "
@@ -464,6 +477,15 @@ _NOTES: dict[str, str] = {
         "fails the run, warnings for what is excused), and no locations — the "
         "manifest records no file/line, and a fabricated location is a claim "
         "the evidence does not make."
+    ),
+    "--graph": (
+        "The dependency structure of the current selection, as JSON or DOT: "
+        "nodes carry tier, resource, depends_on, and the scheduler's own wave, "
+        "and edges run prerequisite -> dependent. The critical path is marked "
+        "only where a recorded run matches the selection exactly; otherwise "
+        "every node says so. Read-only: no gate executes and no trust is "
+        "needed. `--json`/`--events` are refused, because `--graph json` is "
+        "the JSON output itself."
     ),
     "--report": (
         "One self-contained HTML file: no stylesheet link, no font, no CDN, no "
@@ -678,6 +700,20 @@ def _parser() -> argparse.ArgumentParser:
             "transitively. Requires a diff-based selection (--touches/"
             "--changed/--staged)"
         ),
+    )
+    groups["Run"].add_argument(
+        "--watch",
+        action="store_true",
+        help=(
+            "run now, then re-run the selection on every settled tree change; Ctrl-C stops cleanly"
+        ),
+    )
+    groups["Run"].add_argument(
+        "--interval",
+        default=1.0,
+        type=float,
+        metavar="SECONDS",
+        help="the watcher's poll interval, and its debounce window (minimum 0.2)",
     )
     groups["Prove"].add_argument(
         "--canary",
@@ -957,6 +993,16 @@ def _parser() -> argparse.ArgumentParser:
             "(default: stdout); no result for a plain pass, no fabricated locations"
         ),
     )
+    groups["Output"].add_argument(
+        "--graph",
+        default=None,
+        choices=("json", "dot"),
+        metavar="FORMAT",
+        help=(
+            "the dependency structure of the current selection, as JSON or DOT; "
+            "read-only, no execution"
+        ),
+    )
     groups["Evidence"].add_argument(
         "--sign",
         action="store_true",
@@ -1187,6 +1233,8 @@ def main(argv: list[str] | None = None) -> int:
         inspection.append("junit")
     if args.sarif is not None:
         inspection.append("sarif")
+    if args.graph is not None:
+        inspection.append("graph")
     # Truthiness for the boolean flags, `is not None` for the optional-value
     # ones. `--sign` and `--replay` are `store_true` with a `False` default, so
     # `is not None` is always true there and made `--json` refuse every
@@ -1250,6 +1298,13 @@ def main(argv: list[str] | None = None) -> int:
         print(
             "--affected deps propagates through a change set; this selection has "
             "none. Pair it with --touches, --changed, or --staged.",
+            file=sys.stderr,
+        )
+        return 2
+    if args.interval < 0.2:
+        print(
+            f"--interval must be at least 0.2 seconds, not {args.interval:g}: a "
+            "faster poll measures the editor's keystrokes, not the tree.",
             file=sys.stderr,
         )
         return 2
@@ -1426,6 +1481,29 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ci.toml error: {exc}", file=sys.stderr)
         return 2
 
+    if args.watch:
+        # The watcher is a parent of full runs, dispatched here where the
+        # config is loaded: it needs the project root and `copy_excludes` to
+        # snapshot the tree honestly, and every cycle is a child invocation
+        # with the operator's own flags, so trust/guards/selection/manifest
+        # are the tool's existing ones and cannot drift from a manual run.
+        from . import sandbox as sandbox_mod
+        from .watch import build_excludes, strip_watch_flags, watch
+
+        run_dir_name = Path(args.run_dir).name if args.run_dir else ".ci-runs"
+        excludes = build_excludes(
+            scratch=sandbox_mod.SCRATCH_EXCLUDES,
+            copy_excludes=project.copy_excludes,
+            run_dir_name=run_dir_name,
+        )
+        child_argv = strip_watch_flags(list(argv if argv is not None else sys.argv[1:]))
+        return watch(
+            child_argv,
+            path.parent,
+            interval=args.interval,
+            excludes=excludes,
+        )
+
     # The diff, computed once and carried into the run so the manifest records
     # what was under test. Without it a later run holds verdicts with no record
     # of the inputs that produced them, and F46's question — which gates failed
@@ -1541,6 +1619,7 @@ def main(argv: list[str] | None = None) -> int:
         or args.plan
         or args.junit is not None
         or args.sarif is not None
+        or args.graph is not None
         # `--serve` only reads the run directory and serves it; it executes
         # nothing. `--serve-live` is deliberately *not* here: it runs the
         # project's gates, so it goes through the trust check like any other
@@ -1609,7 +1688,9 @@ def main(argv: list[str] | None = None) -> int:
         # above, so the checks are scoped to what will run.
         from . import doctor as doctor_mod
 
-        findings = doctor_mod.collect(project, path, gates)
+        findings = doctor_mod.collect(
+            project, path, gates, run_dir=run_dir if run_dir.is_dir() else None
+        )
         if args.json:
             print(
                 json.dumps(
@@ -2196,6 +2277,22 @@ def main(argv: list[str] | None = None) -> int:
         run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
         destination = None if args.report == "-" else Path(args.report)
         return write_report(run_dir, args.run_id, destination)
+
+    if args.graph is not None:
+        # A projection of the selection's structure, dispatched with the other
+        # read-only answers: no execution, no trust, and the optional critical
+        # path only where a recorded run matches this selection.
+        import json as _json
+
+        from . import graph as graph_mod
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        doc = graph_mod.build(gates, run_dir=run_dir if run_dir.is_dir() else None)
+        if args.graph == "dot":
+            print(graph_mod.render_dot(doc), end="")
+        else:
+            print(_json.dumps(doc, indent=2))
+        return 0
 
     if args.junit is not None or args.sarif is not None:
         # Exports are projections of the manifest, dispatched like `--report`:
