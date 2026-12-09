@@ -238,3 +238,100 @@ def test_gate_plan_is_shared_with_verbose_list(tmp_path):
     assert isinstance(plan, GatePlan)
     assert plan.gate.name == "lint"
     assert isinstance(plan.confinement.confined, bool)
+
+
+# ── P2-I1: touches/input-truth hardening ────────────────────────────────────
+
+
+def _with_body(tmp_path: Path, body: str) -> None:
+    """A tree as `_setup` builds it, with a caller-chosen config body."""
+    _setup(tmp_path, body)
+
+
+def test_a_referenced_existing_path_outside_touches_warns(tmp_path):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "helper.py").write_text("print(1)\n", encoding="utf-8")
+    body = GOOD.replace('run = "true"', 'run = "uv run python scripts/helper.py"')
+    _with_body(tmp_path, body)
+    code, text = _run(tmp_path)
+    assert code == 0  # advisory
+    assert "touches.command_ref" in text
+
+
+def test_an_existing_declared_reference_is_clean(tmp_path):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "helper.py").write_text("print(1)\n", encoding="utf-8")
+    body = GOOD.replace('run = "true"', 'run = "uv run python scripts/helper.py"').replace(
+        'touches = ["src/**/*.py"]', 'touches = ["src/**/*.py", "scripts/**/*.py"]'
+    )
+    _with_body(tmp_path, body)
+    code, text = _run(tmp_path)
+    assert code == 0
+    assert "touches.command_ref" not in text
+
+
+def test_each_dead_glob_is_named(tmp_path):
+    body = GOOD.replace(
+        'touches = ["src/**/*.py"]',
+        'touches = ["src/**/*.py", "gone/**/*.rs", "also-gone/*.md"]',
+    )
+    _with_body(tmp_path, body)
+    code, text = _run(tmp_path, "--json")
+    doc = json.loads(text)
+    empty = {f["detail"]["pattern"] for f in doc["findings"] if f["code"] == "touches.glob_empty"}
+    assert empty == {"gone/**/*.rs", "also-gone/*.md"}
+
+
+def test_an_observed_cache_gate_carries_the_hazard_warning(tmp_path):
+    body = GOOD.replace(
+        'touches = ["src/**/*.py"]',
+        'touches = ["src/**/*.py"]\ncache_on_observed = true',
+    )
+    _with_body(tmp_path, body)
+    code, text = _run(tmp_path)
+    assert code == 0
+    assert "cache.observed_hazard" in text
+
+
+# ── P2-I2: the observed record is explicit ──────────────────────────────────
+
+
+def test_an_observed_gate_without_a_trace_says_why(tmp_path):
+    """The over-invalidation baseline, with its reason on the result: no
+    traced read record means no observed-cache hit, and the detail says so."""
+    from llocal_ci.config import load
+    from llocal_ci.registry import Decision
+    from llocal_ci.runner import run_gates
+
+    body = GOOD.replace(
+        'touches = ["src/**/*.py"]',
+        'touches = ["src/**/*.py"]\ncache_on_observed = true',
+    )
+    _with_body(tmp_path, body)
+    project = load(tmp_path / "ci.toml")
+    run = run_gates(project, [Decision(project.gates[0], run=True)], run_dir=tmp_path / "runs")
+    result = run.results[0]
+    assert "observed cache unavailable" in result.detail
+    assert result.observed_reads_count == 0
+    assert result.observed_reads_digest == ""
+
+
+def test_a_traced_gate_records_what_keyed_it(tmp_path):
+    from llocal_ci.config import load
+    from llocal_ci.registry import Decision
+    from llocal_ci.runner import run_gates
+
+    _with_body(tmp_path, GOOD)
+    project = load(tmp_path / "ci.toml")
+    gate = project.gates[0]
+    reads = ("src/a.py",)
+    run = run_gates(
+        project,
+        [Decision(gate, run=True)],
+        run_dir=tmp_path / "runs",
+        observed={gate.name: reads},
+    )
+    result = run.results[0]
+    assert result.observed_reads_count == 1
+    assert len(result.observed_reads_digest) == 64
+    assert "observed cache unavailable" not in result.detail

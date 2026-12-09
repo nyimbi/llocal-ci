@@ -152,6 +152,58 @@ def command_path_references(command: str) -> set[str]:
     return out
 
 
+def empty_touch_globs(gate: Gate, root: Path) -> list[str]:
+    """The declared touches patterns that match no file under the root.
+
+    Per-pattern granularity for the finding `touches.no_match` states at the
+    gate level: a config with four globs of which three are dead has three
+    wrong entries, and naming them is what makes the warning fixable.
+    """
+    out: list[str] = []
+    for pattern in gate.touches:
+        hits = [
+            hit for hit in glob.glob(str(root / pattern), recursive=True) if os.path.isfile(hit)
+        ]
+        if not hits:
+            out.append(pattern)
+    return out
+
+
+def touch_reference_findings(gate: Gate, root: Path) -> list[Finding]:
+    """Paths the command demonstrably runs that no touches glob names.
+
+    The reverse of `command.missing_path`: the path exists, so the command
+    reads as runnable, but the selector cannot see it — a change to it will
+    not select this gate, and the run will read clean over a verdict that
+    should have been re-taken. Only existing references are reported; a
+    missing one is `command.missing_path`'s finding, and reporting both would
+    make one defect wear two codes.
+    """
+    from .globs import matches
+
+    out: list[Finding] = []
+    if not gate.touches:
+        # A gate with no touches always runs by design; there is no
+        # jurisdiction for a reference to fall outside of.
+        return out
+    for ref in sorted(command_path_references(gate.run)):
+        if not (root / ref).exists():
+            continue
+        if not matches(ref, gate.touches):
+            out.append(
+                Finding(
+                    "warning",
+                    "touches.command_ref",
+                    gate.name,
+                    f"the command runs {ref!r}, which no touches glob names: a "
+                    "change to it will not select this gate, and the run reads "
+                    "clean over a stale verdict",
+                    {"path": ref},
+                )
+            )
+    return out
+
+
 def _touches_match_nothing(gate: Gate, root: Path) -> bool:
     """Every declared touches glob matched zero files: the selector will skip
     this gate for every change, and the run reads clean over an unwatched tree."""
@@ -293,6 +345,18 @@ def collect(project: Project, config_path: Path, gates: tuple[Gate, ...]) -> lis
                 )
             )
 
+        for pattern in empty_touch_globs(gate, root):
+            out.append(
+                Finding(
+                    "warning",
+                    "touches.glob_empty",
+                    gate.name,
+                    f"touches pattern {pattern!r} matches no file under the project root",
+                    {"pattern": pattern},
+                )
+            )
+
+        out.extend(touch_reference_findings(gate, root))
         out.extend(_falsify_findings(gate, root))
         out.extend(_command_path_findings(gate, root))
 
@@ -305,6 +369,25 @@ def collect(project: Project, config_path: Path, gates: tuple[Gate, ...]) -> lis
                     gate.name,
                     f"will SKIP at run time: {decisions[0].reason}",
                     {"needs": list(gate.needs)},
+                )
+            )
+
+        if gate.cache_on_observed:
+            # The hazard the opt-in carries, stated once per gate: the read set
+            # must be stable across the outcomes the gate can produce, and a
+            # trace recorded before the command changed is a trace of a command
+            # that no longer runs. Over-invalidation is the safe direction; the
+            # warning exists so the opt-in is never silent.
+            out.append(
+                Finding(
+                    "warning",
+                    "cache.observed_hazard",
+                    gate.name,
+                    "observed-cache is opt-in: safe only when the read set is "
+                    "stable across pass/fail branches, and it needs a traced "
+                    "--observe record. A trace recorded before a command/env/"
+                    "touches change may be stale; re-run --observe after changes.",
+                    {},
                 )
             )
 

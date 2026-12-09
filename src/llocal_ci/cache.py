@@ -223,6 +223,19 @@ def key(
     return _digest([*_gate_part(gate, env), *inputs])
 
 
+def _observed_digest(reads: tuple[str, ...]) -> str:
+    """sha256 of the sorted observed read paths, or `""` when there are none.
+
+    Mirrors `runner._observed_digest`; the two must agree, because the value
+    written at store time is compared at lookup time. Same sorted-set spelling
+    so a path listed twice keys once.
+    """
+    if not reads:
+        return ""
+    joined = "\n".join(sorted(set(reads)))
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()
+
+
 def _path(cache_dir: Path, gate: str) -> Path:
     # The gate name is not a safe filename and is not injective under
     # sanitising, so the file is addressed by a digest of the name.
@@ -257,6 +270,15 @@ def lookup(
         return None
     if row.get("key") != wanted:
         return None
+    if gate.cache_on_observed:
+        # Defense in depth: the key already covers the read *contents*; this
+        # also pins which paths keyed the entry, so an entry written against a
+        # different read set can never be served under a key that happens to
+        # agree. Missing field on an old entry reads as "" and misses, which
+        # is the safe direction: an entry whose provenance predates the field
+        # is re-run, not trusted.
+        if row.get("observed_paths_digest", "") != _observed_digest(reads or ()):
+            return None
     return Entry(
         key=wanted,
         gate=row.get("gate", gate.name),
@@ -296,6 +318,10 @@ def store(
                 "detail": entry.detail,
                 "seconds": entry.seconds,
                 "when": entry.when,
+                # Which observed paths keyed this entry, for the observed-cache
+                # lookup to pin against. "" for every declaration-keyed entry,
+                # which is what an old entry carries anyway.
+                "observed_paths_digest": _observed_digest(reads or ()),
             },
             sort_keys=True,
         ),

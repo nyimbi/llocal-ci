@@ -195,3 +195,29 @@ def test_schedule_groups_independent_gates_into_one_wave():
     names = [[d.gate.name for d in wave] for wave in waves]
     assert names[0] == ["a", "b"]
     assert names[1] == ["c"]
+
+
+# ── P2-G1: affected propagation ─────────────────────────────────────────────
+
+
+def test_with_dependents_adds_the_transitive_closure():
+    from llocal_ci.schedule import with_dependents
+
+    a = Gate(name="a", run="true", tier="fast")
+    b = Gate(name="b", run="true", tier="fast", depends_on=("a",))
+    c = Gate(name="c", run="true", tier="fast", depends_on=("b",))
+    d = Gate(name="d", run="true", tier="fast")  # independent
+    result = with_dependents((a, b, c, d), (a,))
+    assert {g.name for g in result} == {"a", "b", "c"}
+    # Declaration order preserved.
+    assert [g.name for g in result] == ["a", "b", "c"]
+
+
+def test_with_dependents_is_idempotent_and_cycle_safe():
+    from llocal_ci.schedule import with_dependents
+
+    a = Gate(name="a", run="true", tier="fast", depends_on=("b",))
+    b = Gate(name="b", run="true", tier="fast", depends_on=("a",))
+    first = with_dependents((a, b), (a,))
+    assert {g.name for g in first} == {"a", "b"}
+    assert with_dependents((a, b), first) == first

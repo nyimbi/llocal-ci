@@ -288,6 +288,21 @@ uses. They are mutually exclusive with each other and with `--touches`, and a
 tree git cannot answer is exit 2, because an unknown change set is not an empty
 one.
 
+`--affected direct|deps` sets how far that change set propagates: `direct`
+(the default) runs the gates the diff touches; `deps` adds every gate that
+depends on them, transitively, because a gate whose prerequisite moved can
+break even when its own inputs did not. Prerequisites of the result are always
+included. It applies only to a diff-based selection; `--affected deps` without
+`--touches`/`--changed`/`--staged` is exit 2.
+
+`--doctor` also checks input truth at per-pattern granularity: a touches glob
+that matches nothing is named (`touches.glob_empty`), and a path the command
+demonstrably runs that no glob covers is reported as `touches.command_ref`, and
+the selector would skip the gate for a change to it. An observed-cache gate
+carries `cache.observed_hazard`: the opt-in is safe only when the read set is
+stable across outcomes, and a trace recorded before a command change may be
+stale.
+
 ## Gates the tool ships
 
 Declare one with `uses` instead of `run`:

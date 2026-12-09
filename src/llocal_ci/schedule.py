@@ -45,6 +45,31 @@ def with_dependencies(declared: tuple[Gate, ...], selected: tuple[Gate, ...]) ->
     return tuple(g for g in declared if g.name in wanted)
 
 
+def with_dependents(declared: tuple[Gate, ...], selected: tuple[Gate, ...]) -> tuple[Gate, ...]:
+    """Every gate that depends on a selected gate, transitively.
+
+    Diff selection asks "what did this change touch"; affected propagation
+    asks "what depends on what was touched". A gate whose prerequisite moved
+    may well break even when its own inputs did not, and a selection that
+    stops at the touched files reports the run clean over exactly that defect.
+
+    The fixpoint preserves declaration order and introduces no duplicates; a
+    cycle is cut at the revisit (the scheduler refuses cycles before any run,
+    so the cut is unreachable in practice and deterministic if it is not).
+    """
+    wanted = {g.name for g in selected}
+    changed = True
+    while changed:
+        changed = False
+        for g in declared:
+            if g.name in wanted:
+                continue
+            if any(dep in wanted for dep in g.depends_on):
+                wanted.add(g.name)
+                changed = True
+    return tuple(g for g in declared if g.name in wanted)
+
+
 def _waves(gates: list[Gate]) -> list[list[Gate]]:
     """Group gates into dependency waves, preserving declaration order.
 

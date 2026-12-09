@@ -81,6 +81,8 @@ Notes:
 - **Dry-run before committing to a run:** `llocal-ci --plan --json` computes selection, waves, need probes, guard/sandbox verdicts, timeout bounds/sources, and cache hit/miss without executing. Empty selection is exit 3.
 - **Explain a status:** `llocal-ci --explain --json` — recorded runs give a deterministic `why` per gate (never re-derive it from the log); with no runs it falls back to a planned explanation and says so. A named `--run-id` that does not exist is exit 2.
 - **Select by change set without a base:** `llocal-ci --changed` (worktree + untracked) or `--staged` (index), through the same `touches` matcher `--touches` uses. Mutually exclusive with each other and with `--touches`; a tree git cannot answer is exit 2.
+- **Propagate a change set:** `llocal-ci --changed --affected deps` (or with `--touches`) also runs every gate that depends on the touched ones, transitively. `--affected deps` without a diff-based selection is exit 2.
+- **Input truth:** `--doctor` names dead touches globs (`touches.glob_empty`) and command paths no glob covers (`touches.command_ref`); `cache_on_observed` gates carry `cache.observed_hazard` and their results record `observed_reads_count`/`observed_reads_digest`.
 - **Discover the build's contract:** `llocal-ci --capabilities --json` — version, schema, exit-code vocabulary, result states, tiers/needs/denies, shipped gates, feature versions, and `agent_commands`. Works with no config at all.
 - **Understand what will run (no execution):** `llocal-ci --list --verbose` (resolved commands, env diff, guard verdict, confinement, proves/contract warnings).
 - **Fast local check:** `llocal-ci --tier fast` (or `--only <gate>` while iterating). Use `--jobs N` only when safe/desired; sequential is deterministic.

@@ -158,6 +158,12 @@ class Result:
     #: gate that never looked would let a permanently-skipped gate satisfy a
     #: coverage claim.
     inputs: str = ""
+    #: The observed read set this result's cache key was keyed on: how many
+    #: paths, and their digest. Additive, and `0`/`""` for every gate that did
+    #: not opt into `cache_on_observed` — the key was the declaration, and
+    #: recording nothing is the honest record of that.
+    observed_reads_count: int = 0
+    observed_reads_digest: str = ""
     #: The cross-repository evidence this gate's `requires` resolved to, one
     #: entry per requirement, empty when the gate declares none. Recorded on the
     #: result and not only in the failure, so a manifest says *which* commit of
@@ -359,6 +365,8 @@ class Run:
                     "contract_breach": r.contract_breach,
                     "cancelled": r.cancelled,
                     "inputs": r.inputs,
+                    "observed_reads_count": r.observed_reads_count,
+                    "observed_reads_digest": r.observed_reads_digest,
                     "requirements": r.requirements,
                     "log": str(r.log) if r.log else None,
                 }
@@ -714,6 +722,21 @@ def run_gates(
     # report that changes when you add `--jobs`, and a diff between two runs of
     # the same tree would then show noise.
     order = {gate.name: index for index, gate in enumerate(project.gates)}
+    # P2-I2: record what the observed cache key was keyed on, and make the
+    # reason explicit when a gate opted into `cache_on_observed` but no traced
+    # record exists. Stamped here, once, over every result the run produced:
+    # the per-gate paths each have their own, and a stamp re-derived at each
+    # would be a stamp that drifts.
+    gates_by_name = {d.gate.name: d.gate for d in decisions}
+    for result in outcome.results:
+        reads = (observed or {}).get(result.name, ())
+        result.observed_reads_count = len(reads)
+        result.observed_reads_digest = _observed_digest(reads)
+        gate = gates_by_name.get(result.name)
+        if gate is not None and gate.cache_on_observed and not reads and result.status != "SKIP":
+            note = "observed cache unavailable: no traced read record (run --observe)"
+            result.detail = f"{result.detail}; {note}" if result.detail else note
+
     outcome.results.sort(key=lambda r: order.get(r.name, len(order)))
     # After every gate has finished, so no writer is holding a log open while it
     # is replaced by a link. A gate's own `run` opens the file, and relinking a
@@ -1622,6 +1645,19 @@ def write_manifest(run: Run, project: Project, config: Path) -> Path | None:
     path = run.run_dir / "manifest.json"
     path.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
     return path
+
+
+def _observed_digest(reads: tuple[str, ...]) -> str:
+    """sha256 of the sorted observed read paths, or `""` when there are none.
+
+    The digest records *which* paths keyed the result, not what they contained
+    (the key covers the contents); a manifest that says "keyed on 3 observed
+    reads" can be checked against a trace without re-reading the tree.
+    """
+    if not reads:
+        return ""
+    joined = "\n".join(sorted(set(reads)))
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()
 
 
 def _file_digest(path: Path) -> str:

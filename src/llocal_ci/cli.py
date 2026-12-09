@@ -343,6 +343,16 @@ _NOTES: dict[str, str] = {
         "exclusive with `--changed` and `--touches`, and the same fail-closed "
         "contract when git cannot answer."
     ),
+    "--affected": (
+        "Propagation distance for a diff-based selection. `direct` runs the "
+        "gates the change set touches; `deps` adds every gate that depends on "
+        "them, transitively, because a gate whose prerequisite moved can break "
+        "even when its own inputs did not. Prerequisites of the result are "
+        "always included, whatever the distance. Applies only to a diff-based "
+        "selection: `--affected deps` without `--touches`/`--changed`/"
+        "`--staged` is exit 2, because a tier selection has no change set to "
+        "propagate through."
+    ),
     "--attribute": (
         "Applies subsets of the diff to a scratch tree checked out at BASE, runs "
         "the gate, and halves the set until one file is left — every probe a real "
@@ -656,6 +666,17 @@ def _parser() -> argparse.ArgumentParser:
         help=(
             "select gates by the staged change set: `git diff --cached`, through "
             "the same `touches` matcher --touches uses"
+        ),
+    )
+    groups["Run"].add_argument(
+        "--affected",
+        default="direct",
+        choices=("direct", "deps"),
+        help=(
+            "how far the change set propagates: `direct` runs the gates the "
+            "diff touches; `deps` also runs every gate that depends on them, "
+            "transitively. Requires a diff-based selection (--touches/"
+            "--changed/--staged)"
         ),
     )
     groups["Prove"].add_argument(
@@ -1225,6 +1246,13 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    if args.affected != "direct" and not (args.touches or args.changed or args.staged):
+        print(
+            "--affected deps propagates through a change set; this selection has "
+            "none. Pair it with --touches, --changed, or --staged.",
+            file=sys.stderr,
+        )
+        return 2
 
     if args.keygen:
         # Before the config is read: minting a key is a fact about this machine,
@@ -1425,6 +1453,14 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         gates = select_gates(gates, files)
         changed = files
+
+    if args.affected == "deps" and (args.touches or args.changed or args.staged):
+        # The fixpoint runs before `with_dependencies` below, so the result
+        # carries both directions: what depends on the change, and what the
+        # result itself needs first.
+        from .schedule import with_dependents
+
+        gates = with_dependents(project.gates, gates)
 
     # `depends_on` is a prerequisite, so a selection carries it. `--only
     # tests-ci` used to run tests-ci alone against whatever db-prepare had

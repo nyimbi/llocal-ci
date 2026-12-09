@@ -625,3 +625,60 @@ def test_fail_fast_reports_what_it_did_not_run(tmp_path, capsys):
     _run(root, FAIL_FAST, "--fail-fast")
     out = capsys.readouterr().out
     assert "after" in out and "fail-fast" in out
+
+
+# ── P2-I2: observed-cache safety ────────────────────────────────────────────
+
+
+def test_a_stored_observed_entry_pins_its_read_set(tmp_path):
+    """The entry records which observed paths keyed it, so a lookup can pin
+    the key's inputs rather than trusting a key that merely agrees."""
+    from llocal_ci.cache import Entry
+
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n", "src/b.py": "y = 2\n"})
+    cache_dir = tmp_path / "cache"
+    gate = _gate(touches=("src/**",), cache_on_observed=True)
+    store(cache_dir, root, gate, Entry("", "g", "PASS", "", 1.0, "now"), reads=("src/a.py",))
+    hit = lookup(cache_dir, root, gate, reads=("src/a.py",))
+    assert hit is not None
+    # A different observed read set misses, even where the declaration matches.
+    assert lookup(cache_dir, root, gate, reads=("src/b.py",)) is None
+    assert lookup(cache_dir, root, gate, reads=("src/a.py", "src/b.py")) is None
+
+
+def test_an_old_entry_without_the_digest_field_misses(tmp_path):
+    """A pre-field entry is re-run, not trusted: missing provenance reads as
+    no provenance, which is the safe direction for an observed cache."""
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    cache_dir = tmp_path / "cache"
+    gate = _gate(touches=("src/**",), cache_on_observed=True)
+    # Write an entry the old way: no observed_paths_digest field.
+    wanted = key(root, gate, ("src/a.py",), None)
+    assert wanted is not None
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (cache_dir / cache._path(cache_dir, gate.name).name).write_text(
+        json.dumps(
+            {
+                "key": wanted,
+                "gate": "g",
+                "status": "PASS",
+                "detail": "",
+                "seconds": 1.0,
+                "when": "now",
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert lookup(cache_dir, root, gate, reads=("src/a.py",)) is None
+
+
+def test_a_declaration_keyed_entry_is_unaffected_by_the_field(tmp_path):
+    """The digest field is "" for declaration-keyed gates, and their lookups
+    pass through it unchanged."""
+    from llocal_ci.cache import Entry
+
+    root = _repo(tmp_path, {"src/a.py": "x = 1\n"})
+    cache_dir = tmp_path / "cache"
+    gate = _gate(touches=("src/**",))
+    store(cache_dir, root, gate, Entry("", "g", "PASS", "", 1.0, "now"))
+    assert lookup(cache_dir, root, gate) is not None
