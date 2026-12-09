@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Run a project's CI locally, from a declarative ci.toml — no hosted runner."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = { text = "GPL-3.0-or-later" }
 dependencies = ["tomli>=2.0; python_version < '3.11'"]
 
 # Signing is the one thing here that needs a third-party primitive, and it is

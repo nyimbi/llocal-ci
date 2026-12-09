@@ -34,6 +34,24 @@ from .config import Project
 ACK_NAME = "trust.json"
 
 
+def _stable_interpreter(text: str) -> str:
+    """Normalise the running interpreter's path out of a command.
+
+    `uses` gates resolve to `<sys.executable> -m <module>`, and the same
+    virtualenv answers to both `.../bin/python` and `.../bin/python3` depending
+    on how the tool was invoked. Hashing the raw path made trust churn between
+    two names for one interpreter, which trains the operator to re-acknowledge
+    without reading. The interpreter is the machine, not the command.
+    """
+    import os
+    import sys
+
+    for candidate in {sys.executable, os.path.realpath(sys.executable)}:
+        if candidate:
+            text = text.replace(candidate, "<python>")
+    return text
+
+
 def config_hash(project: Project) -> str:
     """A digest of the commands/config a run would execute.
 
@@ -46,7 +64,7 @@ def config_hash(project: Project) -> str:
         gates.append(
             {
                 "name": g.name,
-                "run": g.run,
+                "run": _stable_interpreter(g.run),
                 "uses": g.uses,
                 "env": sorted(g.env.items()),
                 "timeout": g.timeout,

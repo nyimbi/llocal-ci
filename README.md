@@ -3,11 +3,51 @@
 Run a project's CI locally, from a declarative `ci.toml`. No hosted runner, no
 billing, no green badge that means nothing.
 
-A hosted CI system can stop enforcing anything without saying so, an expired
-account, a runner that never starts, a workflow file kept in a directory nobody
-reads. A check you cannot watch run is not a check. This tool runs the same
-gates on the machine the code is written on, reports each one honestly, and
-exits non-zero when one fails.
+## Why this exists
+
+Somewhere along the way, CI became something you *check on* rather than
+something you *watch*. A pull request waits for a yellow dot, the dot turns
+green or red, and everyone involved agrees to believe it. The trouble is that a
+hosted runner can stop enforcing anything without saying so. An expired
+account, a runner that never starts, a workflow file living in a directory
+nobody reads, and the badge is still there, still green, still meaning nothing.
+A check you cannot watch run is not a check; it is a rumour with a colour.
+
+This tool was built for a workspace of eighty-odd repositories that depend on
+each other and are emphatically *not* a monorepo. The only cross-repo
+mechanism was running both by hand and remembering, and remembering is not a
+mechanism. So the gates moved to the machine the code is written on, where they
+can be watched, timed, killed, and asked awkward questions. It runs the same
+gates locally, reports each one honestly, and exits non-zero when one fails.
+
+The design has one stubborn belief underneath it: **a result is evidence only
+if it says what actually happened.** A cache hit is not a pass. A skip is not a
+pass. A gate that passed after failing once is not a pass. A timeout is not a
+failure of the code, and a cancelled gate verified nothing at all. The exit
+codes, the manifests, and the summaries are all built to keep those apart,
+because the opposite, folding everything reassuring into green, is how a suite
+ends up passing for years without checking anything.
+
+## For agents, in a hurry
+
+```bash
+# install once, editable, shared by every project on the machine
+uv tool install --editable ~/src/pjs/llocal-ci
+
+# run the inner loop in a project that has a ci.toml
+cd your-project && llocal-ci --tier fast
+
+# ask questions without running anything
+llocal-ci --doctor --json    # will this run work at all (preflight)
+llocal-ci --plan --json      # what a run would do, before it does it
+llocal-ci --json             # the run itself, as one document
+```
+
+Exit codes are the contract: `0` verified, `1` a gate failed, `2` the
+invocation or config is wrong, `3` nothing failed and nothing was verified.
+Never read `SKIP`, `CACHED`, `FLAKY`, `UNSTABLE` or `QUARANTINED` as `PASS`.
+`llms.txt` is the condensed guide; `--capabilities --json` is the build's own
+machine-readable contract.
 
 ## Install
 
@@ -71,7 +111,7 @@ nothing about any project; the declaration is the only place a gate is named.
 
 ```toml
 project        = "wakili"             # names the protected database
-schema_version = 12                   # the keys this config relies on
+schema_version = 18                   # the keys this config relies on
 
 [env]                                 # exported to every gate
 DATABASE_URL = "postgresql+asyncpg://wakili:wakili@localhost:5432/wakili_test"
@@ -97,9 +137,11 @@ Top-level keys: `project`, `schema_version`, `env`, `gates`, `notify`, `cost`,
 Fields: `name` (unique, used by `--only`), `run` **or** `uses`, `tier`, `proves`
 (one line, printed in the summary), `needs` (any of `db`, `redis`, `docker`,
 `network`, `spicedb`), `denies` (`network`; enforced by a sandbox profile where
-the platform has one; reports backend/reason, never silent no-op), `env`, `timeout`, `depends_on`, `touches`, `resource`,
+the platform has one, and reporting the backend or the reason otherwise, never
+a silent no-op), `env`, `timeout`, `depends_on`, `touches`, `resource`,
 `retries`, `quarantine_until`, `falsify`, `exits`, `expects`,
-`cache_on_observed`, `requires` (`max_age_days` stale => FAIL), `matrix` (schema 17; deterministic expansion).
+`cache_on_observed`, `requires` (`max_age_days` stale => FAIL), `matrix`
+(schema 17; deterministic expansion).
 
 `env` merges in three layers, weakest first: the allowlisted part of the
 operator's environment, then the project's `[env]`, then the gate's own `env`. A
@@ -1128,8 +1170,13 @@ config is hashed and compared against the hash this operator last acknowledged:
 llocal-ci --trust          # acknowledge the current ci.toml's commands
 ```
 
-The hash covers what executes, each gate's name, `run`, `uses`, `env` and
-`timeout`, not the whole file. A comment edit is not a change to what runs, and
+The hash covers what executes: every resolved gate's execution fields (`name`,
+`run`, `uses`, `env`, `timeout`, `depends_on`, `touches`, `resource`, `needs`,
+`denies`, `retries`, `quarantine_until`, `exits`, `expects`, `cache_on_observed`,
+`requires`, `falsify`, `tier`) plus the project-level fields that change a run
+(`project`, `scan_dsns`, `require_falsification`, `copy_excludes`,
+`cache_dir`) - not the whole file, and computed after matrix expansion and
+include merging. A comment edit is not a change to what runs, and
 a gate that stops the run for a comment is a gate that gets acknowledged without
 being read, which is worse than none because it trains the reflex the gate
 exists to interrupt. An unacknowledged change stops the run and prints the gates
@@ -1324,3 +1371,10 @@ have never watched fail is not evidence the check runs.
 `STATUS.md`, every entry with the test and commit that discharges it. Every
 "where" cell names a construct rather than a line number, because a line number
 in a register rots silently the first time the file is edited.
+`docs/plugins.md` is the contract for shipping a gate of your own, and
+`docs/schema/` holds the generated config schema and the output document shapes.
+
+## License
+
+GNU General Public License, version 3 or later (GPL-3.0-or-later). See
+`LICENSE`. The people who have contributed are listed in `CONTRIBUTORS.md`.

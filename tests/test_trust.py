@@ -171,3 +171,20 @@ def test_a_corrupt_record_does_not_execute_the_unreviewed_command(tmp_path, caps
     # reads the config and records it deliberately.
     assert main(["--config", str(config), "--trust"]) == 0
     assert (tmp_path / "pwned.txt").exists()
+
+
+def test_config_hash_is_stable_across_interpreter_spellings(tmp_path):
+    """`uses` gates resolve to `<sys.executable> -m ...`, and the same venv
+    answers to `python` and `python3`. Trust must not churn on that."""
+    import os
+    import sys
+
+    from llocal_ci.config import Gate, Project
+
+    source = tmp_path / "ci.toml"
+    source.write_text("", encoding="utf-8")
+    one = Gate("g", f"{sys.executable} -m pkg.gate", "fast")
+    two = Gate("g", f"{os.path.realpath(sys.executable)} -m pkg.gate", "fast")
+    h1 = trust.config_hash(Project("demo", (one,), source=source))
+    h2 = trust.config_hash(Project("demo", (two,), source=source))
+    assert h1 == h2

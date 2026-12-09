@@ -17,7 +17,7 @@
   - `llocal-ci --only <gate> [--only <gate2>]`  # overrides --tier; runs named gate(s) regardless of tier
   - `llocal-ci --list` / `--list --verbose`     # show what would run (resolved command/env/guard/confinement)
   - `llocal-ci --help` / `--help-all` / `--search <term>`
-- Useful run controls: `--jobs N` (bounded concurrency), `--fail-fast`, `--no-cache`, `--repeat N`, `--allow-flaky` (only excuses retry-passed flakies; never UNSTABLE), `--touches BASE` (select gates affected by `BASE..HEAD` diff), `--config <path>`, `--run-dir <path>`.
+- Useful run controls: `--jobs N` (bounded concurrency), `--fail-fast`, `--no-cache`, `--cache-dir PATH` (shared content-addressed cache; hits report `cache_source=shared`), `--repeat N`, `--allow-flaky` (only excuses retry-passed flakies; never UNSTABLE), `--touches BASE` (select gates affected by `BASE..HEAD` diff), `--config <path>`, `--run-dir <path>`.
 
 ## Exit codes (contract)
 - `0` = every selected gate passed, was cached, or was quarantined (something was verified).
@@ -34,7 +34,7 @@ Top-level keys (schema-versioned): `project`, `schema_version`, `env`, `gates`, 
 
 ```toml
 project = "myproj"
-schema_version = 14                # must be <= tool's supported schema
+schema_version = 18                # must be <= tool's supported schema
 
 [env]                              # merged: allowlisted operator env < project env < gate env
 DATABASE_URL = "postgresql://.../myproj_test"
@@ -45,7 +45,7 @@ run    = "uv run ruff check ."     # or: uses = "ratchet" / "secrets" (shipped g
 tier   = "fast"                    # fast|default|e2e|a11y|live|security|docker (default includes fast)
 proves = "lint"                    # one-line claim shown in summary (kept honest)
 needs  = ["db"]                    # db|redis|docker|network|spicedb (skip if unmet)
-denies = ["network"]               # enforced only where sandbox supports it
+denies = ["network"]               # enforced only where sandbox supports it (backend/reason reported)
 timeout = 300
 depends_on = ["other-gate"]
 touches = ["src/**/*.py", "tests/**/*.py", "pyproject.toml"]  # drives --touches selection + cache/coverage
@@ -56,20 +56,21 @@ exits = [0, 1]                     # allowed exit codes; others = contract breac
 cache_on_observed = false          # opt-in: key cache on observed reads (assert read set is stable)
 # falsify = { file = "src/x.py", find = "...", replace = "..." }  # proof the gate can fail
 # expects = { kind = "status", url = "https://...", code = 404, on = "2026-10-14" }
-# requires = [...]                 # cross-repo gate evidence (see requires.py / README)
+# requires = [{ repo = "../lib", gate = "types", sha = "a1b2c3d", max_age_days = 30 }]  # cross-repo evidence; stale => FAIL
+# matrix = { py = ["3.11", "3.12"] }  # schema 17: expands to name[py=...]; {py} substituted
 ```
 
 Notes:
-- `uses` resolves to a shipped gate module (`python -m ... --project-root "$PWD" --config <config>`); see `--schema` for shipped gates (`ratchet`, `secrets`).
+- `uses` resolves to a shipped gate module (`python -m ... --project-root "$PWD" --config <config>`); see `--schema` for shipped gates (`ratchet`, `secrets`) and `docs/plugins.md` for the plugin contract.
 - `run` commands execute via the shell from the project root; output goes to log files (exit status read directly, never via pipes).
 - Gate env is a requirement (overrides ambient). Operator env is allowlisted; secrets/DSN-like vars are guarded/redacted.
 - When adding a new config key: bump `src/llocal_ci/schema.py` `SCHEMA` and add the key to `FEATURES` in the same commit. Unknown keys must remain errors.
 
 ## Safety model (matters for agents)
-- **Trust / untrusted config:** config command changes are hash-acknowledged (`llocal-ci --trust`). Hash covers what executes (gate name/run/uses/env/timeout), not comments. Modes that execute declared commands check trust; read-only/reporting modes do not. First run records; later command changes stop until acknowledged.
+- **Trust / untrusted config:** config command changes are hash-acknowledged (`llocal-ci --trust`). The hash covers what executes: every resolved gate execution field plus run-affecting project fields, computed after matrix expansion and include merging; comments do not change it. Modes that execute declared commands check trust; read-only/reporting modes do not. First run records; later changes stop until acknowledged.
 - **Env allowlist:** gates do not inherit the full operator environment; only an allowlist plus declared env is passed.
 - **DSN guard:** DSN-like vars (`*_URL/*_DSN/*_CONN/*_URI` and guarded names) are checked before running; protected DB names / `postgres` / bad DSNs refused. An empty required DSN is a refusal. Hardcoded DSNs in tracked source are scanned (`scan_dsns = true` by default); acknowledge a specific line with `# ci-dsn-ok: <reason>` rather than disabling.
-- **Sandbox / denies:** `denies = ["network"]` is enforced only where the platform supports it; `--list --verbose` reports `confined` vs `NOT CONFINED`. Never assume confinement that is not reported.
+- **Sandbox / denies:** `denies = ["network"]` is enforced only where the platform supports it (macOS `sandbox-exec`, Linux `bwrap`); `--list --verbose`/`--doctor` report the backend or the reason, `confined` vs `NOT CONFINED`. Never assume confinement that is not reported.
 - **Scratch copies:** falsify/mutate/attribute/replay work on scratch copies; respect `copy_excludes` / built-in excludes.
 
 ## Run artifacts
@@ -116,3 +117,6 @@ Notes:
 - Evidence/UX: `report.py`, `attest.py`, `sign.py`, `trust.py`, `web.py`, `ui.py`, `live.py`, `notify.py`.
 - Shipped gates: `src/llocal_ci/gates/` (entry-point group `llocal_ci.gates`).
 - Tests: `tests/test_*.py` (pytest). Project gates: see `ci.toml`.
+
+## License and contributing
+- GPL-3.0-or-later (`LICENSE`). Contributors: `CONTRIBUTORS.md`; contribution loop and invariants: `AGENTS.md`.
