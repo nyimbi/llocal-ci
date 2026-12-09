@@ -1,0 +1,2 @@
+# Docs-site build only (GitHub Pages). Not a runtime dependency of the tool.
+mkdocs-material>=9.5

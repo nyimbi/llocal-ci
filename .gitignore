@@ -15,3 +15,6 @@ build/
 
 # macOS Finder metadata. Written by the OS, not by any build here.
 .DS_Store
+
+# Documentation site build output (mkdocs).
+site/
