@@ -270,6 +270,40 @@ def test_an_existing_declared_reference_is_clean(tmp_path):
     assert "touches.command_ref" not in text
 
 
+def test_recorded_observe_drift_is_surfaced(tmp_path):
+    """P2-I3: undeclared reads from the recorded observe run become warnings."""
+    run_dir = tmp_path / ".ci-runs"
+    run_dir.mkdir()
+    (run_dir / "observed.json").write_text(
+        json.dumps(
+            [
+                {
+                    "gate": "lint",
+                    "method": "TRACED",
+                    "reads": ["README.md"],
+                    "writes": [],
+                    "why": "",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    _setup(tmp_path, GOOD)
+    code, text = _run(tmp_path, "--json")
+    assert code == 0
+    doc = json.loads(text)
+    findings = [f for f in doc["findings"] if f["code"] == "observe.undeclared_read"]
+    assert findings and findings[0]["gate"] == "lint"
+    assert findings[0]["detail"]["path"] == "README.md"
+
+
+def test_no_observation_record_means_no_drift_finding(tmp_path):
+    _setup(tmp_path, GOOD)
+    code, text = _run(tmp_path, "--json")
+    doc = json.loads(text)
+    assert not any(f["code"].startswith("observe.") for f in doc["findings"])
+
+
 def test_each_dead_glob_is_named(tmp_path):
     body = GOOD.replace(
         'touches = ["src/**/*.py"]',
@@ -335,3 +369,45 @@ def test_a_traced_gate_records_what_keyed_it(tmp_path):
     assert result.observed_reads_count == 1
     assert len(result.observed_reads_digest) == 64
     assert "observed cache unavailable" not in result.detail
+
+
+def test_doctor_warns_when_history_implies_adaptive_timeout(tmp_path):
+    # >=10 samples where p99*1.5 > default and no declared timeout => advisory.
+    run_dir = tmp_path / ".ci-runs"
+    run_dir.mkdir()
+    for i in range(12):
+        path = run_dir / f"r{i}" / "manifest.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(
+                {
+                    "run_id": f"r{i}",
+                    "started": f"2026-01-01T00:00:{i:02d}Z",
+                    "finished": f"2026-01-01T00:33:{i:02d}Z",
+                    "exit_code": 0,
+                    "gates": [
+                        {"name": "slow", "status": "PASS", "seconds": 2000.0 + i},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    _setup(
+        tmp_path,
+        """
+project = "demo"
+schema_version = 16
+
+[[gates]]
+name = "slow"
+run = "echo hi"
+tier = "fast"
+""",
+    )
+    code, text = _run(tmp_path, "--json", "--run-dir", str(run_dir))
+    # doctor reports warnings (exit 0 unless strict); check finding in JSON
+    doc = json.loads(text)
+    codes = [f["code"] for f in doc["findings"]]
+    assert "timeout.adaptive_advisory" in codes
+    assert code == 0

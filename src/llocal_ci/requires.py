@@ -57,6 +57,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from . import sign
@@ -70,7 +71,7 @@ MIN_SHA = 7
 #: Keys a `requires` entry may carry. Checked against the entry's own keys, so
 #: a misspelled `sha` is refused rather than leaving a requirement that matches
 #: the newest run of anything.
-REQUIRED_KEYS = frozenset({"repo", "gate", "sha", "signer"})
+REQUIRED_KEYS = frozenset({"repo", "gate", "sha", "signer", "max_age_days"})
 
 #: The status that satisfies a requirement. Not `attest.EVIDENCE`, which is
 #: {"PASS", "FAIL"} — both are claims about a tree, and a requirement needs a
@@ -97,6 +98,8 @@ class Requirement:
     #: A key fingerprint the evidence must be signed by. Empty means unsigned
     #: evidence is accepted, and reported as unsigned.
     signer: str = ""
+    #: Optional freshness bound (days). None means no age bound.
+    max_age_days: int | None = None
 
 
 @dataclass(frozen=True)
@@ -256,6 +259,45 @@ def resolve(requirement: Requirement, *, root: Path) -> Evidence:
         # `signed: True, "signed by deadbeefdeadbeef"`. The requirement check
         # said unsigned and the provenance line said signed, about one file, in
         # one record.
+        # Freshness bound: stale/missing-stamp evidence is a FAIL (no override).
+        if requirement.max_age_days is not None:
+            stamp = stamp_of(row)
+            if not stamp:
+                return Evidence(
+                    requirement,
+                    ok=False,
+                    detail=(
+                        f"{requirement.gate} passed at {commit[:12]} but the evidence "
+                        "has no recorded timestamp; cannot prove freshness"
+                    ),
+                    commit=commit,
+                    path=str(path),
+                )
+            try:
+                ts = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+            except ValueError:
+                return Evidence(
+                    requirement,
+                    ok=False,
+                    detail=(
+                        f"{requirement.gate} passed at {commit[:12]} but its timestamp "
+                        f"{stamp!r} is unreadable; cannot prove freshness"
+                    ),
+                    commit=commit,
+                    path=str(path),
+                )
+            age = (datetime.now(UTC) - ts.astimezone(UTC)).total_seconds() / 86400
+            if age > requirement.max_age_days:
+                return Evidence(
+                    requirement,
+                    ok=False,
+                    detail=(
+                        f"evidence is stale ({age:.1f} days old, max {requirement.max_age_days}) "
+                        f"for {requirement.gate} at {commit[:12]}"
+                    ),
+                    commit=commit,
+                    path=str(path),
+                )
         detail = f"{requirement.gate} passed at {commit[:12]}"
         detail += f", signed by {signer}" if signer else ", unsigned"
         return Evidence(

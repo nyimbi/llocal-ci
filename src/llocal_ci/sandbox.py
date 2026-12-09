@@ -164,6 +164,14 @@ def _quote(text: str) -> str:
     return "'" + text.replace("'", "'\\''") + "'"
 
 
+def _linux_available() -> list[str]:
+    found = []
+    for tool in ("unshare", "systemd-run"):
+        if shutil.which(tool) is not None:
+            found.append(tool)
+    return found
+
+
 def plan(gate: Gate, cwd: Path | None) -> Plan:
     """The command to run for `gate`, confined as far as this platform allows.
 
@@ -186,10 +194,20 @@ def plan(gate: Gate, cwd: Path | None) -> Plan:
         if shutil.which("sandbox-exec") is None:
             return Plan(gate.run, False, "unconfined: sandbox-exec not found")
         profile = _quote(_MACOS_PROFILE)
-        return Plan(f"sandbox-exec -p {profile} /bin/sh -c {_quote(gate.run)}", True)
+        return Plan(
+            f"sandbox-exec -p {profile} /bin/sh -c {_quote(gate.run)}",
+            True,
+            "confined: sandbox-exec profile",
+        )
     if _platform().startswith("linux"):
         wrapped = _bwrap(gate.run, cwd)
-        if wrapped is None:
-            return Plan(gate.run, False, "unconfined: bwrap not found (apt install bubblewrap)")
-        return Plan(wrapped, True)
+        if wrapped is not None:
+            return Plan(wrapped, True, "confined: bwrap --unshare-net")
+        avail = _linux_available()
+        note = f"; available but not used: {', '.join(avail)}" if avail else ""
+        return Plan(
+            gate.run,
+            False,
+            f"unconfined: bwrap not found (apt install bubblewrap){note}",
+        )
     return Plan(gate.run, False, f"unconfined: no sandbox mechanism for {_platform()}")

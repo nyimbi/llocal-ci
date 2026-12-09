@@ -107,11 +107,21 @@ def build() -> dict:
                     "gate": {"type": "string"},
                     "sha": {"type": "string", "minLength": requires_mod.MIN_SHA},
                     "signer": {"type": "string"},
+                    "max_age_days": {"type": "integer", "minimum": 0},
                 },
-                "required": sorted(requires_mod.REQUIRED_KEYS - {"signer"}),
+                "required": sorted(requires_mod.REQUIRED_KEYS - {"signer", "max_age_days"}),
                 "additionalProperties": False,
                 "description": "Cross-repo gate evidence at a pinned commit.",
             },
+        },
+        "matrix": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "array",
+                "items": {"type": ["string", "number", "boolean"]},
+                "minItems": 1,
+            },
+            "description": "Deterministic gate expansion matrix; values substituted as {key}.",
         },
     }
     notify_props = {
@@ -123,6 +133,11 @@ def build() -> dict:
         },
         "events": {"enum": list(notify_mod.EVENTS)},
         "gates": {"type": "array", "items": {"type": "string"}},
+        "include": {
+            "type": "array",
+            "items": {"type": "string", "enum": ["run_dir", "report", "attest", "web"]},
+            "description": "Artifact refs to include in the payload (paths/URLs only).",
+        },
     }
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -186,6 +201,15 @@ def build() -> dict:
                 "type": "array",
                 "items": {"type": "string"},
                 "description": "Extra scratch-copy excludes.",
+            },
+            "cache_dir": {
+                "type": "string",
+                "description": "Shared content-addressed cache directory (entries/<sha256>.json).",
+            },
+            "include": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Config files to include (resolved relative to this file).",
             },
             "ratchet": {
                 "type": "object",

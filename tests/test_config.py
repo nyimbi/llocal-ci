@@ -439,3 +439,225 @@ def test_the_future_key_refusal_names_key_required_declared_and_supported(tmp_pa
     assert ">= 3" in message
     assert "declares 1" in message
     assert "supports" in message
+
+
+def test_notify_include_validates_and_defaults(tmp_path):
+    body = """project = "demo"
+schema_version = 15
+[[gates]]
+name = "lint"
+run = "true"
+tier = "fast"
+
+[[notify]]
+name = "chat"
+kind = "webhook"
+token_env = "HOOK"
+include = ["run_dir", "report"]
+"""
+    project = load(_write(tmp_path, body))
+    assert project.notify[0].include == ("run_dir", "report")
+
+    body2 = """project = "demo"
+schema_version = 15
+[[gates]]
+name = "lint"
+run = "true"
+tier = "fast"
+
+[[notify]]
+name = "chat"
+kind = "webhook"
+token_env = "HOOK"
+"""
+    project2 = load(_write(tmp_path, body2))
+    assert project2.notify[0].include == ()
+
+
+def test_notify_include_rejects_unknown_and_duplicate_values(tmp_path):
+    bad = """project = "demo"
+schema_version = 15
+[[gates]]
+name = "lint"
+run = "true"
+tier = "fast"
+
+[[notify]]
+name = "chat"
+kind = "webhook"
+token_env = "HOOK"
+include = ["run_dir", "wat"]
+"""
+    with pytest.raises(ConfigError, match="unknown include"):
+        load(_write(tmp_path, bad))
+
+    dup = """project = "demo"
+schema_version = 15
+[[gates]]
+name = "lint"
+run = "true"
+tier = "fast"
+
+[[notify]]
+name = "chat"
+kind = "webhook"
+token_env = "HOOK"
+include = ["run_dir", "run_dir"]
+"""
+    with pytest.raises(ConfigError, match="must not repeat"):
+        load(_write(tmp_path, dup))
+
+
+def test_notify_include_requires_schema_15(tmp_path):
+    bad = """project = "demo"
+schema_version = 14
+[[gates]]
+name = "lint"
+run = "true"
+tier = "fast"
+
+[[notify]]
+name = "chat"
+kind = "webhook"
+token_env = "HOOK"
+include = ["run_dir"]
+"""
+    with pytest.raises(ConfigError, match=r"needs schema_version >= 15"):
+        load(_write(tmp_path, bad))
+
+
+def test_cache_dir_requires_schema_16(tmp_path):
+    bad = """project = "demo"
+schema_version = 15
+cache_dir = ".ci-cache"
+
+[[gates]]
+name = "lint"
+run = "true"
+tier = "fast"
+"""
+    with pytest.raises(ConfigError, match=r"needs schema_version >= 16"):
+        load(_write(tmp_path, bad))
+
+
+def test_cache_dir_loads(tmp_path):
+    good = """project = "demo"
+schema_version = 16
+cache_dir = ".ci-cache"
+
+[[gates]]
+name = "lint"
+run = "true"
+tier = "fast"
+"""
+    project = load(_write(tmp_path, good))
+    assert project.cache_dir == ".ci-cache"
+
+
+def test_matrix_expands_deterministically_and_substitutes(tmp_path):
+    body = """project = "demo"
+schema_version = 17
+
+[[gates]]
+name = "test"
+run = "pytest -k {py}"
+tier = "fast"
+touches = ["src/{py}.py"]
+env = { PY = "{py}" }
+matrix = { py = ["a", "b"] }
+"""
+    project = load(_write(tmp_path, body))
+    assert [g.name for g in project.gates] == ["test[py=a]", "test[py=b]"]
+    assert project.gates[0].run == "pytest -k a"
+    assert project.gates[1].touches == ("src/b.py",)
+    assert project.gates[0].env["PY"] == "a"
+
+
+def test_matrix_duplicate_expanded_name_is_rejected(tmp_path):
+    body = """project = "demo"
+schema_version = 17
+
+[[gates]]
+name = "test[py=a]"
+run = "true"
+tier = "fast"
+
+[[gates]]
+name = "test"
+run = "true"
+tier = "fast"
+matrix = { py = ["a"] }
+"""
+    with pytest.raises(ConfigError, match="used twice"):
+        load(_write(tmp_path, body))
+
+
+def test_include_merges_deterministically_and_local_wins(tmp_path):
+    base = tmp_path / "base.toml"
+    base.write_text(
+        """schema_version = 18
+project = "base"
+[env]
+A = "1"
+B = "2"
+
+[[gates]]
+name = "base-gate"
+run = "true"
+tier = "fast"
+""",
+        encoding="utf-8",
+    )
+    mainp = _write(
+        tmp_path,
+        """schema_version = 18
+include = ["base.toml"]
+project = "demo"
+[env]
+B = "over"
+
+[[gates]]
+name = "local"
+run = "true"
+tier = "fast"
+""",
+    )
+    project = load(mainp)
+    assert project.project == "demo"
+    assert project.env["A"] == "1"
+    assert project.env["B"] == "over"
+    assert [g.name for g in project.gates] == ["base-gate", "local"]
+
+
+def test_include_cycle_is_rejected(tmp_path):
+    a = tmp_path / "a.toml"
+    b = tmp_path / "b.toml"
+    a.write_text(
+        'schema_version=18\ninclude=["b.toml"]\nproject="p"\n[[gates]]\nname="a"\nrun="true"\n',
+        encoding="utf-8",
+    )
+    b.write_text(
+        'schema_version=18\ninclude=["a.toml"]\nproject="p"\n[[gates]]\nname="b"\nrun="true"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="include cycle"):
+        load(a)
+
+
+def test_include_duplicate_gate_name_is_rejected(tmp_path):
+    base = tmp_path / "base.toml"
+    base.write_text(
+        'schema_version=18\nproject="p"\n[[gates]]\nname="dup"\nrun="true"\n', encoding="utf-8"
+    )
+    mainp = _write(
+        tmp_path,
+        """schema_version = 18
+include = ["base.toml"]
+project = "p"
+[[gates]]
+name = "dup"
+run = "true"
+""",
+    )
+    with pytest.raises(ConfigError, match="used twice"):
+        load(mainp)

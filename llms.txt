@@ -30,7 +30,7 @@
 - `PASS` = verified this run. `CACHED` = reused identical-input result (verified earlier, keyed by inputs). `FLAKY` = failed then passed on retry. `UNSTABLE` = disagreed across `--repeat N` (fails the run). `SKIP:<reason>` = unmet `needs`/unavailable capability (never a pass). `QUARANTINED` = failing but excused until `quarantine_until` (still reported). Contract/timeout/cancel details are reported separately; a cancelled gate fails the run.
 
 ## Config (`ci.toml`) — essentials
-Top-level keys (schema-versioned): `project`, `schema_version`, `env`, `gates`, `scan_dsns`, `notify`, `cost`, `require_falsification`, `copy_excludes`, and gate-table keys for shipped gates (`ratchet`, `secrets`). Unknown keys / keys newer than declared `schema_version` are refused by name (fail-closed).
+Top-level keys (schema-versioned): `project`, `schema_version`, `env`, `gates`, `scan_dsns`, `notify`, `cost`, `require_falsification`, `copy_excludes`, `cache_dir`, `include` (config includes, schema 18; deterministic merge, local wins, cycles/dupes refused), and gate-table keys for shipped gates (`ratchet`, `secrets`). Unknown keys / keys newer than declared `schema_version` are refused by name (fail-closed).
 
 ```toml
 project = "myproj"
@@ -82,7 +82,8 @@ Notes:
 - **Explain a status:** `llocal-ci --explain --json` — recorded runs give a deterministic `why` per gate (never re-derive it from the log); with no runs it falls back to a planned explanation and says so. A named `--run-id` that does not exist is exit 2.
 - **Select by change set without a base:** `llocal-ci --changed` (worktree + untracked) or `--staged` (index), through the same `touches` matcher `--touches` uses. Mutually exclusive with each other and with `--touches`; a tree git cannot answer is exit 2.
 - **Propagate a change set:** `llocal-ci --changed --affected deps` (or with `--touches`) also runs every gate that depends on the touched ones, transitively. `--affected deps` without a diff-based selection is exit 2.
-- **Input truth:** `--doctor` names dead touches globs (`touches.glob_empty`) and command paths no glob covers (`touches.command_ref`); `cache_on_observed` gates carry `cache.observed_hazard` and their results record `observed_reads_count`/`observed_reads_digest`.
+- **Input truth:** `--doctor` names dead touches globs (`touches.glob_empty`) and command paths no glob covers (`touches.command_ref`); `cache_on_observed` gates carry `cache.observed_hazard` and their results record `observed_reads_count`/`observed_reads_digest`. Recorded observe drift is surfaced as `observe.undeclared_read|undeclared_write|declared_unread`.
+- **Trend/regressions:** `llocal-ci --trend --since last-green --json` compares two history windows and flags new failures, flaky-rate rises, and p95 slowdowns (read-only; no history exits 3).
 - **Continuous local loop:** `llocal-ci --watch --interval 2` re-runs the selection on every settled tree change (each cycle an ordinary run with your flags); Ctrl-C stops cleanly, a config change stops the watch at exit 2.
 - **Dependency graph:** `llocal-ci --graph dot` (or `json`) exports the selection's structure with waves; critical path only where a recorded run matches.
 - **Timeout provenance:** gate results carry `timeout_source`/`timeout_seconds`; `--doctor` warns (`timeout.adaptive_advisory`) when a gate's p99 implies a bound above the default.

@@ -233,13 +233,16 @@ _NOTES: dict[str, str] = {
     ),
     "--verbose": (
         "Prints the resolved command, the effective environment, the guard's "
-        "verdict and whether a declared `denies` is enforced on this platform. "
-        "Four separate defects were only visible in the resolved form, and finding "
-        "them by running costs the whole wall clock."
+        "verdict and whether a declared `denies` is enforced on this platform, "
+        "including the sandbox backend/reason (e.g. sandbox-exec/bwrap) or why it is "
+        "unconfined. Four separate defects were only visible in the resolved form, "
+        "and finding them by running costs the whole wall clock."
     ),
     "--schema": (
         "Answers before the config is read, because 'what does this build support' "
-        "must be answerable on a tree whose config this build refuses."
+        "must be answerable on a tree whose config this build refuses. Includes "
+        "schema-versioned config keys/features (e.g. matrix gate expansion, top-level "
+        "include merges, cache_dir, notify include, requires.max_age_days freshness)."
     ),
     "--capabilities": (
         "The same question in one machine-readable document: version, schema, exit "
@@ -247,15 +250,16 @@ _NOTES: dict[str, str] = {
         "recommended agent loop. `--json` emits it as a document (`kind` and "
         "`exit_code` included); `--events` is refused, like every other question-"
         "answering mode. Read before the config, so it works on a tree this build "
-        "refuses."
+        "refuses. Feature versions cover schema-gated keys such as matrix, top-level "
+        "include, and cache_dir."
     ),
     "--doctor": (
         "Validates before the run pays for finding out: config keys, touches that "
         "match nothing, falsify proofs that cannot be applied, commands naming "
         "missing paths, guards that will refuse, capabilities that are down, and "
-        "what the sandbox will and will not confine. Runs no gate command and needs "
-        "no trust acknowledgement. `--json` emits a findings document; errors exit "
-        "2, warnings exit 0, unless `--strict`."
+        "what the sandbox will and will not confine (backend/reason). Runs no gate "
+        "command and needs no trust acknowledgement. `--json` emits a findings "
+        "document; errors exit 2, warnings exit 0, unless `--strict`."
     ),
     "--explain": (
         "Why a gate has the status it has, from the recorded run (`--run-id`, "
@@ -287,6 +291,15 @@ _NOTES: dict[str, str] = {
         "The raw counts the score is computed from. Cached results are excluded "
         "from every rate — a gate cached 400 times and run twice has two samples."
     ),
+    "--trend": (
+        "Compares two history windows (A since the boundary, B the same-sized "
+        "window before it) and flags regressions: new failures, flaky-rate rise "
+        "> 10 percentage points, or p95 slower by >25% and >2s. No history exits 3."
+    ),
+    "--since": (
+        "The trend boundary: `last-green` (default), a positive integer N (last N "
+        "runs), or a run id. Read only with --trend."
+    ),
     "--timeouts": (
         "Three sources, and the order is the design: a declared `timeout` wins "
         "outright, then a bound derived from the gate's own p99 plus headroom, then "
@@ -295,6 +308,11 @@ _NOTES: dict[str, str] = {
         "a bound the tool already applies from what may be a record of past hangs."
     ),
     "--adaptive-timeouts": ("Off by default so two runs of an unchanged tree do the same thing."),
+    "--cache-dir": (
+        "A shared content-addressed cache store. When set (or via config cache_dir), "
+        "entries live under <dir>/entries/<full-sha256>.json and hits report "
+        "cache_source=shared. The default keeps the per-run-dir local cache."
+    ),
     "--cost": (
         "Duration times what the gate monopolises while it runs: a two-minute gate "
         "holding the `db` lease blocks every other database gate, a five-minute one "
@@ -797,6 +815,23 @@ def _parser() -> argparse.ArgumentParser:
         help="show per-gate history (pass rate, flake, duration trend) and exit",
     )
     groups["Inspect"].add_argument(
+        "--trend",
+        action="store_true",
+        help=(
+            "summarise pass/fail/flake/duration drift across two history windows "
+            "(default: since the last green run); --json emits a trend document"
+        ),
+    )
+    groups["Inspect"].add_argument(
+        "--since",
+        default="last-green",
+        metavar="VALUE",
+        help=(
+            "with --trend: window boundary — 'last-green' (default), a positive "
+            "integer N (last N runs), or a run id"
+        ),
+    )
+    groups["Inspect"].add_argument(
         "--adaptive-timeouts",
         action="store_true",
         help=(
@@ -875,6 +910,15 @@ def _parser() -> argparse.ArgumentParser:
         "--no-cache",
         action="store_true",
         help="re-run every gate, ignoring results cached for identical inputs",
+    )
+    groups["Run"].add_argument(
+        "--cache-dir",
+        default=None,
+        metavar="PATH",
+        help=(
+            "shared content-addressed cache directory (overrides config cache_dir). "
+            "Stores entries as <dir>/entries/<sha256>.json; default is per-run-dir cache"
+        ),
     )
     groups["Run"].add_argument(
         "--repeat",
@@ -1199,6 +1243,7 @@ def main(argv: list[str] | None = None) -> int:
             "explain",
             "plan",
             "clusters",
+            "trend",
             "list",
             "coverage",
             "mutate",
@@ -1235,6 +1280,8 @@ def main(argv: list[str] | None = None) -> int:
         inspection.append("sarif")
     if args.graph is not None:
         inspection.append("graph")
+    if args.trend:
+        inspection.append("trend")
     # Truthiness for the boolean flags, `is not None` for the optional-value
     # ones. `--sign` and `--replay` are `store_true` with a `False` default, so
     # `is not None` is always true there and made `--json` refuse every
@@ -1258,6 +1305,7 @@ def main(argv: list[str] | None = None) -> int:
         "cost",
         "clusters",
         "order",
+        "trend",
     }
     if inspection and args.events:
         print(
@@ -1359,6 +1407,27 @@ def main(argv: list[str] | None = None) -> int:
     # is read. `--clusters` in particular is the command an operator reaches for
     # on a tree whose config this build refuses: a chronic failure and a config
     # this build cannot parse are two findings, and one must not hide the other.
+    if args.trend:
+        from .trend import TrendError
+        from .trend import build as build_trend
+        from .trend import render as render_trend
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        try:
+            doc = build_trend(run_dir, since=args.since)
+        except TrendError as exc:
+            message = str(exc)
+            if args.json:
+                print(json.dumps({"kind": "trend", "exit_code": 3, "error": message}, indent=2))
+            else:
+                print(f"cannot trend: {message}", file=sys.stderr)
+            return 3
+        if args.json:
+            print(json.dumps(doc, indent=2))
+        else:
+            print(render_trend(doc))
+        return 0
+
     if args.clusters:
         from .history import (
             clusters as cluster_failures,
@@ -1502,6 +1571,7 @@ def main(argv: list[str] | None = None) -> int:
             path.parent,
             interval=args.interval,
             excludes=excludes,
+            config=path,
         )
 
     # The diff, computed once and carried into the run so the manifest records
@@ -1774,7 +1844,21 @@ def main(argv: list[str] | None = None) -> int:
             "staged": bool(args.staged),
             "affected": None,
         }
-        doc = plan_mod.build(project, path, gates, root=root, run_dir=run_dir, selection=selection)
+        cache_store = None
+        chosen_cache = getattr(args, "cache_dir", None) or project.cache_dir
+        if chosen_cache:
+            cache_store = Path(chosen_cache).expanduser()
+            if not cache_store.is_absolute():
+                cache_store = (path.parent / cache_store).resolve()
+        doc = plan_mod.build(
+            project,
+            path,
+            gates,
+            root=root,
+            run_dir=run_dir,
+            selection=selection,
+            cache_store=cache_store,
+        )
         if args.json:
             print(json.dumps(doc, indent=2))
         else:
@@ -2708,6 +2792,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if view is not None:
             view.start()
+        cache_store = None
+        chosen_cache = getattr(args, "cache_dir", None) or project.cache_dir
+        if chosen_cache:
+            cache_store = Path(chosen_cache).expanduser()
+            if not cache_store.is_absolute():
+                cache_store = (path.parent / cache_store).resolve()
         outcome = run_gates(
             project,
             decisions,
@@ -2736,6 +2826,7 @@ def main(argv: list[str] | None = None) -> int:
             # would make the run's behaviour depend on how it was displayed.
             cancel=view.cancel if view is not None and view.interactive else None,
             gate_stdin=subprocess.DEVNULL if view is not None and view.interactive else None,
+            cache_store=cache_store,
         )
     finally:
         # Closed before the summary prints, and it erases its own frame: the
@@ -2816,12 +2907,20 @@ def main(argv: list[str] | None = None) -> int:
             # rather than from the live run: the two can then never describe
             # different runs. And never part of the exit code — a webhook that is
             # down is not a defect in the tree.
+            artifacts: dict[str, str] = {"run_dir": str(run_dir / outcome.run_id)}
+            if args.attest is not None:
+                artifacts["attest"] = str(Path(args.attest)) if args.attest != "-" else "-"
+            if args.report is not None:
+                artifacts["report"] = str(Path(args.report)) if args.report != "-" else "-"
+            if args.serve_live is not None:
+                artifacts["web"] = f"http://127.0.0.1:{args.serve_live}"
             outcomes = dispatch(
                 list(project.notify),
                 run_dir,
                 outcome.run_id,
                 project=project.project,
                 exit_code=code,
+                artifacts=artifacts,
             )
             if not args.json and not args.events:
                 print(notify_report(outcomes))

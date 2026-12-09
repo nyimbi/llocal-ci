@@ -432,3 +432,51 @@ def test_a_run_records_the_commit_in_its_manifest(tmp_path):
     manifest = write_manifest(run, project, repo / "ci.toml")
     assert manifest is not None
     assert json.loads(manifest.read_text(encoding="utf-8"))["commit"] == _head(repo)
+
+
+def test_requires_max_age_days_parses_and_validates(tmp_path):
+    (tmp_path / "ci.toml").write_text(
+        'project = "x"\nschema_version = 11\n'
+        '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n'
+        'requires = [{ repo = "../lib", gate = "types", sha = "a1b2c3d", max_age_days = 7 }]\n',
+        encoding="utf-8",
+    )
+    project = load(tmp_path / "ci.toml")
+    assert project.gates[0].requires[0].max_age_days == 7
+
+    (tmp_path / "ci.toml").write_text(
+        'project = "x"\nschema_version = 11\n'
+        '[[gates]]\nname = "g"\nrun = "true"\ntier = "fast"\n'
+        'requires = [{ repo = "../lib", gate = "types", sha = "a1b2c3d", max_age_days = -1 }]\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="max_age_days"):
+        load(tmp_path / "ci.toml")
+
+
+def test_stale_requires_evidence_fails(tmp_path):
+    root = tmp_path / "here"
+    lib = _repo(tmp_path / "lib", {"x.txt": "1"})
+    sha = _head(lib)
+    _manifest(
+        lib,
+        gates=[{"name": "types", "status": "PASS"}],
+        commit=sha,
+        run_id="20200101-000000-deadbeef",
+    )
+    # force old timestamp
+    mf = lib / ".ci-runs" / "20200101-000000-deadbeef" / "manifest.json"
+    doc = json.loads(mf.read_text())
+    doc["started"] = "2020-01-01T00:00:00Z"
+    doc["finished"] = "2020-01-01T00:00:01Z"
+    mf.write_text(json.dumps(doc), encoding="utf-8")
+
+    root.mkdir()
+    gate = _gate(
+        name="integration",
+        requires=(Requirement(repo="../lib", gate="types", sha=sha[:7], max_age_days=30),),
+    )
+    _project(root, (gate,))
+    evidence = requires.check(gate.requires, root=root)
+    assert not evidence[0].ok
+    assert "stale" in evidence[0].detail

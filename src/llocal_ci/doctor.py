@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import Gate, Project
+from .observe import discrepancies, load_recorded
 from .sandbox import Plan
 
 
@@ -280,6 +281,43 @@ def _command_path_findings(gate: Gate, root: Path) -> list[Finding]:
     return out
 
 
+def _observe_drift_findings(
+    project: Project, gates: tuple[Gate, ...], run_dir: Path
+) -> list[Finding]:
+    """P2-I3: surface undeclared reads/writes from the recorded observe run.
+
+    Reuses the existing `observed.json` record (`observe.record`/
+    `observe.load_recorded`) and `observe.discrepancies()` — no second truth
+    source. Only selected gates are reported. No record means no finding: the
+    absence of observation is not a defect.
+    """
+    observations = [o for o in load_recorded(run_dir) if o.gate in {g.name for g in gates}]
+    if not observations:
+        return []
+    declared = {g.name: g.touches for g in project.gates}
+    out: list[Finding] = []
+    for discrepancy in discrepancies(observations, declared):
+        # declared-but-unread is waste (the cache over-invalidates); report it
+        # as a note, not a warning. Undeclared reads/writes are the coverage
+        # hazard the plan calls out.
+        severity = "note" if discrepancy.kind == "declared-but-unread" else "warning"
+        code = {
+            "undeclared-read": "observe.undeclared_read",
+            "undeclared-write": "observe.undeclared_write",
+            "declared-but-unread": "observe.declared_unread",
+        }.get(discrepancy.kind, f"observe.{discrepancy.kind.replace('-', '_')}")
+        out.append(
+            Finding(
+                severity,
+                code,
+                discrepancy.gate,
+                f"{discrepancy.path!r}: {discrepancy.note}",
+                {"path": discrepancy.path, "kind": discrepancy.kind},
+            )
+        )
+    return out
+
+
 def collect(
     project: Project,
     config_path: Path,
@@ -462,6 +500,8 @@ def collect(
                 )
             )
 
+    if run_dir is not None:
+        out.extend(_observe_drift_findings(project, gates, run_dir))
     return out
 
 

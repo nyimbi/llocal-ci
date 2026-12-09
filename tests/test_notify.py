@@ -637,3 +637,61 @@ def test_an_outcome_with_no_targets_says_so(tmp_path, capsys):
         == 0
     )
     assert "RUN   a" in capsys.readouterr().out, "the run still happened"
+
+
+def test_payload_includes_requested_artifacts(tmp_path):
+    from llocal_ci.notify import payload_for
+
+    run = tmp_path / "r1"
+    run.mkdir()
+    (run / "manifest.json").write_text(
+        json.dumps({"counts": {"passed": 1, "failed": 0, "skipped": 0}, "tree": "t"}),
+        encoding="utf-8",
+    )
+    payload = payload_for(
+        tmp_path,
+        "r1",
+        project="d",
+        exit_code=0,
+        artifacts={"run_dir": "/tmp/r1", "report": "/tmp/r1.html"},
+    )
+    text = payload.text()
+    assert "artifacts:" in text
+    assert "run_dir: /tmp/r1" in text
+    assert "report: /tmp/r1.html" in text
+    body, _ = __import__("llocal_ci.notify", fromlist=["_body"])._body(
+        Target(name="c", kind="webhook", token_env="X"), payload
+    )
+    data = json.loads(body)
+    assert data["artifacts"]["run_dir"] == "/tmp/r1"
+
+
+def test_dispatch_filters_artifacts_by_target_include(monkeypatch, tmp_path):
+    from llocal_ci.notify import Outcome, dispatch
+
+    run = tmp_path / "r1"
+    run.mkdir()
+    (run / "manifest.json").write_text(
+        json.dumps({"counts": {"passed": 0, "failed": 1, "skipped": 0}, "tree": "t"}),
+        encoding="utf-8",
+    )
+    seen = {}
+
+    def fake_send(target, payload):
+        seen[target.name] = payload.artifacts
+        return Outcome(target.name, True, "ok")
+
+    monkeypatch.setattr("llocal_ci.notify.send", fake_send)
+    dispatch(
+        [
+            Target(name="a", kind="webhook", token_env="X", include=("run_dir",)),
+            Target(name="b", kind="webhook", token_env="X", include=()),
+        ],
+        tmp_path,
+        "r1",
+        project="d",
+        exit_code=1,
+        artifacts={"run_dir": "/r", "report": "/r.html", "web": "http://x"},
+    )
+    assert seen["a"] == {"run_dir": "/r"}
+    assert seen["b"] == {}

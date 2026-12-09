@@ -33,7 +33,9 @@ starting later gates after the first failure, letting the wave already in flight
 finish. Both are off by default, because sequential is deterministic, its output
 is readable, and the resource leases make concurrency *safe* rather than making
 it correct by luck. `--no-cache` re-runs every gate, ignoring results cached for
-identical inputs.
+identical inputs. `--cache-dir PATH` (or config `cache_dir`, schema 16) selects a
+shared content-addressed store (`entries/<sha256>.json`); shared hits report
+`cache_source="shared"`.
 
 Once gates overlap, the summary adds the critical path, the longest chain by
 wall-clock, which is the floor a perfect scheduler could reach, and the
@@ -89,14 +91,15 @@ proves = "the chain builds from 001 on an empty database"
 ```
 
 Top-level keys: `project`, `schema_version`, `env`, `gates`, `notify`, `cost`,
-`scan_dsns`, `require_falsification`.
+`scan_dsns`, `require_falsification`, `copy_excludes`, `cache_dir`, `include`
+(config includes, schema 18), plus shipped-gate tables (`ratchet`, `secrets`).
 
 Fields: `name` (unique, used by `--only`), `run` **or** `uses`, `tier`, `proves`
 (one line, printed in the summary), `needs` (any of `db`, `redis`, `docker`,
 `network`, `spicedb`), `denies` (`network`; enforced by a sandbox profile where
-the platform has one), `env`, `timeout`, `depends_on`, `touches`, `resource`,
+the platform has one; reports backend/reason, never silent no-op), `env`, `timeout`, `depends_on`, `touches`, `resource`,
 `retries`, `quarantine_until`, `falsify`, `exits`, `expects`,
-`cache_on_observed`, `requires`.
+`cache_on_observed`, `requires` (`max_age_days` stale => FAIL), `matrix` (schema 17; deterministic expansion).
 
 `env` merges in three layers, weakest first: the allowlisted part of the
 operator's environment, then the project's `[env]`, then the gate's own `env`. A
@@ -116,6 +119,11 @@ is a scan that reads as enabled and is not.
 `--schema` prints the schema this build implements and the gates it ships, and
 answers before the config is read, the question "what does this build support"
 must be answerable on a tree whose config this build refuses.
+
+Matrix gates (`matrix`, schema 17) expand deterministically to concrete gates
+(`name[k=v,...]`), so selection, caching, trust, and manifests see the resolved
+gates. Top-level `include` (schema 18) merges config files in order (local wins;
+duplicate gate names/cycles fail closed) before validation.
 
 A config states the schema it needs (`schema_version`), and a key introduced
 after that version is refused by name rather than silently dropped, the tool is
@@ -184,6 +192,7 @@ question, and each has its own section below.
 | `--changed` / `--staged` | Select gates by the worktree or index change set, through the `touches` matcher |
 | `--health` | Which gates are worth their runtime |
 | `--history` | The raw counts behind a gate's score |
+| `--trend [--since VALUE]` | Did pass/fail/flake/duration regress since the last green (or N runs / a run id) |
 | `--timeouts` | What bound each gate runs under, and where the number came from |
 | `--cost` | What each gate costs, weighted by the lease it holds |
 | `--metrics [PATH]` | The same history as a Prometheus time series |
@@ -742,6 +751,7 @@ kind      = "slack"                 # slack | ntfy | webhook
 token_env = "SLACK_WEBHOOK"         # the NAME of the variable, never the URL
 events    = "failure"               # failure | always | recovery
 gates     = ["migration-chain"]     # optional: whose output to include
+include   = ["run_dir", "report"]   # optional: artifact refs (run_dir/report/attest/web)
 ```
 
 ```bash
@@ -761,7 +771,9 @@ send.
 
 `failure` is the default event, and the filter on `gates` is checked at load: a
 filter naming a gate that does not exist matches nothing, so the notification
-would silently never fire.
+would silently never fire. `include` (schema 15) adds artifact refs to the
+payload (`run_dir`, plus `report`/`attest`/`web` when those modes are active);
+it carries paths/URLs only, never secrets.
 
 ## Evidence you can attach to a PR
 
@@ -813,6 +825,9 @@ integration  [fast]
   requires
     ok   ../situ-cloudevents:types@a1b2c3d - types passed at a1b2c3d8bd0, unsigned
 ```
+
+`max_age_days` (optional) makes stale evidence fail closed (`evidence is stale ...`),
+even when the pinned gate passed.
 
 The proof is the other repository's recorded run, and **the commit is
 required**. "Gate X passed at some point" is satisfied by any manifest at all,

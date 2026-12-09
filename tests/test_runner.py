@@ -528,3 +528,16 @@ def test_no_module_builds_a_gate_env_without_the_guard():
         if re.search(r"\bbuild_env\s*\(", text):
             offenders.append(path.name)
     assert offenders == [], f"these build a gate env without the guard: {offenders}"
+
+
+def test_manifest_records_timeout_source(tmp_path):
+    gate = Gate(name="ok", run="python3 -c 'print(1)'", tier="fast")
+    project = _project(tmp_path, (gate,))
+    run = run_gates(project, decide((gate,), probe=lambda _: True), run_dir=tmp_path / "runs")
+    result = run.results[0]
+    assert result.timeout_source == "default"
+    assert result.timeout_seconds > 0
+    doc = run.as_dict("demo", "ci.toml")
+    fields = doc["gates"][0]
+    assert fields["timeout_source"] == "default"
+    assert fields["timeout_seconds"] == result.timeout_seconds

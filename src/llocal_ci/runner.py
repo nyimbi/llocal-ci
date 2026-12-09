@@ -169,6 +169,10 @@ class Result:
     #: result carries no bound, because no process was bounded.
     timeout_source: str = ""
     timeout_seconds: float = 0.0
+    #: Where a CACHED result came from: `local` (this run's directory) or
+    #: `shared` (a `--cache-dir` store). Additive; empty for every result that
+    #: did not run, which is what a CACHED result is not.
+    cache_source: str = ""
     #: The cross-repository evidence this gate's `requires` resolved to, one
     #: entry per requirement, empty when the gate declares none. Recorded on the
     #: result and not only in the failure, so a manifest says *which* commit of
@@ -374,6 +378,7 @@ class Run:
                     "observed_reads_digest": r.observed_reads_digest,
                     "timeout_source": r.timeout_source,
                     "timeout_seconds": r.timeout_seconds,
+                    "cache_source": r.cache_source,
                     "requirements": r.requirements,
                     "log": str(r.log) if r.log else None,
                 }
@@ -581,6 +586,7 @@ def run_gates(
     changed: list[str] | None = None,
     cancel: Event | None = None,
     gate_stdin: int | None = None,
+    cache_store: Path | None = None,
 ) -> Run:
     """Execute the decisions in order, guarding DSNs before any command.
 
@@ -645,7 +651,11 @@ def run_gates(
         say(f"  SKIP  {decision.gate.name}: {reason}")
         return Result(decision.gate.name, "SKIP", 0.0, reason=reason)
 
-    cache_dir = run_dir / cache.CACHE_DIR
+    local_cache = run_dir / cache.CACHE_DIR
+    shared = cache_store is not None
+    cache_dir = cache_store if shared else local_cache
+    cache_full = shared
+    cache_source = "shared" if shared else "local"
     stop = False
     for wave in ordered:
         # `--fail-fast`: a wave already in flight completes — killing a running
@@ -688,6 +698,8 @@ def run_gates(
                 adaptive=adaptive,
                 cancel=cancel,
                 gate_stdin=gate_stdin,
+                cache_full=cache_full,
+                cache_source=cache_source,
             )
             outcome.results.append(result)
             stop = fail_fast and result.status == "FAIL"
@@ -714,6 +726,8 @@ def run_gates(
                     adaptive=adaptive,
                     cancel=cancel,
                     gate_stdin=gate_stdin,
+                    cache_full=cache_full,
+                    cache_source=cache_source,
                 ): d
                 for d in wave
             }
@@ -891,6 +905,8 @@ def _execute(
     adaptive: bool = False,
     cancel: Event | None = None,
     gate_stdin: int | None = None,
+    cache_full: bool = False,
+    cache_source: str = "local",
 ) -> Result:
     """Run a gate once, or `repeat` times when stability is being measured.
 
@@ -918,6 +934,8 @@ def _execute(
             adaptive=adaptive,
             cancel=cancel,
             gate_stdin=gate_stdin,
+            cache_full=cache_full,
+            cache_source=cache_source,
         )
 
     gate = decision.gate
@@ -945,6 +963,8 @@ def _execute(
             adaptive=adaptive,
             cancel=cancel,
             gate_stdin=gate_stdin,
+            cache_full=cache_full,
+            cache_source=cache_source,
         )
         for i in range(repeat)
     ]
@@ -1021,6 +1041,8 @@ def execute_gate(
     adaptive: bool = False,
     cancel: Event | None = None,
     gate_stdin: int | None = None,
+    cache_full: bool = False,
+    cache_source: str = "local",
 ) -> Result:
     """Guard, run, and classify one gate. Pure in its inputs, so the sequential
     and parallel drivers share one implementation.
@@ -1113,7 +1135,7 @@ def execute_gate(
     # recomputed on every execution anyway, and hoisting it would run the
     # platform probe on a gate that is about to be served from the cache.
     if use_cache and not canary and cache_dir is not None and root is not None:
-        hit = cache.lookup(cache_dir, root, gate, reads, gate_env)
+        hit = cache.lookup(cache_dir, root, gate, reads, gate_env, full=cache_full)
         if hit is not None:
             say(f"  CACHED {gate.name} — unchanged inputs, {hit.status} in a previous run")
             _emit(
@@ -1129,6 +1151,7 @@ def execute_gate(
                 cached_from=hit.when,
                 start_offset=0.0,
                 inputs=inputs,
+                cache_source=cache_source,
             )
 
     with _log_lock:
@@ -1250,6 +1273,7 @@ def execute_gate(
                 ),
                 reads,
                 gate_env,
+                full=cache_full,
             )
         return Result(
             gate.name,
@@ -1310,6 +1334,7 @@ def execute_gate(
                 cache.Entry("", gate.name, "PASS", "", elapsed, _utcnow()),
                 reads,
                 gate_env,
+                full=cache_full,
             )
         return Result(
             gate.name,
@@ -1768,7 +1793,11 @@ def summarize(run: Run, history_dir: Path | None = None, gates: tuple = ()) -> N
                 )
                 continue
             label = _classify(history_dir, run, result)
-            print(f"    - {result.name} ({result.detail}){label}")
+            timeout_note = ""
+            if result.timed_out and result.timeout_seconds:
+                src = result.timeout_source or "default"
+                timeout_note = f" [timeout={result.timeout_seconds:g}s ({src})]"
+            print(f"    - {result.name} ({result.detail}){timeout_note}{label}")
     if run.skipped:
         print("  SKIPPED (not counted as passes):")
         for result in run.skipped:

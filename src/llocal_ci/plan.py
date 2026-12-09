@@ -27,12 +27,13 @@ def build(
     root: Path,
     run_dir: Path,
     selection: dict[str, Any],
+    cache_store: Path | None = None,
 ) -> dict[str, Any]:
     """The plan document for the selected gates, in wave order.
 
     Every number is the run's own: the timeout bound comes from
     `history.timeout_for` (the same call the runner makes), the cache status
-    from `cache.lookup` against the run directory the run will use, the guard
+    from `cache.lookup` against the cache store the run will use, the guard
     and sandbox verdicts from the shared `gate_plan`.
     """
     from . import cache, registry
@@ -56,15 +57,23 @@ def build(
             for need in gate.needs
         }
         bound, origin = timeout_for(run_dir, gate, DEFAULT_TIMEOUT)
-        key = cache.key(root, gate)
+        shared = cache_store is not None
+        store = cache_store if shared else (run_dir / cache.CACHE_DIR)
+        key = cache.key(root, gate, full=shared)
         if key is None:
-            cache_state: dict[str, Any] = {"status": "unkeyed", "key": None, "would_reuse": ""}
+            cache_state: dict[str, Any] = {
+                "status": "unkeyed",
+                "key": None,
+                "would_reuse": "",
+                "source": "shared" if shared else "local",
+            }
         else:
-            entry = cache.lookup(run_dir / cache.CACHE_DIR, root, gate)
+            entry = cache.lookup(store, root, gate, full=shared)
             cache_state = {
                 "status": "hit" if entry else "miss",
                 "key": key,
                 "would_reuse": (entry.detail if entry else ""),
+                "source": "shared" if shared else "local",
             }
         rows.append(
             {

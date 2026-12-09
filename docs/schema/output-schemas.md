@@ -46,6 +46,7 @@ a run-stream mode only and is refused by every question-answering mode.
 | `cost` | `--cost --json` | `runs`, `wall_seconds`, `total`, `costs[{gate,seconds,runs,resource,weight,weighted,unreadable}]`, `unmeasured`, `damaged` |
 | `clusters` | `--clusters --json` | `clusters[{gate,count,runs,first_seen,causes,chronic}]`, `note` (when empty) |
 | `order` | `--order --json` | `edges[{gate,depends_on,support,total,reason,already_declared}]`, `note` (when empty) |
+| `trend` | `--trend [--since VALUE] --json` | `window{since,baseline_run_id,size_a,size_b}`, `gates[{name,window_a,window_b,delta}]` (rates/durations per window), `regressions[{gate,kind,message}]` |
 
 Exit semantics are the modes' own and are carried in `exit_code`: doctor
 errors are `2` (warnings `0` unless `--strict`); coverage is `1` for an

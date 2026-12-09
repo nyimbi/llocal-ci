@@ -35,15 +35,45 @@ ACK_NAME = "trust.json"
 
 
 def config_hash(project: Project) -> str:
-    """A digest of the commands a run would execute.
+    """A digest of the commands/config a run would execute.
 
-    Not the whole file: a comment edit or a `proves` rewording is not a change
-    to what executes, and a gate that stops the run for a comment is a gate that
-    gets acknowledged without being read — which is worse than none, because it
-    trains the reflex the gate exists to interrupt.
+    Covers fully-resolved gate execution fields (including matrix-expanded
+    names/commands/env/depends/touches/resources/requires/falsify). A change to
+    what executes or what gates exist must invalidate trust.
     """
+    gates = []
+    for g in project.gates:
+        gates.append(
+            {
+                "name": g.name,
+                "run": g.run,
+                "uses": g.uses,
+                "env": sorted(g.env.items()),
+                "timeout": g.timeout,
+                "depends_on": list(g.depends_on),
+                "touches": list(g.touches),
+                "resource": g.resource,
+                "needs": list(g.needs),
+                "denies": list(g.denies),
+                "retries": g.retries,
+                "quarantine_until": g.quarantine_until,
+                "exits": list(g.exits),
+                "expects": g.expects,
+                "cache_on_observed": g.cache_on_observed,
+                "requires": [r.__dict__ for r in g.requires],
+                "falsify": g.falsify,
+                "tier": g.tier,
+            }
+        )
     material = json.dumps(
-        sorted((g.name, g.run, g.uses, sorted(g.env.items()), g.timeout) for g in project.gates),
+        {
+            "project": project.project,
+            "gates": sorted(gates, key=lambda x: x["name"]),
+            "scan_dsns": project.scan_dsns,
+            "require_falsification": project.require_falsification,
+            "copy_excludes": list(project.copy_excludes),
+            "cache_dir": project.cache_dir,
+        },
         default=str,
         sort_keys=True,
     )

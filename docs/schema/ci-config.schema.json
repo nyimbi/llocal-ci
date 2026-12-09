@@ -17,8 +17,8 @@
     "schema_version": {
       "type": "integer",
       "minimum": 1,
-      "maximum": 14,
-      "description": "Must be <= 14 (this build's schema)."
+      "maximum": 18,
+      "description": "Must be <= 18 (this build's schema)."
     },
     "env": {
       "type": "object",
@@ -202,6 +202,10 @@
                 },
                 "signer": {
                   "type": "string"
+                },
+                "max_age_days": {
+                  "type": "integer",
+                  "minimum": 0
                 }
               },
               "required": [
@@ -212,6 +216,21 @@
               "additionalProperties": false,
               "description": "Cross-repo gate evidence at a pinned commit."
             }
+          },
+          "matrix": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "minItems": 1
+            },
+            "description": "Deterministic gate expansion matrix; values substituted as {key}."
           }
         }
       }
@@ -257,6 +276,19 @@
             "items": {
               "type": "string"
             }
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "run_dir",
+                "report",
+                "attest",
+                "web"
+              ]
+            },
+            "description": "Artifact refs to include in the payload (paths/URLs only)."
           }
         }
       }
@@ -283,6 +315,17 @@
         "type": "string"
       },
       "description": "Extra scratch-copy excludes."
+    },
+    "cache_dir": {
+      "type": "string",
+      "description": "Shared content-addressed cache directory (entries/<sha256>.json)."
+    },
+    "include": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Config files to include (resolved relative to this file)."
     },
     "ratchet": {
       "type": "object",
@@ -326,6 +369,9 @@
     "require_falsification": 12,
     "ratchet": 13,
     "secrets": 13,
-    "copy_excludes": 14
+    "copy_excludes": 14,
+    "cache_dir": 16,
+    "matrix": 17,
+    "include": 18
   }
 }

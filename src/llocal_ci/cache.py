@@ -24,6 +24,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -45,12 +46,22 @@ class Entry:
     when: str = ""
 
 
-def _digest(parts: list[str]) -> str:
+def _digest(parts: list[str], *, full: bool = False) -> str:
+    """The key digest: 16 hex for the local run-dir cache, full SHA-256 for the
+    shared store.
+
+    The truncation is fine for a directory that lives beside one project's runs
+    and is garbage-collected with them; it is not fine for a long-lived shared
+    store, where 64 bits of key space is a collision that eventually happens
+    and serves one project's verdict to another. The material is identical in
+    both modes, so the two can never disagree about *what* keyed a result —
+    only about how many characters of it are in the filename.
+    """
     digest = hashlib.sha256()
     for part in parts:
         digest.update(part.encode("utf-8", "replace"))
         digest.update(b"\x00")
-    return digest.hexdigest()[:16]
+    return digest.hexdigest() if full else digest.hexdigest()[:16]
 
 
 def _inputs(root: Path, gate: Gate) -> list[str] | None:
@@ -162,7 +173,12 @@ def _gate_part(gate: Gate, env: dict[str, str] | None) -> list[str]:
 
 
 def observed_key(
-    root: Path, gate: Gate, reads: tuple[str, ...], env: dict[str, str] | None = None
+    root: Path,
+    gate: Gate,
+    reads: tuple[str, ...],
+    env: dict[str, str] | None = None,
+    *,
+    full: bool = False,
 ) -> str | None:
     """The gate's cache key over the paths it was *observed* to read.
 
@@ -189,7 +205,7 @@ def observed_key(
         except OSError:
             return None  # an input that vanished is not an input that is unchanged
         parts.append(f"{name}:{hashlib.sha256(content).hexdigest()}")
-    return _digest([*_gate_part(gate, env), "observed", *parts])
+    return _digest([*_gate_part(gate, env), "observed", *parts], full=full)
 
 
 def key(
@@ -197,6 +213,8 @@ def key(
     gate: Gate,
     reads: tuple[str, ...] | None = None,
     env: dict[str, str] | None = None,
+    *,
+    full: bool = False,
 ) -> str | None:
     """The gate's cache key, or None when it cannot be cached.
 
@@ -216,11 +234,11 @@ def key(
     if gate.falsify:
         return None
     if gate.cache_on_observed:
-        return observed_key(root, gate, reads or (), env)
+        return observed_key(root, gate, reads or (), env, full=full)
     inputs = _inputs(root, gate)
     if not inputs:
         return None
-    return _digest([*_gate_part(gate, env), *inputs])
+    return _digest([*_gate_part(gate, env), *inputs], full=full)
 
 
 def _observed_digest(reads: tuple[str, ...]) -> str:
@@ -236,6 +254,43 @@ def _observed_digest(reads: tuple[str, ...]) -> str:
     return hashlib.sha256(joined.encode("utf-8")).hexdigest()
 
 
+#: The shared store's layout: entries are content-addressed by the full key,
+#: one JSON file per key, under `entries/`. The name *is* the key, so a reader
+#: needs no index and a writer needs no lock beyond atomic replace.
+ENTRIES_DIR = "entries"
+
+
+def shared_path(cache_dir: Path, key: str) -> Path:
+    return cache_dir / ENTRIES_DIR / f"{key}.json"
+
+
+def atomic_write_json(path: Path, obj: dict) -> None:
+    """Write a JSON document so that a crash never leaves a partial file.
+
+    The algorithm the plan fixes: mkdir, temp file beside the target with a
+    unique suffix, flush + fsync, `os.replace` (atomic on POSIX), best-effort
+    temp cleanup. A reader sees either the old file or the new one, never a
+    truncated middle — which is the difference between a cache miss and a
+    corrupted cache.
+    """
+    import uuid
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(obj, sort_keys=True))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    finally:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+
+
 def _path(cache_dir: Path, gate: str) -> Path:
     # The gate name is not a safe filename and is not injective under
     # sanitising, so the file is addressed by a digest of the name.
@@ -248,12 +303,20 @@ def lookup(
     gate: Gate,
     reads: tuple[str, ...] | None = None,
     env: dict[str, str] | None = None,
+    *,
+    full: bool = False,
 ) -> Entry | None:
-    """The cached entry for this gate's current inputs, or None."""
-    wanted = key(root, gate, reads, env)
+    """The cached entry for this gate's current inputs, or None.
+
+    `full` selects the shared store's addressing: the entry file is named by
+    the full SHA-256 key under `entries/`, so one store serves every project
+    whose key material agrees, and the name itself is the collision check.
+    The default (local, run-dir) keeps the existing digest-of-gate-name path.
+    """
+    wanted = key(root, gate, reads, env, full=full)
     if wanted is None:
         return None
-    path = _path(cache_dir, gate.name)
+    path = shared_path(cache_dir, wanted) if full else _path(cache_dir, gate.name)
     if not path.is_file():
         return None
     try:
@@ -296,34 +359,39 @@ def store(
     entry: Entry,
     reads: tuple[str, ...] | None = None,
     env: dict[str, str] | None = None,
+    *,
+    full: bool = False,
 ) -> None:
-    """Record a result under the key for the inputs it was produced from."""
+    """Record a result under the key for the inputs it was produced from.
+
+    `full` selects the shared store: the entry is written under
+    `entries/<full-key>.json` with an atomic replace, so concurrent writers
+    are safe and a reader never sees a partial file. The local mode keeps its
+    digest-of-gate-name path, now also written atomically — the algorithm is
+    the same, and a crash mid-write is a cache miss in both modes.
+    """
     if entry.status not in ("PASS", "FAIL"):
         # A skip is a fact about this machine, not about the tree. So is a
         # FLAKY result: the gate disagreed with itself on one tree, and serving
         # that as a cached PASS on the next run reports a green for a run this
         # one counted as a failure.
         return
-    current = key(root, gate, reads, env)
+    current = key(root, gate, reads, env, full=full)
     if current is None:
         return
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    path = _path(cache_dir, gate.name)
-    path.write_text(
-        json.dumps(
-            {
-                "key": current,
-                "gate": gate.name,
-                "status": entry.status,
-                "detail": entry.detail,
-                "seconds": entry.seconds,
-                "when": entry.when,
-                # Which observed paths keyed this entry, for the observed-cache
-                # lookup to pin against. "" for every declaration-keyed entry,
-                # which is what an old entry carries anyway.
-                "observed_paths_digest": _observed_digest(reads or ()),
-            },
-            sort_keys=True,
-        ),
-        encoding="utf-8",
+    path = shared_path(cache_dir, current) if full else _path(cache_dir, gate.name)
+    atomic_write_json(
+        path,
+        {
+            "key": current,
+            "gate": gate.name,
+            "status": entry.status,
+            "detail": entry.detail,
+            "seconds": entry.seconds,
+            "when": entry.when,
+            # Which observed paths keyed this entry, for the observed-cache
+            # lookup to pin against. "" for every declaration-keyed entry,
+            # which is what an old entry carries anyway.
+            "observed_paths_digest": _observed_digest(reads or ()),
+        },
     )

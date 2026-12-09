@@ -682,3 +682,55 @@ def test_a_declaration_keyed_entry_is_unaffected_by_the_field(tmp_path):
     gate = _gate(touches=("src/**",))
     store(cache_dir, root, gate, Entry("", "g", "PASS", "", 1.0, "now"))
     assert lookup(cache_dir, root, gate) is not None
+
+
+def test_shared_cache_dir_uses_full_key_and_atomic_entries(tmp_path: Path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "a.txt").write_text("x", encoding="utf-8")
+    gate = Gate("lint", "true", "fast", touches=("a.txt",))
+    shared = tmp_path / "shared"
+
+    cache.store(shared, root, gate, cache.Entry("", gate.name, "PASS", "ok", 0.1, "t"), full=True)
+    files = list((shared / "entries").glob("*.json"))
+    assert len(files) == 1
+    assert len(files[0].stem) == 64
+
+    hit = cache.lookup(shared, root, gate, full=True)
+    assert hit is not None and hit.status == "PASS"
+
+    # corrupt/partial is ignored (reader sees miss)
+    bad = shared / "entries" / ("0" * 64 + ".json")
+    bad.write_text("{broken", encoding="utf-8")
+    other = Gate("other", "true", "fast", touches=("a.txt",))
+    assert cache.lookup(shared, root, other, full=True) is None
+
+
+def test_run_uses_shared_cache_dir_and_records_source(tmp_path: Path, monkeypatch):
+    from llocal_ci.cli import main
+
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "src").mkdir()
+    (root / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (root / "ci.toml").write_text(
+        """schema_version = 16
+project = "demo"
+cache_dir = "shared-cache"
+
+[[gates]]
+name = "ok"
+run = "python3 -c 'print(1)'"
+tier = "fast"
+touches = ["src/**/*.py"]
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(root)
+    assert main(["--config", "ci.toml", "--run-dir", ".ci-runs"]) == 0
+    assert main(["--config", "ci.toml", "--run-dir", ".ci-runs"]) == 0
+    manifests = sorted((root / ".ci-runs").glob("*/manifest.json"))
+    data = json.loads(manifests[-1].read_text())
+    gate = data["gates"][0]
+    assert gate["status"] == "CACHED"
+    assert gate["cache_source"] == "shared"

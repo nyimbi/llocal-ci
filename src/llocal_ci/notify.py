@@ -64,6 +64,8 @@ class Target:
     events: str = "failure"
     #: Which gates' output to include. Empty means every failing gate, capped.
     gates: tuple[str, ...] = ()
+    #: Optional artifact refs to include (paths/URLs only; never secrets).
+    include: tuple[str, ...] = ()
 
     def url(self) -> str:
         return os.environ.get(self.token_env, "").strip()
@@ -86,6 +88,8 @@ class Payload:
     skipped: int
     tree: str
     lines: list[str] = field(default_factory=list)
+    #: Optional artifact references (run_dir/report/attest/web). Paths/URLs only.
+    artifacts: dict[str, str] = field(default_factory=dict)
     #: Whether the manifest could be read at all. `False` means every count
     #: below is a placeholder zero rather than a measurement, which is the one
     #: thing the title and the body must not present as a result.
@@ -131,6 +135,9 @@ class Payload:
             f"{self.project} — run {self.run_id} — tree {self.tree}\n"
             f"{counts} (exit {self.exit_code})"
         )
+        if self.artifacts:
+            refs = "\n".join(f"{k}: {v}" for k, v in self.artifacts.items())
+            head = f"{head}\nartifacts:\n{refs}"
         return "\n\n".join([head, *self.lines]) if self.lines else head
 
 
@@ -138,26 +145,30 @@ def _body(target: Target, payload: Payload) -> tuple[bytes, str]:
     """The request body and its content type, per kind."""
     text = payload.text()
     if target.kind == "slack":
-        return json.dumps({"text": text}).encode("utf-8"), "application/json"
+        body: dict[str, object] = {"text": text}
+        if payload.artifacts:
+            body["artifacts"] = payload.artifacts
+        return json.dumps(body).encode("utf-8"), "application/json"
     if target.kind == "ntfy":
         # ntfy takes the message as the raw body and the title as a header, so
         # a JSON document here would be posted verbatim into the topic.
         return text.encode("utf-8"), "text/plain; charset=utf-8"
-    return json.dumps(
-        {
-            "project": payload.project,
-            "run_id": payload.run_id,
-            "exit_code": payload.exit_code,
-            "counts": {
-                "passed": payload.passed,
-                "failed": payload.failed,
-                "skipped": payload.skipped,
-            },
-            "tree": payload.tree,
-            "title": payload.title(),
-            "text": text,
-        }
-    ).encode("utf-8"), "application/json"
+    body = {
+        "project": payload.project,
+        "run_id": payload.run_id,
+        "exit_code": payload.exit_code,
+        "counts": {
+            "passed": payload.passed,
+            "failed": payload.failed,
+            "skipped": payload.skipped,
+        },
+        "tree": payload.tree,
+        "title": payload.title(),
+        "text": text,
+    }
+    if payload.artifacts:
+        body["artifacts"] = payload.artifacts
+    return json.dumps(body).encode("utf-8"), "application/json"
 
 
 def _headers(target: Target, content_type: str, payload: Payload) -> dict[str, str]:
@@ -223,6 +234,7 @@ def payload_for(
     exit_code: int,
     only: tuple[str, ...] = (),
     lines: int = 20,
+    artifacts: dict[str, str] | None = None,
 ) -> Payload:
     """Build the payload from the recorded manifest.
 
@@ -267,6 +279,7 @@ def payload_for(
         skipped=int(counts.get("skipped", 0)),
         tree=str(data.get("tree", "")),
         lines=excerpts,
+        artifacts=dict(artifacts or {}),
     )
 
 
@@ -300,18 +313,21 @@ def dispatch(
     *,
     project: str,
     exit_code: int,
+    artifacts: dict[str, str] | None = None,
 ) -> list[Outcome]:
     """Send to every target whose `events` covers this outcome."""
     outcomes: list[Outcome] = []
     for target in targets:
         if not wanted(target, exit_code):
             continue
+        selected = {k: v for k, v in (artifacts or {}).items() if k in target.include}
         payload = payload_for(
             run_dir,
             run_id,
             project=project,
             exit_code=exit_code,
             only=target.gates,
+            artifacts=selected,
         )
         outcomes.append(send(target, payload))
     return outcomes

@@ -62,6 +62,7 @@ GATE_KEYS = frozenset(
         "expects",
         "cache_on_observed",
         "requires",
+        "matrix",
     }
 )
 
@@ -107,6 +108,8 @@ TOP_KEYS = frozenset(
         "copy_excludes",
         "ratchet",
         "secrets",
+        "cache_dir",
+        "include",
     }
 )
 
@@ -127,7 +130,7 @@ RESOURCE_CLASSES = ("db", "docker", "network", "redis", "spicedb", "port", "cpu"
 #: integration — and a URL in a repository file is a credential committed to the
 #: repository. The entry names the environment variable instead, so the secret
 #: lives where secrets live and the config is safe to read.
-NOTIFY_KEYS = frozenset({"name", "kind", "token_env", "events", "gates"})
+NOTIFY_KEYS = frozenset({"name", "kind", "token_env", "events", "gates", "include"})
 
 
 @dataclass(frozen=True)
@@ -269,6 +272,9 @@ class Project:
     #: fail on an unmutated copy — which `falsify_gate` reports as a control
     #: failure, not as a proof. A wrong exclude cannot manufacture a pass.
     copy_excludes: tuple[str, ...] = ()
+    #: Shared content-addressed cache directory (schema 16 / --cache-dir). Empty
+    #: keeps the per-run-dir local cache.
+    cache_dir: str = ""
 
     def tier(self, expression: str) -> tuple[Gate, ...]:
         """The gates in a tier *expression*.
@@ -370,9 +376,11 @@ def _validate_schema(raw: dict, path: Path) -> None:
             f"{SCHEMA}. Update llocal-ci, or lower the declaration to {SCHEMA}."
         )
 
-    def check(keys, where: str) -> None:
+    def check(keys, where: str, *, min_version: int | None = None) -> None:
         for key in sorted(keys):
             needed = FEATURES.get(key)
+            if min_version is not None and key == "include":
+                needed = min_version
             if needed is not None and needed > declared:
                 raise ConfigError(
                     f"{path}: {where} uses `{key}`, which needs schema_version "
@@ -381,23 +389,68 @@ def _validate_schema(raw: dict, path: Path) -> None:
                     "would be dropped without saying so."
                 )
 
-    check(raw.keys(), "the config")
+    check(raw.keys(), "the config", min_version=18)
     for index, entry in enumerate(raw.get("gates") or []):
         if isinstance(entry, dict):
             check(entry.keys(), f"gates[{index}]")
+    for index, entry in enumerate(raw.get("notify") or []):
+        if isinstance(entry, dict):
+            check(entry.keys(), f"notify[{index}]", min_version=15)
 
 
-def load(path: Path) -> Project:
-    """Read and validate a `ci.toml`, or raise `ConfigError`."""
+def _read_raw(path: Path) -> dict:
     if not path.is_file():
         raise ConfigError(f"{path} does not exist. A project declares its gates in {CONFIG_NAME}.")
     try:
-        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        return tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"{path} is not valid TOML: {exc}") from exc
 
-    _validate_schema(raw, path)
 
+def _merge_raw(base: dict, over: dict) -> dict:
+    """Merge included `base` with local `over` (local wins). Deterministic."""
+    out = dict(base)
+    # scalars/local-wins when present
+    for key in ("project", "schema_version", "require_falsification", "scan_dsns", "cache_dir"):
+        if key in over:
+            out[key] = over[key]
+        elif key in base:
+            out[key] = base[key]
+    # env deep-merge, local wins
+    env: dict = {}
+    if isinstance(base.get("env"), dict):
+        env.update(base["env"])
+    if isinstance(over.get("env"), dict):
+        env.update(over["env"])
+    if env or "env" in base or "env" in over:
+        out["env"] = env
+    # gates concatenate included then local
+    gates = []
+    if isinstance(base.get("gates"), list):
+        gates.extend(base["gates"])
+    if isinstance(over.get("gates"), list):
+        gates.extend(over["gates"])
+    if gates or "gates" in base or "gates" in over:
+        out["gates"] = gates
+    # local wins when present; otherwise inherited
+    for key in ("notify", "cost", "ratchet", "secrets", "copy_excludes"):
+        if key in over:
+            out[key] = over[key]
+        elif key in base:
+            out[key] = base[key]
+    # keep any unknown keys from over so validation can report them; also keep base unknowns
+    for k, v in base.items():
+        if k not in out:
+            out[k] = v
+    for k, v in over.items():
+        if k not in out:
+            out[k] = v
+    # never carry include into merged view except not needed
+    out.pop("include", None)
+    return out
+
+
+def _validate_unknown_top(raw: dict, path: Path) -> None:
     unknown_top = sorted(set(raw) - TOP_KEYS)
     if unknown_top:
         hints = "".join(_suggest(k, TOP_KEYS) for k in unknown_top)
@@ -405,6 +458,48 @@ def load(path: Path) -> Project:
             f"{path}: unknown key(s) {', '.join(repr(k) for k in unknown_top)}.{hints} Known: "
             f"{', '.join(sorted(TOP_KEYS))}."
         )
+
+
+def _load_raw_with_includes(path: Path, stack: tuple[Path, ...] = ()) -> dict:
+    real = path.resolve()
+    if real in stack:
+        chain = " -> ".join(str(p) for p in (*stack, real))
+        raise ConfigError(f"{path}: include cycle: {chain}")
+    raw = _read_raw(path)
+    _validate_schema(raw, path)
+    _validate_unknown_top(raw, path)
+    includes = raw.get("include", [])
+    if includes == [] or includes is None:
+        merged_base: dict = {}
+    else:
+        bad = not isinstance(includes, list) or not all(
+            isinstance(x, str) and x.strip() for x in includes
+        )
+        if bad:
+            raise ConfigError(f"{path}: `include` must be a list of non-empty strings.")
+        merged_base = {}
+        for inc in includes:
+            inc_path = (path.parent / inc).resolve() if not Path(inc).is_absolute() else Path(inc)
+            inc_raw = _load_raw_with_includes(inc_path, (*stack, real))
+            merged_base = _merge_raw(merged_base, inc_raw) if merged_base else inc_raw
+    merged = _merge_raw(merged_base, raw) if merged_base else dict(raw)
+    merged.pop("include", None)
+    # ensure schema_version is max across included+local so merged validation is meaningful
+    versions = []
+    for src in (merged_base, raw):
+        v = src.get("schema_version", 1) if isinstance(src, dict) else 1
+        if isinstance(v, int) and not isinstance(v, bool):
+            versions.append(v)
+    if versions:
+        merged["schema_version"] = max(versions)
+    return merged
+
+
+def load(path: Path) -> Project:
+    """Read and validate a `ci.toml`, or raise `ConfigError`."""
+    raw = _load_raw_with_includes(path)
+    _validate_schema(raw, path)
+    _validate_unknown_top(raw, path)
 
     project = raw.get("project")
     if not project or not isinstance(project, str):
@@ -422,7 +517,20 @@ def load(path: Path) -> Project:
 
     gates: list[Gate] = []
     seen: set[str] = set()
+    expanded_entries: list[tuple[int, dict]] = []
     for index, entry in enumerate(raw_gates):
+        where = f"{path}: gates[{index}]"
+        if not isinstance(entry, dict):
+            raise ConfigError(f"{where} is not a table.")
+        name0 = entry.get("name")
+        if not isinstance(name0, str) or not name0:
+            # let normal validation report below
+            expanded_entries.append((index, entry))
+            continue
+        for e in _expand_matrix(entry, where, name0):
+            expanded_entries.append((index, e))
+
+    for index, entry in expanded_entries:
         where = f"{path}: gates[{index}]"
         if not isinstance(entry, dict):
             raise ConfigError(f"{where} is not a table.")
@@ -573,6 +681,10 @@ def load(path: Path) -> Project:
     if not isinstance(scan, bool):
         raise ConfigError(f"{path}: `scan_dsns` must be true or false.")
 
+    cache_dir = raw.get("cache_dir", "")
+    if not isinstance(cache_dir, str):
+        raise ConfigError(f"{path}: `cache_dir` must be a string path.")
+
     # A shipped gate reads its own table out of this file, so declaring one
     # without that table is a gate that cannot start. Refused here rather than
     # at run time, and rather than being allowed to run with defaults the
@@ -610,6 +722,7 @@ def load(path: Path) -> Project:
         cost_weights=cost_weights,
         require_falsification=require_falsification,
         copy_excludes=copy_excludes,
+        cache_dir=cache_dir,
     )
 
 
@@ -755,6 +868,18 @@ def _notify(entries: object, path: Path, gate_names: set[str]) -> tuple:
                 "declared. A filter naming a gate that does not exist matches nothing, "
                 "so the notification would silently never fire."
             )
+        include = entry.get("include", [])
+        if not isinstance(include, list) or not all(isinstance(item, str) for item in include):
+            raise ConfigError(f"{where} ({name}): `include` must be an array of strings.")
+        allowed_include = ("run_dir", "report", "attest", "web")
+        unknown_include = [item for item in include if item not in allowed_include]
+        if unknown_include:
+            raise ConfigError(
+                f"{where} ({name}): unknown include {unknown_include}. Known: "
+                f"{', '.join(allowed_include)}."
+            )
+        if len(set(include)) != len(include):
+            raise ConfigError(f"{where} ({name}): `include` must not repeat values.")
         out.append(
             Target(
                 name=name,
@@ -762,6 +887,7 @@ def _notify(entries: object, path: Path, gate_names: set[str]) -> tuple:
                 token_env=token_env,
                 events=events,
                 gates=tuple(only),
+                include=tuple(include),
             )
         )
     return tuple(out)
@@ -772,6 +898,70 @@ def _string_tuple(entry: dict, key: str, where: str, name: str) -> tuple[str, ..
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         raise ConfigError(f"{where} ({name}): `{key}` must be a list of strings.")
     return tuple(value)
+
+
+def _sub(value: str, vars: dict[str, str]) -> str:
+    out = value
+    for k, v in vars.items():
+        out = out.replace("{" + k + "}", v)
+    return out
+
+
+def _sub_list(values: tuple[str, ...], vars: dict[str, str]) -> tuple[str, ...]:
+    return tuple(_sub(v, vars) for v in values)
+
+
+def _expand_matrix(entry: dict, where: str, name: str) -> list[dict]:
+    matrix = entry.get("matrix")
+    if matrix is None:
+        return [entry]
+    if not isinstance(matrix, dict) or not matrix:
+        raise ConfigError(f"{where} ({name}): `matrix` must be a non-empty table of lists.")
+    keys = sorted(matrix.keys())
+    axes: list[list[str]] = []
+    for key in keys:
+        values = matrix[key]
+        if not isinstance(values, list) or not values:
+            raise ConfigError(f"{where} ({name}): matrix `{key}` must be a non-empty list.")
+        rendered: list[str] = []
+        for v in values:
+            if isinstance(v, bool) or not isinstance(v, str | int | float):
+                raise ConfigError(
+                    f"{where} ({name}): matrix `{key}` values must be strings/numbers."
+                )
+            rendered.append(str(v))
+        axes.append(rendered)
+    # cartesian product in deterministic value order
+    combos: list[dict[str, str]] = [dict()]
+    for key, values in zip(keys, axes, strict=True):
+        nxt: list[dict[str, str]] = []
+        for combo in combos:
+            for v in values:
+                c = dict(combo)
+                c[key] = v
+                nxt.append(c)
+        combos = nxt
+    expanded: list[dict] = []
+    for combo in combos:
+        e = dict(entry)
+        e.pop("matrix", None)
+        suffix = ",".join(f"{k}={combo[k]}" for k in keys)
+        e["name"] = f"{name}[{suffix}]"
+        if isinstance(e.get("run"), str):
+            e["run"] = _sub(e["run"], combo)
+        if isinstance(e.get("proves"), str):
+            e["proves"] = _sub(e["proves"], combo)
+        if isinstance(e.get("resource"), str):
+            e["resource"] = _sub(e["resource"], combo)
+        if isinstance(e.get("touches"), list):
+            e["touches"] = [_sub(str(x), combo) for x in e["touches"]]
+        if isinstance(e.get("depends_on"), list):
+            e["depends_on"] = [_sub(str(x), combo) for x in e["depends_on"]]
+        env = e.get("env")
+        if isinstance(env, dict):
+            e["env"] = {str(k): _sub(str(v), combo) for k, v in env.items()}
+        expanded.append(e)
+    return expanded
 
 
 def _requires(entry: dict, where: str, name: str) -> tuple:
@@ -823,8 +1013,19 @@ def _requires(entry: dict, where: str, name: str) -> tuple:
                 f"a commit, not {sha!r}. A shorter prefix matches several commits, "
                 "and a requirement must name one."
             )
+        max_age = item.get("max_age_days")
+        if max_age is not None and (
+            isinstance(max_age, bool) or not isinstance(max_age, int) or max_age < 0
+        ):
+            raise ConfigError(f"{at}: `max_age_days` must be a non-negative integer.")
         out.append(
-            Requirement(repo=repo.strip(), gate=gate.strip(), sha=digest, signer=signer.strip())
+            Requirement(
+                repo=repo.strip(),
+                gate=gate.strip(),
+                sha=digest,
+                signer=signer.strip(),
+                max_age_days=max_age,
+            )
         )
     return tuple(out)
 

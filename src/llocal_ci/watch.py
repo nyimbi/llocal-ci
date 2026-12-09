@@ -20,6 +20,7 @@ Two stop conditions, both honest:
 
 from __future__ import annotations
 
+import hashlib
 import os
 import signal
 import subprocess
@@ -78,12 +79,30 @@ def has_changed(before: dict, after: dict) -> bool:
     return before != after
 
 
+def _config_hash(path: Path | None) -> str:
+    """The config's content hash, or "" when no config path is watched.
+
+    Used only to detect that the operator changed what the gates *are* while a
+    watch loop is running. A changed config is not "a new tree state to
+    measure" — it may change the commands, and re-running commands the
+    operator has not reviewed is exactly what the trust boundary exists to
+    prevent. So the watcher stops and asks for a restart.
+    """
+    if path is None or not path.is_file():
+        return ""
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
 def watch(
     argv: list[str],
     root: Path,
     *,
     interval: float = 1.0,
     excludes: frozenset[str],
+    config: Path | None = None,
     runner=None,
     sleeper=time.sleep,
 ) -> int:
@@ -94,6 +113,7 @@ def watch(
     """
     runner = runner or _run_child
     stop = {"flag": False}
+    config_hash = _config_hash(config)
 
     def _sigint(_signum, _frame):
         stop["flag"] = True
@@ -113,7 +133,7 @@ def watch(
             # in flight (an editor writing a file in chunks, a build directory
             # filling) and running now would measure half of it.
             while not stop["flag"]:
-                time.sleep(interval)
+                sleeper(interval)
                 after = snapshot(root, excludes)
                 if not has_changed(before, after):
                     before = after
@@ -127,6 +147,12 @@ def watch(
                 break
             if stop["flag"]:
                 break
+            if config is not None and _config_hash(config) != config_hash:
+                print(
+                    "config changed; restart watch after review.",
+                    file=sys.stderr,
+                )
+                return 2
             code = runner(argv)
             if code == 2:
                 return code

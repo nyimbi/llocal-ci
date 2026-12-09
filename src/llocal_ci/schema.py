@@ -24,7 +24,7 @@ from importlib.metadata import PackageNotFoundError, entry_points, version
 #: The config schema this build implements. Bumped whenever a key is added to a
 #: `[[gates]]` entry or to the top level. A config declaring a higher number
 #: than this is refused rather than run.
-SCHEMA = 14
+SCHEMA = 18
 
 #: Config keys, and the schema version that introduced them. A config using a
 #: key introduced after the version it declares is refused by name.
@@ -86,6 +86,14 @@ FEATURES: dict[str, int] = {
     # workspace's main project would have copied 18 GB seventeen times, of
     # which 16 GB is caches no gate reads.
     "copy_excludes": 14,
+    # schema 15 — notify artifact links (notify.include); schema 18 — top-level
+    # config includes. Same key name, different scope; config validation is
+    # context-aware (notify allows 15, top-level requires 18).
+    "include": 18,
+    # schema 16 — an explicit shared cache store.
+    "cache_dir": 16,
+    # schema 17 — matrix-expanded gates.
+    "matrix": 17,
     # Signing adds no config key: `--sign` is a flag, and a config at version 9
     # is honoured identically by a build that can sign and one that cannot. A
     # phantom entry here would make this table a list of things rather than a

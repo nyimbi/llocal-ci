@@ -8,6 +8,7 @@ test is a real subprocess would be a watcher nobody can pin.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 from llocal_ci.watch import (
@@ -117,10 +118,10 @@ def test_the_loop_reruns_on_a_settled_change(tmp_path):
         watch(
             ["--tier", "fast"],
             root,
-            interval=0.2,
+            interval=0.05,
             excludes=EXCLUDES,
             runner=runner,
-            sleeper=lambda _s: None,
+            sleeper=time.sleep,
         )
     except _End:
         pass
@@ -138,6 +139,43 @@ def test_a_config_error_stops_the_watch(tmp_path):
     code = watch(["--tier", "fast"], root, interval=0.2, excludes=EXCLUDES, runner=runner)
     assert code == 2
     assert len(runs) == 1  # no polling loop after a refusal
+
+
+def test_config_change_stops_watch_with_exit_2(tmp_path, capsys):
+    """Plan: config change stops the watcher and asks for a restart (exit 2)."""
+    root = _tree(tmp_path)
+    cfg = root / "ci.toml"
+    cfg.write_text("schema_version = 14\nproject='x'\n", encoding="utf-8")
+    runs: list[list[str]] = []
+
+    def runner(argv):
+        runs.append(list(argv))
+        if len(runs) == 1:
+            import threading
+
+            def mutate():
+                (root / "src" / "a.py").write_text("changed\n", encoding="utf-8")
+                cfg.write_text("schema_version = 14\nproject='changed'\n", encoding="utf-8")
+
+            t = threading.Timer(0.3, mutate)
+            t.daemon = True
+            t.start()
+            return 0
+        return 0
+
+    code = watch(
+        ["--tier", "fast"],
+        root,
+        interval=0.05,
+        excludes=EXCLUDES,
+        config=cfg,
+        runner=runner,
+        sleeper=time.sleep,
+    )
+    assert code == 2
+    assert len(runs) == 1
+    err = capsys.readouterr().err
+    assert "config changed; restart watch after review" in err
 
 
 def test_a_tree_failure_keeps_the_watch_going(tmp_path):
@@ -158,10 +196,10 @@ def test_a_tree_failure_keeps_the_watch_going(tmp_path):
         watch(
             ["--tier", "fast"],
             root,
-            interval=0.2,
+            interval=0.05,
             excludes=EXCLUDES,
             runner=runner,
-            sleeper=lambda _s: None,
+            sleeper=time.sleep,
         )
     except _End:
         pass
