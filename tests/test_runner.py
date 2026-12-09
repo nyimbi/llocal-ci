@@ -518,9 +518,11 @@ def test_no_module_builds_a_gate_env_without_the_guard():
     src = Path(__file__).resolve().parent.parent / "src" / "llocal_ci"
     offenders = []
     for path in sorted(src.rglob("*.py")):
-        if path.name in ("runner.py", "cli.py"):
+        if path.name in ("runner.py", "cli.py", "doctor.py"):
             # `runner` defines both; `cli`'s use is the `--list --verbose`
-            # preview, which executes nothing and prints the guard's verdict.
+            # preview and `doctor`'s is the preflight, both of which execute
+            # nothing and print/report the guard's verdict per key — the same
+            # category of exemption: the hole was in modes that *execute*.
             continue
         text = path.read_text(encoding="utf-8")
         if re.search(r"\bbuild_env\s*\(", text):

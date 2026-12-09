@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
-import os
 import shlex
 import subprocess
 import sys
@@ -76,12 +75,18 @@ def _list_verbose(project: Project, gates: tuple) -> int:
     The environment is printed as a diff against the allowlisted operator
     environment, not whole: a gate's env is mostly inherited and printing it
     verbatim buries the two variables the gate actually declares.
-    """
-    from . import guard, sandbox
-    from .runner import ENV_ALLOWLIST, LOADER_VARS, build_env
 
-    inherited = {k for k in (*ENV_ALLOWLIST, *LOADER_VARS) if k in os.environ}
+    The rows come from `doctor.gate_plan` — the same structured computation
+    `--doctor` turns into findings — so the preview and the preflight cannot
+    disagree about what a gate will run, what the guard will say, or what the
+    sandbox will confine.
+    """
+    from . import guard
+    from .doctor import gate_plan
+
     for gate in gates:
+        # One structured computation per gate, shared with `--doctor`.
+        plan = gate_plan(project, gate, project.source.parent if project.source else None)
         print(f"\n{gate.name}  [{gate.tier}]")
         print(f"  proves   {gate.proves or '(not stated)'}")
         print(f"  run      {gate.run}")
@@ -111,18 +116,14 @@ def _list_verbose(project: Project, gates: tuple) -> int:
             # another repository *right now*, and printing the declaration
             # without checking it is the same "declared but not applied" gap
             # `--list` exists to close for the guard and the sandbox.
-            from . import requires as requires_mod
-
-            root = project.source.parent if project.source else None
-            found = requires_mod.check(gate.requires, root=root)
             print("  requires")
-            for evidence in found:
-                print(f"  {evidence.line()}")
-            if requires_mod.unmet(found):
+            for line in plan.requires_lines:
+                print(f"  {line}")
+            if plan.requires_unmet:
                 print("  REQUIRES UNMET — this gate will FAIL when it runs")
 
-        env = build_env(project, gate.env)
-        declared = {k: v for k, v in env.items() if k not in inherited}
+        env = plan.env
+        declared = plan.declared_env
         if declared:
             print(
                 "  env      (declared and inherited-from-project; inherited operator vars omitted)"
@@ -135,20 +136,14 @@ def _list_verbose(project: Project, gates: tuple) -> int:
                 print(f"           {key}={guard._redact(declared[key])}")
 
         # The guard's verdict, before the run pays for finding out.
-        refused = []
-        for key in sorted(k for k in env if k.endswith(("_URL", "_DSN", "_CONN", "_URI"))):
-            try:
-                guard.guard_dsn(key, env[key], project=project.project)
-            except guard.GuardError as exc:
-                refused.append(str(exc))
-        if refused:
+        if plan.guard_refusals:
             print("  GUARD    REFUSES:")
-            for line in refused:
+            for line in plan.guard_refusals:
                 print(f"           {line}")
         elif any(k in env for k in ("DATABASE_URL", "REDIS_URL")):
             print("  guard    passes")
 
-        confinement = sandbox.plan(gate, path.parent if (path := project.source) else None)
+        confinement = plan.confinement
         if gate.denies:
             state = "confined" if confinement.confined else "NOT CONFINED"
             print(f"  denies   {', '.join(gate.denies)} ({state})")
@@ -160,9 +155,7 @@ def _list_verbose(project: Project, gates: tuple) -> int:
         # claim that does not match the command is a green light labelled with a
         # different light's purpose. Checked against the *resolved* command, so
         # a `uses` gate is read through what it will actually run.
-        from . import contract
-
-        for finding in contract.findings(gate):
+        for finding in plan.contract:
             print(f"  PROVES   {finding}")
     print()
     return 0
@@ -247,6 +240,27 @@ _NOTES: dict[str, str] = {
     "--schema": (
         "Answers before the config is read, because 'what does this build support' "
         "must be answerable on a tree whose config this build refuses."
+    ),
+    "--capabilities": (
+        "The same question in one machine-readable document: version, schema, exit "
+        "codes, result states, tiers, needs, denies, shipped gates, and the "
+        "recommended agent loop. `--json` emits it as a document (`kind` and "
+        "`exit_code` included); `--events` is refused, like every other question-"
+        "answering mode. Read before the config, so it works on a tree this build "
+        "refuses."
+    ),
+    "--doctor": (
+        "Validates before the run pays for finding out: config keys, touches that "
+        "match nothing, falsify proofs that cannot be applied, commands naming "
+        "missing paths, guards that will refuse, capabilities that are down, and "
+        "what the sandbox will and will not confine. Runs no gate command and needs "
+        "no trust acknowledgement. `--json` emits a findings document; errors exit "
+        "2, warnings exit 0 — unless `--strict`."
+    ),
+    "--strict": (
+        "With `--doctor`: warnings exit 2 as well. Off by default, because a "
+        "heuristic that fails the build is a heuristic the operator will learn to "
+        "ignore; the flag is the opt-in to holding the tree to the advisories."
     ),
     "--health": (
         "Scores each gate on its own history and names the reason for the number. "
@@ -611,6 +625,27 @@ def _parser() -> argparse.ArgumentParser:
         "--schema",
         action="store_true",
         help="print the config schema this build implements, and the gates it ships",
+    )
+    groups["Inspect"].add_argument(
+        "--capabilities",
+        action="store_true",
+        help=(
+            "print what this build can do — exit codes, result states, tiers, "
+            "shipped gates, agent commands — as text or, with --json, as a document"
+        ),
+    )
+    groups["Inspect"].add_argument(
+        "--doctor",
+        action="store_true",
+        help=(
+            "validate config, touches, falsify proofs, guards, and sandbox readiness "
+            "without running gates; --json emits a findings document"
+        ),
+    )
+    groups["Inspect"].add_argument(
+        "--strict",
+        action="store_true",
+        help="with --doctor: warnings become exit 2 (errors always are)",
     )
     groups["Run"].add_argument("--run-dir", default=None, help="where gate logs are written")
     groups["Run"].add_argument(
@@ -991,6 +1026,8 @@ def main(argv: list[str] | None = None) -> int:
         name
         for name in (
             "schema",
+            "capabilities",
+            "doctor",
             "clusters",
             "list",
             "coverage",
@@ -1028,10 +1065,22 @@ def main(argv: list[str] | None = None) -> int:
     # ordinary run.
     if args.sign:
         inspection.append("sign")
-    if inspection and (args.json or args.events):
-        flag = "--json" if args.json else "--events"
+    # A mode in this set emits its *own* JSON document (`kind` + `exit_code`),
+    # so `--json` is a claim it honours rather than a run output it drops. The
+    # set grows only when a mode's document schema is implemented and tested;
+    # every other inspection mode keeps refusing `--json`.
+    json_doc_modes = {"capabilities", "doctor"}
+    if inspection and args.events:
         print(
-            f"{flag} cannot be combined with --{inspection[0]}: that mode answers a "
+            f"--events cannot be combined with --{inspection[0]}: that mode answers a "
+            "question about the config or the recorded runs and exits, so there is "
+            "no run to stream. Ask for one or the other.",
+            file=sys.stderr,
+        )
+        return 2
+    if inspection and args.json and not set(inspection) <= json_doc_modes:
+        print(
+            f"--json cannot be combined with --{inspection[0]}: that mode answers a "
             "question about the config or the recorded runs and exits, so there is "
             "no run to emit. Ask for one or the other.",
             file=sys.stderr,
@@ -1061,6 +1110,24 @@ def main(argv: list[str] | None = None) -> int:
         for key, needed in sorted(schema.FEATURES.items(), key=lambda kv: (kv[1], kv[0])):
             print(f"  {needed}  {key}")
         print(f"shipped gates: {', '.join(sorted(LIBRARY)) or '(none)'}")
+        print(
+            "bump rule: a new ci.toml key bumps schema.SCHEMA and is added to "
+            "schema.FEATURES in the same commit."
+        )
+        return 0
+
+    if args.capabilities:
+        # Before the config is read, like `--schema`: the question "what can this
+        # build do" must be answerable on a tree whose config it refuses.
+        from .capabilities import document, render
+
+        doc = document()
+        if args.json:
+            import json as _json
+
+            print(_json.dumps(doc, indent=2, sort_keys=False))
+        else:
+            print(render(doc))
         return 0
 
     path = Path(args.config).resolve()
@@ -1234,6 +1301,7 @@ def main(argv: list[str] | None = None) -> int:
         or args.attribute is not None
         or args.timeouts
         or args.blame
+        or args.doctor
         # `--serve` only reads the run directory and serves it; it executes
         # nothing. `--serve-live` is deliberately *not* here: it runs the
         # project's gates, so it goes through the trust check like any other
@@ -1294,6 +1362,25 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             if not known:
                 trust.acknowledge(run_dir, project)
+
+    if args.doctor:
+        # After config load/selection, before the trust boundary: doctor runs no
+        # gate command, so it neither executes nor needs acknowledgement of
+        # declared commands. `--touches`/`--only`/`--tier` selection was applied
+        # above, so the checks are scoped to what will run.
+        from . import doctor as doctor_mod
+
+        findings = doctor_mod.collect(project, path, gates)
+        if args.json:
+            print(
+                json.dumps(
+                    doctor_mod.document(project, path, gates, findings, strict=args.strict),
+                    indent=2,
+                )
+            )
+        else:
+            print(doctor_mod.render(project, path, gates, findings))
+        return doctor_mod.exit_code(findings, strict=args.strict)
 
     if args.attribute is not None:
         from .attribute import (

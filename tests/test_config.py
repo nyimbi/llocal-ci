@@ -386,5 +386,56 @@ def test_copy_excludes_needs_the_schema_that_introduced_it(tmp_path):
     of these tests appended the key to a schema-13 fixture and the loader
     refused it, which is the branch working. Pinned here so it stays working.
     """
-    with pytest.raises(ConfigError, match="needs schema_version 14"):
+    with pytest.raises(ConfigError, match="needs schema_version >= 14"):
         load(_write(tmp_path, _with_top_level(GOOD, 'copy_excludes = ["data"]')))
+
+
+def test_an_unknown_top_level_key_suggests_the_close_one(tmp_path):
+    """`tmeout`-shaped typos are the failure mode `difflib` was born for: the
+    error names every known key, and the suggestion connects the typo to the
+    key it was reaching for. Still a refusal — a suggestion is not an accept."""
+    from llocal_ci.config import ConfigError, load
+
+    body = _with_top_level(GOOD, 'project_name = "typo"')
+    with pytest.raises(ConfigError) as exc:
+        load(_write(tmp_path, body))
+    message = str(exc.value)
+    assert "unknown key(s) 'project_name'" in message
+    assert "did you mean 'project'?" in message
+
+
+def test_a_nonsense_key_gets_no_suggestion(tmp_path):
+    """A wrong suggestion is worse than none: it reads as a claim the tool
+    verified something it did not. Cutoff 0.6 keeps it out."""
+    from llocal_ci.config import ConfigError, load
+
+    with pytest.raises(ConfigError) as exc:
+        load(_write(tmp_path, _with_top_level(GOOD, "xyzzy_plugh = 1")))
+    assert "did you mean" not in str(exc.value)
+
+
+def test_an_unknown_gate_key_suggests_the_close_one(tmp_path):
+    from llocal_ci.config import ConfigError, load
+
+    body = GOOD.replace('run = "ruff check ."', 'run = "ruff check ."\ntmeout = 5')
+    with pytest.raises(ConfigError) as exc:
+        load(_write(tmp_path, body))
+    assert "did you mean 'timeout'?" in str(exc.value)
+
+
+def test_the_future_key_refusal_names_key_required_declared_and_supported(tmp_path):
+    """The four numbers an operator needs to decide between bumping the
+    declaration and updating the tool."""
+    from llocal_ci.config import ConfigError, load
+
+    body = (
+        'project = "d"\nschema_version = 1\n[[gates]]\nname = "g"\nrun = "true"\n'
+        'tier = "fast"\ndenies = ["network"]\n'
+    )
+    with pytest.raises(ConfigError) as exc:
+        load(_write(tmp_path, body))
+    message = str(exc.value)
+    assert "denies" in message
+    assert ">= 3" in message
+    assert "declares 1" in message
+    assert "supports" in message

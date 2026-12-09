@@ -101,7 +101,7 @@ Dependency edges: P0-D1 -> P2-I1/I3 (shared finding model); P0-A1 independent; P
 
 ## 4. Work packages (implementation-grade)
 
-### P0-C1 — Repo-local contributor/agent guidance
+### P0-C1: Repo-local contributor/agent guidance
 **Files:** `AGENTS.md` (new), optional `CONTRIBUTING.md`; update links from `llms.txt` only if needed.
 **Content (must include):**
 - Commands: `uv run pytest -q`, `uv run pytest -vxs tests`, `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `uv run llocal-ci --tier fast`.
@@ -112,7 +112,7 @@ Dependency edges: P0-D1 -> P2-I1/I3 (shared finding model); P0-A1 independent; P
 - **Agent loop rules (for Claude/Codex/OpenCode/Pi/agentic coding):** inspect before trust (`--list --verbose`, `--schema`); iterate with `llocal-ci --tier fast --fail-fast --json` (or `--only`); branch on exit code (1=fix code, 2=fix config/proof, 3=fix env/selection); never treat SKIP/CACHED/FLAKY/UNSTABLE as PASS; use `--no-cache` only when fresh evidence is required; do not auto-`--trust` without reviewing command changes.
 **Acceptance:** docs-qa passes; instructions do not conflict with `pyproject.toml`/`ci.toml`; includes agent loop rules.
 
-### P0-C2 — Config/schema ergonomics
+### P0-C2: Config/schema ergonomics
 **Files:** `config.py`, `schema.py`, `cli.py` (help/schema text), `tests/test_config.py`, `tests/test_schema.py`.
 **Algorithm/behavior:**
 - In config key validation, when encountering unknown key `k`:
@@ -127,7 +127,7 @@ Dependency edges: P0-D1 -> P2-I1/I3 (shared finding model); P0-A1 independent; P
 - future key reports required version/tool support.
 - schema output contains bump rule.
 
-### P0-D1 — Doctor / preflight mode
+### P0-D1: Doctor / preflight mode
 **Files:** `cli.py`, new `src/llocal_ci/doctor.py`, `tests/test_doctor.py` (plus small refactors in `cli.py` to reuse verbose planning).
 **CLI:**
 - Add `--doctor` (`action="store_true"`) in `Inspect` group with note: “validate config/tree/machine readiness without running gates”.
@@ -146,13 +146,13 @@ class Finding:
     detail: dict[str, object] = field(default_factory=dict)
 ```
 **Checks (in order):**
-1. Config load/resolve (`config.load`, and `cli._resolve_uses(project, config_path)` — the `uses`-resolution helper lives in `cli.py`, not `config.py`) — errors from these are `error`.
-2. Gate selection (`project.tier(expression)` — there is no `select_tier` function; the API is the `Project.tier` method in `config.py`, honoring `--only`/`--touches`) — empty selection => `warning` (`exit 3` not used; doctor is a diagnostic mode).
+1. Config load/resolve (`config.load`, and `cli._resolve_uses(project, config_path)`; the `uses`-resolution helper lives in `cli.py`, not `config.py`); errors from these are `error`.
+2. Gate selection (`project.tier(expression)`; there is no `select_tier` function; the API is the `Project.tier` method in `config.py`, honoring `--only`/`--touches`); empty selection => `warning` (`exit 3` not used; doctor is a diagnostic mode).
 3. Per gate:
    - `contract.findings(gate)` => `warning` code `contract.proves`.
-   - `coverage.undeclared_inputs(project.gates)` — signature takes the whole project-gate tuple and returns `list[Undeclared]`, not a per-gate call; call once per project and filter findings to this gate => `warning` `touches.undeclared_input` (advisory; same evidence as coverage).
+   - `coverage.undeclared_inputs(project.gates)`: signature takes the whole project-gate tuple and returns `list[Undeclared]`, not a per-gate call; call once per project and filter findings to this gate => `warning` `touches.undeclared_input` (advisory; same evidence as coverage).
    - touches globs: for each pattern in `gate.touches`, `glob.glob(root/pattern, recursive=True)` filtered to files; zero total matches => `warning` `touches.no_match`.
-   - falsify: if present, target file exists and contains `find` exactly once? (`count == 1` required for safe mutation) else `error` `falsify.target_missing`/`falsify.not_unique`; `replace` != `find` — config validates only that `falsify` is a string->string table; it does *not* check `find != replace`, so this is a new doctor check (`error` `falsify.noop_mutation`), not a duplicate of a load-time check.
+   - falsify: if present, target file exists and contains `find` exactly once? (`count == 1` required for safe mutation) else `error` `falsify.target_missing`/`falsify.not_unique`; `replace` != `find`: config validates only that `falsify` is a string->string table; it does *not* check `find != replace`, so this is a new doctor check (`error` `falsify.noop_mutation`), not a duplicate of a load-time check.
    - command path hints (conservative): tokenise `shlex.split` best-effort; ignore on parse failure. For tokens that look like repo-relative paths (`./*`, `src/*`, `tests/*`, `scripts/*`, `*.py`, `*.sh`, `*.toml`) and contain no shell glob chars, if path missing => `warning` `command.missing_path`.
    - needs probe via `registry.decide` (or probe directly) => `note`/`warning` `needs.unavailable` with reason; not an error.
    - guard DSN check via existing guard logic (`_list_verbose` logic) => `error` `guard.refused` for refusal, `note` for pass.
@@ -175,7 +175,7 @@ class Finding:
 - `--json` document has `kind/exit_code`; `--events` refused.
 - does not execute subprocess gate commands (monkeypatch subprocess.run to fail if called).
 
-### P0-D2 — Explain / provenance mode
+### P0-D2: Explain / provenance mode
 **Files:** `cli.py`, new `src/llocal_ci/explain.py`, `tests/test_explain.py`.
 **CLI (fixed, no ambiguity):**
 - `--explain` (`action="store_true"`) in `Inspect` group. No positional gate argument.
@@ -202,7 +202,7 @@ class Finding:
 **Exit:** `0` when explanation produced; `2` bad args/missing named gate/run-id; `3` no recorded runs and no planned context? (prefer `2` for explicit missing run-id, `3` for no history when default latest absent but planned fallback may exist).
 **Tests:** recorded manifest with CACHED/FLAKY/UNSTABLE/SKIP/QUARANTINED/contract breach renders correct why; planned mode does not execute commands; JSON/exit_code.
 
-### P0-A1 — Agent capabilities / discovery JSON
+### P0-A1: Agent capabilities / discovery JSON
 **Motivation.** Agentic coding tools (Claude/Codex/OpenCode/Pi/custom agents) need a stable, machine-readable description of what this llocal-ci build can do without scraping help text.
 
 **Design.**
@@ -221,13 +221,13 @@ class Finding:
  "features":{...schema.FEATURES...},
  "agent_commands":{"inspect":"llocal-ci --list --verbose","fast":"llocal-ci --tier fast --fail-fast --json","select":"llocal-ci --touches <base> --json","explain":"llocal-ci --explain --json"}}
 ```
-- Values must come from code constants (`schema.SCHEMA/FEATURES/SHIPPED_GATES`, `config.TIERS/NEEDS/DENIES`, `runner.Run` exit constants) — no duplicated literals.
+- Values must come from code constants (`schema.SCHEMA/FEATURES/SHIPPED_GATES`, `config.TIERS/NEEDS/DENIES`, `runner.Run` exit constants): no duplicated literals.
 - No config required (works before config load, like `--schema`); if config present may optionally include project name but not required.
 **CLI dispatch (fixed):** handle like `--schema`: after JSON-refusal block is passed (exempted) and before config load. Do not require `ci.toml`.
 **Files:** `cli.py`, `tests/test_capabilities.py` (or `test_schema.py`), `README.md`, `llms.txt`.
 **Tests:** `--capabilities --json` returns exit 0 and required keys; values match constants; works in dir with no `ci.toml`; `--events` refused; no config read.
 
-### P1-E1 — JUnit / SARIF export
+### P1-E1: JUnit / SARIF export
 **Files:** `cli.py`, new `src/llocal_ci/export.py`, `tests/test_export.py`, `README.md`, `llms.txt`.
 **CLI:**
 - `--junit [PATH]` (`nargs="?" const="-"`) and `--sarif [PATH]` in `Output` group.
@@ -259,7 +259,7 @@ class Finding:
 **Implementation:** build from manifest dict via `history` helpers, `report._tail`/`report._resolve_log`, and `runner.redact_log` (it lives in `runner.py`; `report.py` imports it).
 **Tests:** parse XML with `xml.etree.ElementTree`; validate SARIF required keys present; status mapping cases; redaction applied; missing run => exit 2.
 
-### P1-E2 — Trend / regression summary
+### P1-E2: Trend / regression summary
 **Files:** `cli.py`, new `src/llocal_ci/trend.py` (or extend `history.py` with pure functions), `tests/test_trend.py`.
 **CLI:** `--trend` (`action="store_true"`) in `Inspect` group, `--since <value>` default `last-green` where value is `last-green`, a positive integer N (runs), or a run id. `--json` supported; `--events` refused.
 **Dispatch:** before config load (read-only history mode, like `--history/--clusters`); uses `--run-dir` or default `.ci-runs` beside config path resolution without parsing config.
@@ -272,7 +272,7 @@ class Finding:
 **JSON:** `kind, exit_code, window, gates:[{name,rate_a,rate_b,delta,...}], regressions:[...]`.
 **Tests:** fixture manifests produce deterministic deltas; no-history exits 3.
 
-### P1-E3 — Notify artifact links
+### P1-E3: Notify artifact links
 **Files:** `config.py`, `schema.py`, `notify.py`, `cli.py`, `tests/test_notify.py`, `tests/test_config.py`.
 **Schema change (required):** add optional notify key `include` (list of strings from allowed set `{"run_dir","report","attest","web"}`) in `NOTIFY_KEYS`; bump `schema.SCHEMA` by +1 and add `include` to `FEATURES`. Backward compatible (missing => default empty).
 **Config validation:** `include` must be list of unique known values.
@@ -280,7 +280,7 @@ class Finding:
 **CLI wiring:** when `--notify` used with `--report`/`--attest`/`--serve-live`, pass generated paths/URL.
 **Tests:** old config loads; unknown include value errors; payload contains paths; no token leakage.
 
-### P1-A2 — ci.toml JSON Schema + stable output schema docs
+### P1-A2: ci.toml JSON Schema + stable output schema docs
 **Motivation.** Agentic coding tools generate/validate config and parse outputs reliably when schemas are explicit.
 
 **Design.**
@@ -292,7 +292,7 @@ class Finding:
 **Tests:** test loads schema JSON and asserts enum sets equal code constants; validates sample config shape (minimal stdlib/json checks, no jsonschema dep).
 **Acceptance:** schema files stay in sync via test; agents can use them for config generation/validation.
 
-### P2-I1 — Touches/input-truth hardening
+### P2-I1: Touches/input-truth hardening
 **Files:** `coverage.py` (or `doctor.py`), `cli.py`, `tests/test_coverage.py`, `tests/test_doctor.py`.
 **Algorithm (conservative):**
 - Reuse `coverage.undeclared_inputs()` as-is.
@@ -307,7 +307,7 @@ class Finding:
 - Surface in doctor as warnings (`touches.command_ref`, `touches.no_match`). Do not change run exit behavior by default.
 **Tests:** detects `uv run python scripts/ci_register.py` when touches omit scripts; ignores URLs/flags; no-match glob warns.
 
-### P2-I2 — `cache_on_observed` safety
+### P2-I2: `cache_on_observed` safety
 **Motivation.** `cache_on_observed` can serve a green result for a tree that would fail if a gate reads a file only on the failing branch (documented hazard in `cache.py`/README).
 
 **Verified current mechanism (must preserve):**
@@ -319,7 +319,7 @@ class Finding:
 - Preserve existing rule: no traced observation => no observed-cache hit/store. Never use SNAPSHOT/NONE as read evidence.
 - Make reason explicit in result detail when `cache_on_observed` is set but no usable trace exists: `observed cache unavailable: no traced read record (run --observe)`.
 - Add additive manifest/result fields: `observed_reads_count` (int, default 0), `observed_reads_digest` (str, default `""`) = sha256 of sorted observed read paths (or "" when none). This records what was keyed.
-- In `cache.store`/entry metadata (if extended), store `observed_paths_digest` for observed-keyed entries; on lookup require it matches current observed paths digest (same as key inputs) — defense in depth.
+- In `cache.store`/entry metadata (if extended), store `observed_paths_digest` for observed-keyed entries; on lookup require it matches current observed paths digest (same as key inputs): defense in depth.
 - Doctor warning `cache.observed_hazard` when `cache_on_observed=true`: "observed-cache is opt-in; safe only when read set is stable across pass/fail branches; requires traced --observe record." Severity warning.
 - Optional hardening (same slice): invalidate recorded observed trace when gate's command/env/touches fingerprint changes (store fingerprint alongside observe record). If not implemented, doctor warns "trace may be stale". Implementer should choose the stale-fingerprint hardening if low-risk; otherwise warn.
 **Tests:**
@@ -329,14 +329,14 @@ class Finding:
 - snapshot-only observation (can_see_reads false) is ignored.
 - old manifests without new fields still load.
 
-### P2-I3 — Observe drift surfacing
+### P2-I3: Observe drift surfacing
 **Files:** `doctor.py`, `history.py` (or `observe.py`), `cli.py`, `tests/test_observe.py`/`test_doctor.py`.
 **Design:**
 - **Reuse the existing record, do not add a second path.** `observe.record()` already persists per-gate observations to `<run_dir>/observed.json` (`gate/method/reads/writes/why`), replacing the previous record, and `observe.load_recorded(run_dir)` reads them back. A separate `<run_dir>/observe/<gate>.json` would create two truth sources. Doctor reads via `load_recorded` and runs `observe.discrepancies()` (the function is named `discrepancies`, not `compare`) to compare declared touches to observed reads/writes: report undeclared reads/writes as warnings.
 - If no observe data, emit no finding.
 - Label finding with run_id/timestamp.
 
-### P3-X1 — Shared content-addressed cache
+### P3-X1: Shared content-addressed cache
 **Files:** `cache.py`, `cli.py`, `config.py`, `schema.py`, `runner.py`, `tests/test_cache.py`.
 **CLI/config:** `--cache-dir PATH` (CLI) overrides default; optional config key `[cache] dir = "..."` or top-level `cache_dir` requires schema bump (prefer one key: top-level `cache_dir` string, schema bump + FEATURES + TOP_KEYS). Env interpolation not required.
 **CAS layout (fixed):**
@@ -352,7 +352,7 @@ class Finding:
 **No behavior change:** CACHED remains CACHED; manifest records `cached_from` and `cache_source`.
 **Prune:** `--cache-prune --cache-dir ... --max-age-days N` (optional; if added, explicit mode). v1 can omit prune.
 
-### P3-X2 — Timeout/adaptive policy ergonomics
+### P3-X2: Timeout/adaptive policy ergonomics
 **Files:** `runner.py`, `history.py`, `cli.py`, `doctor.py`, `config.py/schema.py` (only if config keys added), tests.
 **v1 (no schema bump):** improve reporting only.
 - In `--json` run output / manifest, add additive `timeout_source` and `timeout_seconds` per gate result (or run metadata). Need to capture from runner decision point.
@@ -360,7 +360,7 @@ class Finding:
 - `doctor` warns when gate has >=10 samples and p99*1.5 > default but adaptive not enabled (advisory).
 **v2 (schema bump, optional):** `timeout_max_seconds` / `timeout_min_seconds` per gate. Not required in v1.
 
-### P4-X3 — Richer cross-repo requires
+### P4-X3: Richer cross-repo requires
 **Files:** `requires.py`, `config.py`, `schema.py`, `cli.py`, `runner.py`, tests.
 **Schema bump:** extend requirement allowed keys (currently `repo,gate,sha,signer`) with `max_age_days` (int >=0) and/or `require_signed` (bool) only if needed. Prefer `max_age_days` and existing `signer`.
 **Validation:** `max_age_days` int; `sha` min length unchanged.
@@ -372,7 +372,7 @@ class Finding:
 **No opt-out for stale in v1.**
 **Tests:** stale fails; fresh passes; backward compat for existing requires.
 
-### P4-X4 — Sandbox parity & honesty
+### P4-X4: Sandbox parity & honesty
 **Files:** `sandbox.py`, `cli.py`, `tests/test_sandbox.py`.
 **Backend order (fixed):**
 - macOS: `sandbox-exec` (existing).
@@ -381,10 +381,10 @@ class Finding:
 **Improvements:**
 - include backend name in `Plan` detail/reason (`confined: sandbox-exec profile` / `confined: bwrap --unshare-net`).
 - doctor/list-verbose show backend.
-- optional detection of `unshare`/`systemd-run` for reporting only (`available but not used`) — no enforcement claim.
+- optional detection of `unshare`/`systemd-run` for reporting only (`available but not used`): no enforcement claim.
 **Do not:** claim landlock/seccomp enforcement unless implemented and tested.
 
-### P4-X5 — Gate-plugin ergonomics / harness
+### P4-X5: Gate-plugin ergonomics / harness
 **Files:** `docs/plugins.md` (or `docs/gates.md`), `src/llocal_ci/testing.py` (small helpers, optional), `tests/test_plugin_harness.py`.
 **Contract (document):**
 - entry point group: `llocal_ci.gates`, name = `uses` id, value = importable module.
@@ -503,7 +503,7 @@ uv run llocal-ci --tier fast
 
 - **SARIF 2.1.0** (OASIS): use minimal compliant structure (`version`, `$schema`, `runs[].tool.driver`, `results[]` with `ruleId/level/message/locations` as available). Do not invent locations. Source: OASIS SARIF 2.1.0 spec / Microsoft SARIF tutorials.
 - **JUnit XML**: Jenkins/xUnit-compatible shape (`testsuites/testsuite/testcase/failure/error/skipped/system-out/properties`). Map non-standard states via properties + explicit messages (no silent collapse). Sources: Jenkins JUnit/XUnit conventions, pytest junitxml behavior.
-- **Config typo suggestion**: `difflib.get_close_matches` (stdlib, Ratcliff/Obershelp similarity) with `cutoff=0.6, n=3` — deterministic, no deps.
+- **Config typo suggestion**: `difflib.get_close_matches` (stdlib, Ratcliff/Obershelp similarity) with `cutoff=0.6, n=3`: deterministic, no deps.
 - **Atomic CAS/cache writes**: temp-file + fsync + atomic rename (`os.replace`) prevents partial JSON on crash; content-addressed names by SHA-256.
 - **Sandboxing**: prefer kernel-enforced bwrap network namespace on Linux when present; report unconfined otherwise. Do not claim seccomp/landlock enforcement without real implementation.
 - **Selection/input truth**: conservative static path tokenization + observed-trace evidence (strace/dtruss when available) + snapshot drift; advisory before enforcement to avoid false positives.
@@ -514,7 +514,7 @@ uv run llocal-ci --tier fast
 
 Order rationale: discovery/preflight first (agent value), then debug/plan/interop, then correctness hardening before shared cache, then watch/graph ergonomics, then low-risk observability/cache, then schema-heavy ecosystem work.
 
-### Slice A (first PR) — no run semantics change
+### Slice A (first PR): no run semantics change
 1. **P0-C1**: add `AGENTS.md` (commands/style/invariants/schema checklist + agent loop rules for Claude/Codex/OpenCode/Pi).
 2. **P0-C2**: edit `config.py`/`schema.py` error messages + `difflib.get_close_matches`; update `tests/test_config.py`/`tests/test_schema.py`; update `--schema` text in `cli.py`.
 3. **P0-A1**: add `--capabilities --json` (machine-readable tool/schema/exit-code/result-state contract from code constants); add `tests/test_capabilities.py`; docs/llms update.
@@ -584,7 +584,7 @@ This revision was checked against: `cli.py` (arg groups, JSON refusal block, dis
 
 Research basis: primary docs for Dagger/Earthly/Turborepo/Nx/Taskfile/GitLab runner, plus secondary act/lefthook/just references. Goal: close agent/monorepo UX gaps without abandoning evidence-first determinism.
 
-### P1-B1 — Dry-run execution plan JSON (`--plan --json`)
+### P1-B1: Dry-run execution plan JSON (`--plan --json`)
 **CLI:** `--plan` (`action="store_true"`) in Inspect group. Supports `--json` (document `kind:"plan"`, `exit_code`); `--events` refused. No gate execution, no trust-gated command execution.
 **Plan document (fixed fields):**
 ```json
@@ -599,23 +599,23 @@ Research basis: primary docs for Dagger/Earthly/Turborepo/Nx/Taskfile/GitLab run
 **Exit:** 0 plan produced; 2 config/selection/guard-resolution error; 3 empty selection.
 **Files:** `cli.py`, `plan.py` (new), `tests/test_plan.py`, README/llms.
 
-### P1-B2 — Inspection JSON coverage
+### P1-B2: Inspection JSON coverage
 **CLI:** add `--json` support for read-only inspection modes: `--list`, `--history`, `--health`, `--coverage`, `--timeouts`, `--cost`, `--clusters`, `--order`. `--events` refused.
 **Behavior:** each mode emits one JSON document with `kind` (`list|history|health|coverage|timeouts|cost|clusters|order`) and `exit_code` matching process exit; human output unchanged without `--json`.
 **Implementation:** factor existing mode renderers into data+render functions (same as D1 refactor); JSON uses data shape.
 **Files:** `cli.py` plus relevant modules (`history.py`, `cost.py`, `coverage.py`, `critical.py` as needed), tests per mode.
 
-### P1-B3 — `--changed` / `--staged` selectors
+### P1-B3: `--changed` / `--staged` selectors
 **CLI:** `--changed` (`action="store_true"`) and `--staged` (`action="store_true"`) in Run group. Mutually exclusive with each other and with `--touches` (exit 2 if combined).
 **Semantics (fixed):**
 - `--changed`: `git diff --name-only --diff-filter=ACMR HEAD` union `git ls-files --others --exclude-standard` (dedup/sort). Includes unstaged + untracked; does not require a base ref.
 - `--staged`: `git diff --name-only --cached --diff-filter=ACMR`.
-- Return `None` when git command fails / not a git repo (unknown) — caller must refuse with exit 2 ("cannot determine changed files").
+- Return `None` when git command fails / not a git repo (unknown): caller must refuse with exit 2 ("cannot determine changed files").
 - Feed resulting file list through existing `select._matches`/`globs.matches` logic; do not create a second matcher. Factor a helper `select_gates(gates, files) -> tuple[Gate,...]` used by both `affected()` and new selectors.
 **Exit:** unknown file set => 2. Known empty set => selection may be empty (normal exit 3).
 **Files:** `select.py` (add `changed_worktree_files(root)`, `staged_files(root)`, `select_gates(gates, files)`), `cli.py`, tests.
 
-### P2-G1 — Affected propagation (`--affected direct|deps`)
+### P2-G1: Affected propagation (`--affected direct|deps`)
 **CLI:** `--affected` choices `direct|deps` (default `direct`). Applies only when selection came from diff/touches/changed/staged.
 **Algorithm (fixed):**
 ```python
@@ -633,7 +633,7 @@ def with_dependents(declared: tuple[Gate,...], selected: tuple[Gate,...]) -> tup
 Deterministic (declaration order preserved), no duplicates. Combined with existing `with_dependencies` (includes prerequisites) as needed: when diff-selecting, compute `direct = affected_by_files`; then `selected = with_dependents(declared, direct)` if deps mode; then `selected = with_dependencies(declared, selected)` to ensure prerequisites present.
 **Files:** `select.py` or `schedule.py` (`with_dependents`), `cli.py`, tests.
 
-### P2-G2 — Watch mode (`--watch`)
+### P2-G2: Watch mode (`--watch`)
 **CLI:** `--watch` (`action="store_true"`) in Run group. `--interval` float seconds default `1.0`, min `0.2`. Compatible with `--tier/--only/--changed/--staged/--touches/--affected/--json/--events/--fail-fast/--jobs/--no-cache`.
 **Behavior (fixed):**
 - initial run immediately (normal run semantics).
@@ -645,19 +645,19 @@ Deterministic (declaration order preserved), no duplicates. Combined with existi
 **Safety:** no gate execution without existing trust/guard checks; trust is checked once at startup and again if config hash changes on reload? (v1: check at startup only; if config file mtime/hash changes, stop with exit 2 and message "config changed; restart watch after review").
 **Files:** `watch.py` (new), `cli.py`, tests.
 
-### P2-G3 — Graph export (`--graph json|dot`)
+### P2-G3: Graph export (`--graph json|dot`)
 **CLI:** `--graph` choices `json|dot` in Output group; uses current selection. Read-only, no execution.
 **JSON:** `{"kind":"graph","exit_code":0,"gates":[...],"nodes":[{"name","tier","resource","depends_on","wave","critical_path":bool}],"edges":[{"from","to","type":"depends_on"}]}`
 **DOT:** `digraph llocal_ci { ... }`; deterministic node/edge order (declaration order). Escape labels/IDs. Mark critical path nodes with `color="red"` / `penwidth=2` (if critical path computed).
 **Files:** `graph.py` (new), `cli.py`, `tests/test_graph.py`.
 
-### P3-G4 — Matrix gates (schema bump)
+### P3-G4: Matrix gates (schema bump)
 **Config:** gate field `matrix` (table of string -> list[string|int|bool], non-empty). Expansion creates gates named `<name>[<k>=<v>,...]` in deterministic lexicographic key order and cartesian-product value order.
 **Substitution:** replace exact `{key}` tokens in `run`, `proves`, `resource`, `touches[]`, `depends_on[]`, and gate `env` values. Unknown `{...}` tokens left untouched; unknown matrix key reference is config error.
 **Schema:** bump SCHEMA/FEATURES; add `matrix` to `GATE_KEYS`; validate no duplicate expanded names, empty matrix, or conflicting generated names.
 **Trust:** hash over fully resolved expanded gates (post-substitution).
 
-### P3-G5 — Config includes (schema bump)
+### P3-G5: Config includes (schema bump)
 **Config:** top-level `include = ["path.toml", ...]` resolved relative to the including file.
 **Merge (deterministic):**
 - load includes in order, recursively (forbid cycles).

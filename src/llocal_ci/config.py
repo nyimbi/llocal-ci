@@ -321,6 +321,29 @@ class ConfigError(Exception):
         return self.reason
 
 
+def _suggest(key: str, allowed: frozenset[str] | set[str]) -> str:
+    """A `(did you mean 'x'?)` suffix for an unknown key, or `""`.
+
+    The unknown-key error already names every key this build knows; what it
+    does not do is connect the typo to the key it was reaching for. Ratcliff/
+    Obershelp via the stdlib `difflib` does that deterministically, and the
+    cutoff is set so a nonsense key gets no suggestion rather than a wrong
+    one — a wrong suggestion is worse than none, because it reads as a claim
+    the tool verified something it did not.
+    """
+    import difflib
+
+    close = difflib.get_close_matches(key, sorted(allowed), n=3, cutoff=0.6)
+    if not close:
+        return ""
+    named = (
+        ", ".join(repr(c) for c in close[:1])
+        if len(close) == 1
+        else ", ".join(repr(c) for c in close)
+    )
+    return f" (did you mean {named}?)"
+
+
 def _validate_schema(raw: dict, path: Path) -> None:
     """Refuse a config that uses a key this build does not implement.
 
@@ -353,8 +376,9 @@ def _validate_schema(raw: dict, path: Path) -> None:
             if needed is not None and needed > declared:
                 raise ConfigError(
                     f"{path}: {where} uses `{key}`, which needs schema_version "
-                    f"{needed} (declared {declared}). A declaration this build "
-                    "cannot honour would be dropped without saying so."
+                    f">= {needed} (the config declares {declared}; this build "
+                    f"supports {SCHEMA}). A declaration this build cannot honour "
+                    "would be dropped without saying so."
                 )
 
     check(raw.keys(), "the config")
@@ -376,8 +400,9 @@ def load(path: Path) -> Project:
 
     unknown_top = sorted(set(raw) - TOP_KEYS)
     if unknown_top:
+        hints = "".join(_suggest(k, TOP_KEYS) for k in unknown_top)
         raise ConfigError(
-            f"{path}: unknown key(s) {', '.join(unknown_top)}. Known: "
+            f"{path}: unknown key(s) {', '.join(repr(k) for k in unknown_top)}.{hints} Known: "
             f"{', '.join(sorted(TOP_KEYS))}."
         )
 
@@ -408,9 +433,11 @@ def load(path: Path) -> Project:
         # reports itself applied.
         unknown_keys = sorted(set(entry) - GATE_KEYS)
         if unknown_keys:
+            hints = "".join(_suggest(k, GATE_KEYS) for k in unknown_keys)
             raise ConfigError(
                 f"{where} ({entry.get('name', '?')}): unknown key(s) "
-                f"{', '.join(unknown_keys)}. Known: {', '.join(sorted(GATE_KEYS))}. "
+                f"{', '.join(repr(k) for k in unknown_keys)}.{hints} Known: "
+                f"{', '.join(sorted(GATE_KEYS))}. "
                 "A key the runner does not read is a declaration it does not honour."
             )
         name = entry.get("name")
@@ -691,8 +718,9 @@ def _notify(entries: object, path: Path, gate_names: set[str]) -> tuple:
                     "URL in the environment and name the variable with "
                     '`token_env = "SLACK_WEBHOOK"`.'
                 )
+            hints = "".join(_suggest(k, NOTIFY_KEYS) for k in unknown)
             raise ConfigError(
-                f"{where}: unknown key(s) {', '.join(unknown)}. Known: "
+                f"{where}: unknown key(s) {', '.join(repr(k) for k in unknown)}.{hints} Known: "
                 f"{', '.join(sorted(NOTIFY_KEYS))}."
             )
         name = entry.get("name")

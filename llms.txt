@@ -77,6 +77,8 @@ Notes:
 - `.ci-runs/` is machine evidence (gitignore it). `--run-id latest` (default) means newest readable run.
 
 ## Common agent workflows
+- **Preflight before the first run:** `llocal-ci --doctor --json` validates config keys, touches globs, falsify proofs, command path references, guard verdicts, capability probes, and the sandbox plan — without executing a gate. Errors exit 2; warnings exit 0 (add `--strict` to make them exit 2). Findings carry stable `code`s (`falsify.target_missing`, `touches.no_match`, `guard.refused`, …).
+- **Discover the build's contract:** `llocal-ci --capabilities --json` — version, schema, exit-code vocabulary, result states, tiers/needs/denies, shipped gates, feature versions, and `agent_commands`. Works with no config at all.
 - **Understand what will run (no execution):** `llocal-ci --list --verbose` (resolved commands, env diff, guard verdict, confinement, proves/contract warnings).
 - **Fast local check:** `llocal-ci --tier fast` (or `--only <gate>` while iterating). Use `--jobs N` only when safe/desired; sequential is deterministic.
 - **Select by change:** `llocal-ci --touches <base>` (relies on accurate `touches` globs).
@@ -98,6 +100,7 @@ Notes:
 
 ## Code map (for changes)
 - CLI/dispatch: `src/llocal_ci/cli.py`; config/schema: `config.py`, `schema.py`; decisions: `registry.py`.
+- Preflight/discovery: `doctor.py` (findings + the `gate_plan` rows `--list --verbose` shares), `capabilities.py`.
 - Execution core: `runner.py`, `schedule.py`, `cache.py`, `select.py`, `guard.py`, `sandbox.py`, `globs.py`, `contract.py`, `observe.py`, `requires.py`.
 - Analysis/proof: `falsify.py`, `mutate.py`, `recheck.py`, `coverage.py`, `blame.py`, `attribute.py`, `history.py`, `critical.py`, `cost.py`, `metrics.py`, `replay.py`.
 - Evidence/UX: `report.py`, `attest.py`, `sign.py`, `trust.py`, `web.py`, `ui.py`, `live.py`, `notify.py`.

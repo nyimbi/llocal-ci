@@ -1,0 +1,240 @@
+"""`--doctor`: the preflight validates without executing, and says so.
+
+The pin that matters most is the "executes no gate command" test: doctor must
+not run a gate command. Everything else is a finding the plan enumerates,
+checked against a fixture that makes exactly one thing wrong.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from llocal_ci.cli import main
+
+GOOD = """
+project = "demo"
+schema_version = 13
+
+[[gates]]
+name = "lint"
+run = "true"
+tier = "fast"
+proves = "the tree lints"
+touches = ["src/**/*.py"]
+"""
+
+
+def _setup(tmp_path: Path, body: str, *, name: str = "a.py") -> None:
+    """A tree with one source file, and `body` as its config."""
+    (tmp_path / "src").mkdir(exist_ok=True)
+    (tmp_path / "src" / name).write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "ci.toml").write_text(body, encoding="utf-8")
+
+
+def _run(tmp_path: Path, *flags: str) -> tuple[int, str]:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = main(["--doctor", "--config", str(tmp_path / "ci.toml"), *flags])
+    return code, out.getvalue()
+
+
+def test_a_clean_config_exits_zero(tmp_path):
+    _setup(tmp_path, GOOD)
+    code, text = _run(tmp_path)
+    assert code == 0
+    assert "nothing to fix" in text
+
+
+def test_a_missing_falsify_target_is_an_error(tmp_path):
+    _setup(
+        tmp_path,
+        GOOD.replace(
+            'touches = ["src/**/*.py"]',
+            'touches = ["src/**/*.py"]\nfalsify = { file = "gone.py", find = "x", replace = "y" }',
+        ),
+    )
+    code, text = _run(tmp_path)
+    assert code == 2
+    assert "falsify.target_missing" in text
+
+
+def _with_falsify(body: str, table: str) -> str:
+    return body.replace('touches = ["src/**/*.py"]', f'touches = ["src/**/*.py"]\n{table}')
+
+
+def test_a_nonunique_falsify_find_is_an_error(tmp_path):
+    _setup(
+        tmp_path,
+        _with_falsify(GOOD, 'falsify = { file = "src/a.py", find = "x = 1", replace = "x = 2" }'),
+    )
+    # Make the find-string occur twice.
+    (tmp_path / "src" / "a.py").write_text("x = 1\nx = 1\n", encoding="utf-8")
+    code, text = _run(tmp_path)
+    assert code == 2
+    assert "falsify.not_unique" in text
+
+
+def test_a_noop_mutation_is_an_error(tmp_path):
+    _setup(
+        tmp_path,
+        _with_falsify(GOOD, 'falsify = { file = "src/a.py", find = "x = 1", replace = "x = 1" }'),
+    )
+    code, text = _run(tmp_path)
+    assert code == 2
+    assert "falsify.noop_mutation" in text
+
+
+def test_touches_that_match_nothing_warn(tmp_path):
+    _setup(tmp_path, GOOD.replace('touches = ["src/**/*.py"]', 'touches = ["nonexistent/**/*.rs"]'))
+    code, text = _run(tmp_path)
+    assert code == 0  # warnings do not fail the build
+    assert "touches.no_match" in text
+
+
+def test_a_missing_command_path_warns(tmp_path):
+    _setup(tmp_path, GOOD.replace('run = "true"', 'run = "uv run python scripts/nope.py"'))
+    code, text = _run(tmp_path)
+    assert code == 0
+    assert "command.missing_path" in text
+
+
+def test_an_existing_command_path_is_clean(tmp_path):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "ok.py").write_text("print(1)\n", encoding="utf-8")
+    _setup(tmp_path, GOOD.replace('run = "true"', 'run = "uv run python scripts/ok.py"'))
+    code, text = _run(tmp_path)
+    assert code == 0
+    assert "command.missing_path" not in text
+
+
+def test_a_guard_refusal_is_an_error(tmp_path):
+    _setup(
+        tmp_path,
+        GOOD.replace(
+            "[[gates]]",
+            '[env]\nDATABASE_URL = "postgresql://u:p@localhost:5432/demo"\n\n[[gates]]',
+        ),
+    )
+    code, text = _run(tmp_path)
+    assert code == 2
+    assert "guard.refused" in text
+
+
+def test_json_document_has_kind_and_exit_code(tmp_path):
+    _setup(tmp_path, GOOD)
+    code, text = _run(tmp_path, "--json")
+    assert code == 0
+    doc = json.loads(text)
+    assert doc["kind"] == "doctor"
+    assert doc["exit_code"] == 0
+    assert doc["project"] == "demo"
+    assert doc["counts"]["error"] == 0
+
+
+def test_json_document_reports_the_exit_code_it_exits_with(tmp_path):
+    _setup(tmp_path, GOOD.replace('touches = ["src/**/*.py"]', 'touches = ["gone/**/*.rs"]'))
+    code, text = _run(tmp_path, "--json")
+    doc = json.loads(text)
+    assert doc["exit_code"] == code
+    assert doc["counts"]["warning"] >= 1
+
+
+def test_strict_makes_warnings_exit_two(tmp_path):
+    _setup(tmp_path, GOOD.replace('touches = ["src/**/*.py"]', 'touches = ["gone/**/*.rs"]'))
+    code, _ = _run(tmp_path, "--json", "--strict")
+    assert code == 2
+    code, _ = _run(tmp_path)
+    assert code == 0
+
+
+def test_events_are_refused(tmp_path):
+    _setup(tmp_path, GOOD)
+    err = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "llocal_ci.cli",
+            "--doctor",
+            "--events",
+            "--config",
+            str(tmp_path / "ci.toml"),
+        ],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+    )
+    assert err.returncode == 2
+    assert "--events" in err.stderr
+
+
+def test_doctor_executes_no_gate_command(tmp_path):
+    """The contract: doctor reads, it does not run. A gate whose command leaves
+    a marker file if executed proves the point — and so does the marker's
+    absence."""
+    _setup(tmp_path, GOOD.replace('run = "true"', 'run = "touch RAN_DOCTOR"'))
+    code, _ = _run(tmp_path)
+    assert code == 0
+    assert not (tmp_path / "RAN_DOCTOR").exists()
+
+
+def test_doctor_needs_no_trust_and_touches_no_run_dir(tmp_path):
+    """Doctor is dispatched before the trust boundary and adds nothing to the
+    run directory: no .ci-runs is created."""
+    _setup(tmp_path, GOOD)
+    code, _ = _run(tmp_path)
+    assert code == 0
+    assert not (tmp_path / ".ci-runs").exists()
+
+
+def test_an_unknown_only_gate_is_an_invocation_error(tmp_path):
+    _setup(tmp_path, GOOD)
+    code, _ = _run(tmp_path, "--only", "nonexistent")
+    # `--only nope` is answered 2 by the selection itself, before doctor.
+    assert code == 2
+
+
+def test_a_gate_that_will_skip_warns_about_its_need(tmp_path, monkeypatch):
+    from llocal_ci import registry
+
+    # The probe answers for this machine; the test pins the *finding*, not the
+    # machine's service inventory, so the probe is the part that is stubbed.
+    monkeypatch.setattr(registry, "default_probe", lambda need, dsn=None: False)
+    _setup(
+        tmp_path,
+        GOOD.replace('proves = "the tree lints"', 'proves = "the tree lints"\nneeds = ["db"]'),
+    )
+    code, text = _run(tmp_path)
+    assert code == 0
+    assert "needs.unavailable" in text
+
+
+def test_the_sandbox_note_names_confinement(tmp_path):
+    _setup(
+        tmp_path,
+        GOOD.replace(
+            'proves = "the tree lints"', 'proves = "the tree lints"\ndenies = ["network"]'
+        ),
+    )
+    code, text = _run(tmp_path, "--json")
+    doc = json.loads(text)
+    codes = [f["code"] for f in doc["findings"]]
+    assert any(c.startswith("sandbox.") for c in codes)
+
+
+def test_gate_plan_is_shared_with_verbose_list(tmp_path):
+    """One computation, two readers: the doctor's guard/sandbox rows and the
+    verbose list's printout come from the same `gate_plan` call shape."""
+    from llocal_ci.config import load
+    from llocal_ci.doctor import GatePlan, gate_plan
+
+    _setup(tmp_path, GOOD)
+    project = load(tmp_path / "ci.toml")
+    plan = gate_plan(project, project.gates[0], tmp_path)
+    assert isinstance(plan, GatePlan)
+    assert plan.gate.name == "lint"
+    assert isinstance(plan.confinement.confined, bool)

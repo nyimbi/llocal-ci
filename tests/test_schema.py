@@ -39,7 +39,7 @@ def test_a_schema_3_key_under_a_schema_1_declaration_is_refused(tmp_path):
     with pytest.raises(ConfigError) as exc:
         load(path)
     assert "denies" in str(exc.value)
-    assert "needs schema_version 3" in str(exc.value)
+    assert "needs schema_version >= 3" in str(exc.value)
 
 
 def test_the_refusal_names_the_key_not_just_a_number(tmp_path):
@@ -57,7 +57,7 @@ def test_the_refusal_names_the_key_not_just_a_number(tmp_path):
     with pytest.raises(ConfigError) as exc:
         load(path)
     message = str(exc.value)
-    assert "falsify" in message and "schema_version 3" in message
+    assert "falsify" in message and "schema_version >= 3" in message
 
 
 def test_a_config_declaring_a_future_schema_is_refused(tmp_path):

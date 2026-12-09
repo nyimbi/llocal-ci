@@ -63,7 +63,10 @@ def test_two_only_flags_run_both_gates(config: Path, tmp_path: Path):
 
     run_dir = tmp_path / "run"
 
-    assert main(["--config", str(config), "--only", "a", "--only", "b", "--run-dir", str(run_dir)]) == 0
+    assert (
+        main(["--config", str(config), "--only", "a", "--only", "b", "--run-dir", str(run_dir)])
+        == 0
+    )
 
     assert _ran(run_dir) == {"a", "b"}, "both named gates must run; the third must not"
 
@@ -85,7 +88,10 @@ def test_only_still_overrides_the_tier(config: Path, tmp_path: Path):
 
     run_dir = tmp_path / "run"
 
-    assert main(["--config", str(config), "--tier", "fast", "--only", "c", "--run-dir", str(run_dir)]) == 0
+    assert (
+        main(["--config", str(config), "--tier", "fast", "--only", "c", "--run-dir", str(run_dir)])
+        == 0
+    )
 
     assert _ran(run_dir) == {"c"}
 
@@ -100,6 +106,9 @@ def test_an_unknown_only_name_still_exits_two(config: Path, tmp_path: Path):
 
     run_dir = tmp_path / "run"
 
-    assert main(["--config", str(config), "--only", "a", "--only", "nope", "--run-dir", str(run_dir)]) == 2
+    assert (
+        main(["--config", str(config), "--only", "a", "--only", "nope", "--run-dir", str(run_dir)])
+        == 2
+    )
 
     assert _ran(run_dir) == set(), "no gate runs when the selection is invalid"

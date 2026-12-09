@@ -272,7 +272,7 @@ def test_the_key_is_refused_under_an_older_schema(tmp_path):
     with pytest.raises(ConfigError) as exc:
         load(config)
     message = str(exc.value)
-    assert "require_falsification" in message and "schema_version 12" in message
+    assert "require_falsification" in message and "schema_version >= 12" in message
 
 
 def test_falsifying_nothing_is_not_all_gates_proven(tmp_path, capsys):

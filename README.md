@@ -177,6 +177,8 @@ question, and each has its own section below.
 | Flag | Question it answers |
 |------|--------------------|
 | `--list [--verbose]` | What will run, and in what environment |
+| `--doctor [--strict]` | Will the run work at all: config, touches, proofs, guards, sandbox, without running a gate |
+| `--capabilities [--json]` | What this build can do, as one machine-readable contract for agents |
 | `--health` | Which gates are worth their runtime |
 | `--history` | The raw counts behind a gate's score |
 | `--timeouts` | What bound each gate runs under, and where the number came from |
@@ -213,6 +215,40 @@ reasoning finds the flag even when the flag is spelled differently; it exits `2`
 on no match, because a typo reading as "no such option" is the failure the search
 exists to prevent. `--help-all` adds the note for each option: the reason it
 exists, the rule it enforces, and the failure it was written after.
+
+## Preflight: doctor and capabilities
+
+Two questions come before "run the gates": *will this run work at all*, and
+*what can this build do*. `--doctor` answers the first and `--capabilities`
+answers the second, and neither executes a gate command.
+
+`--doctor` validates the config, the selection, the touches globs (a glob that
+matches nothing means the selector skips the gate for every change), the
+falsify proofs (a mutation whose target is missing, whose find-string is not
+unique, or whose replace equals its find cannot prove anything), the commands'
+path references, the guard's verdict on every DSN, the machine's capabilities
+(a gate whose `needs` are down will SKIP), and the sandbox plan. Errors exit
+`2`; warnings exit `0` unless `--strict` makes them exit `2` too. `--json`
+emits a findings document (`kind`, `exit_code`, `counts`, and one entry per
+finding with a stable `code`) for agents and wrappers that branch on findings
+rather than reading prose.
+
+```console
+$ llocal-ci --doctor --json | jq -r '.findings[].code'
+```
+
+`--capabilities` prints the build's own contract: version, config schema,
+exit-code vocabulary, result states (with the quarantine caveat), tiers, needs,
+denies, shipped gates, feature versions, and the recommended agent loop. It
+works before the config is read (a fact about the build, not the project), so
+`--capabilities --json` answers on a tree whose config this build refuses.
+Every value comes from the constants that own it, so the document cannot drift
+from the code.
+
+```console
+$ llocal-ci --tier fast --fail-fast --json   # the agent loop's inner step
+$ llocal-ci --capabilities --json | jq .agent_commands
+```
 
 ## Gates the tool ships
 

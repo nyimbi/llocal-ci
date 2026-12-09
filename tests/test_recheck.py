@@ -242,7 +242,7 @@ def test_a_misspelled_expects_key_is_refused():
 def test_expects_needs_a_schema_version_that_declares_it():
     """The tool is installed editable and shared, so an old build reading this
     key would run the gate and never re-derive the fact."""
-    with pytest.raises(ConfigError, match="`expects`, which needs schema_version 7"):
+    with pytest.raises(ConfigError, match="`expects`, which needs schema_version >= 7"):
         load(
             _write(
                 'expects = { kind = "status", url = "https://x/", code = 404, on = "2026-01-01" }',
