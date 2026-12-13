@@ -1,0 +1,51 @@
+# Research findings (PFCT). Every claim a lane makes is traceable to one of these,
+# and every finding cites at least one archived source from sources.yaml.
+findings:
+  - id: F-01
+    claim: Local replicas of hosted CI exist (act reads .github/workflows and runs them through Docker), so "run CI locally" alone is not a differentiator.
+    status: supported
+    sources: [S01-act]
+  - id: F-02
+    claim: Programmable, containerized pipeline engines (Dagger, Earthly) compete on portability and content-addressed incremental execution, not on honest per-gate verdicts.
+    status: supported
+    sources: [S06-dagger, S12-earthly]
+  - id: F-03
+    claim: Command runners (just) deliberately stop at running commands; they model no evidence, no verdict and no history.
+    status: supported
+    sources: [S02-just]
+  - id: F-04
+    claim: Environment-matrix test runners (tox) standardize repetition across interpreters, but a run's outcome is a process exit code with no per-run record of what was verified.
+    status: supported
+    sources: [S07-tox]
+  - id: F-05
+    claim: Hook frameworks (pre-commit) standardize local execution of checks across languages, and delegate the meaning of a non-zero exit to each hook.
+    status: supported
+    sources: [S05-precommit]
+  - id: F-06
+    claim: Mature tools treat exit codes as a published contract (pytest documents seven codes; sysexits categorizes errors for system programs), so a wrapper can branch without parsing output.
+    status: supported
+    sources: [S04-pytest-exit, S11-sysexits]
+  - id: F-07
+    claim: Supply-chain evidence has standard shapes: an in-toto Statement binds a subject to a typed predicate, and SLSA provenance is one such predicate describing where, when and how an artifact was produced.
+    status: supported
+    sources: [S09-slsa-provenance, S10-intoto-statement]
+  - id: F-08
+    claim: Secret scanning is a local pre-flight concern with a mature dedicated tool; gitleaks is feature-complete and now receives security patches only, so a CI tool should integrate a scanner rather than grow one.
+    status: supported
+    sources: [S03-gitleaks]
+  - id: F-09
+    claim: GitHub Actions is the dominant declarative model, and its matrix expansion plus fail-fast semantics are what users expect from a gate declaration.
+    status: supported
+    sources: [S08-gh-actions]
+  - id: F-10
+    claim: No surveyed product ties a gate's verdict to a falsification proof (a mutation the gate was shown to fail on), so the honesty of a green is asserted rather than demonstrated.
+    status: unresolved
+    sources: [S01-act, S05-precommit, S06-dagger, S07-tox]
+  - id: F-11
+    claim: No surveyed product records a per-run manifest rich enough to answer cross-run questions (which gates claim the same thing, what a failure cluster is, whether a cached result stands for an earlier tree) without re-running.
+    status: unresolved
+    sources: [S01-act, S06-dagger, S12-earthly]
+  - id: F-12
+    claim: Users' pain concentrates on feedback latency and on not trusting a remote green; local-first tools answer the first and leave the second to the user.
+    status: unresolved
+    sources: [S01-act, S06-dagger, S02-just]

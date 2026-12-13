@@ -1,0 +1,111 @@
+# Research source registry (PFCT). Every claim in docs/research cites an id here.
+# tier: T1 primary/official, T2 independent secondary, T3 lead to verify.
+sources:
+  - id: S01-act
+    tier: T1
+    title: 'act: run GitHub Actions locally'
+    url: 'https://github.com/nektos/act'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S01-act.md
+    raw: docs/research/sources/raw/S01-act.md
+    markdown: docs/research/sources/md/S01-act.md
+    sha256: 8fd461d3c9332c056c0466076282277e2cf9d5e56ec912af44b6b8d5f0d107fc
+  - id: S02-just
+    tier: T1
+    title: 'just: a command runner'
+    url: 'https://github.com/casey/just'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S02-just.md
+    raw: docs/research/sources/raw/S02-just.md
+    markdown: docs/research/sources/md/S02-just.md
+    sha256: 6caee62bfb83181f4c03fc2a193c46aad1630163ebef2d8067484632d968cec2
+  - id: S03-gitleaks
+    tier: T1
+    title: 'gitleaks: secret scanning'
+    url: 'https://github.com/gitleaks/gitleaks'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S03-gitleaks.md
+    raw: docs/research/sources/raw/S03-gitleaks.md
+    markdown: docs/research/sources/md/S03-gitleaks.md
+    sha256: 65e87e68f4a16aefa1f1fba55b2e7a9b9bc8716393b7ddb013fc7c7bef4e4bc1
+  - id: S04-pytest-exit
+    tier: T1
+    title: 'pytest exit-code contract'
+    url: 'https://docs.pytest.org/en/stable/reference/exit-codes.html'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S04-pytest-exit.md
+    raw: docs/research/sources/raw/S04-pytest-exit.html
+    markdown: docs/research/sources/md/S04-pytest-exit.md
+    sha256: a403306a1d763fc8123749544905dd64e8e0cfa5ed46a416679001c3142e3977
+  - id: S05-precommit
+    tier: T1
+    title: 'pre-commit: local hook framework'
+    url: 'https://pre-commit.com/'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S05-precommit.md
+    raw: docs/research/sources/raw/S05-precommit.html
+    markdown: docs/research/sources/md/S05-precommit.md
+    sha256: 5db3dfbcda68251760bf0d5dc5345c284843b739f75cb03cd7d92fdce772956a
+  - id: S06-dagger
+    tier: T1
+    title: 'Dagger: programmable local-first pipelines'
+    url: 'https://github.com/dagger/dagger'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S06-dagger.md
+    raw: docs/research/sources/raw/S06-dagger.md
+    markdown: docs/research/sources/md/S06-dagger.md
+    sha256: 88958ec1c1e8ad619b6bddad97c3ac090b7218e4a0bdf0700fa8ed1e0f8deddc
+  - id: S07-tox
+    tier: T1
+    title: 'tox: multi-environment test runner'
+    url: 'https://github.com/tox-dev/tox'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S07-tox.md
+    raw: docs/research/sources/raw/S07-tox.html
+    markdown: docs/research/sources/md/S07-tox.md
+    sha256: 8077f66234e039949598ede78e1cf1739c968e2eee3dc2559170136d6ccb81d3
+  - id: S08-gh-actions
+    tier: T1
+    title: 'GitHub Actions workflow syntax'
+    url: 'https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S08-gh-actions.md
+    raw: docs/research/sources/raw/S08-gh-actions.html
+    markdown: docs/research/sources/md/S08-gh-actions.md
+    sha256: 09d867b1106825b76a5d62b9ab1e847d7dc8e6a3b593812f7082f684ecc32790
+  - id: S09-slsa-provenance
+    tier: T1
+    title: 'SLSA provenance predicate'
+    url: 'https://slsa.dev/spec/v1.0/provenance'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S09-slsa-provenance.md
+    raw: docs/research/sources/raw/S09-slsa-provenance.html
+    markdown: docs/research/sources/md/S09-slsa-provenance.md
+    sha256: 29c34f964bef9f26b53033160186def184a9b41498be9cc67ed5bfd9ab1a56b7
+  - id: S10-intoto-statement
+    tier: T1
+    title: 'in-toto Statement layer'
+    url: 'https://github.com/in-toto/attestation/blob/main/spec/v1/statement.md'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S10-intoto-statement.md
+    raw: docs/research/sources/raw/S10-intoto-statement.md
+    markdown: docs/research/sources/md/S10-intoto-statement.md
+    sha256: cbe684a18b812b8b613d9202eb43b2ea24477f91a2ad6ca5be935185a455ebea
+  - id: S11-sysexits
+    tier: T1
+    title: 'sysexits exit-code categories'
+    url: 'https://github.com/freebsd/freebsd-src/blob/main/include/sysexits.h'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S11-sysexits.md
+    raw: docs/research/sources/raw/S11-sysexits.md
+    markdown: docs/research/sources/md/S11-sysexits.md
+    sha256: 645f388a2a9e8934e05e6d927205b87815a55f371d806b5bcd87e112071b3808
+  - id: S12-earthly
+    tier: T1
+    title: 'Earthly: containerized build CI'
+    url: 'https://github.com/earthly/earthly'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S12-earthly.md
+    raw: docs/research/sources/raw/S12-earthly.md
+    markdown: docs/research/sources/md/S12-earthly.md
+    sha256: 11d0863c70d96e69cbf0c5a05121a94fdb6367e1e24ce4f04bcebc64554108a9
