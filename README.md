@@ -51,6 +51,14 @@ machine-readable contract.
 
 ## Install
 
+From PyPI, once published:
+
+```bash
+uv tool install llocal-ci        # or: pipx install llocal-ci
+```
+
+From a checkout:
+
 ```bash
 uv tool install --editable ~/src/pjs/llocal-ci
 ```

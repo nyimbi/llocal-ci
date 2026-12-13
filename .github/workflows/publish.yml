@@ -1,0 +1,45 @@
+# Publish the package to PyPI when a GitHub release is published.
+#
+# Uses PyPI Trusted Publishing (OIDC): no API token is stored anywhere. One
+# manual setup step on PyPI is required first: add a trusted publisher for
+# project `llocal-ci` naming this repository, workflow `publish.yml` and
+# environment `pypi` (or publish once with a token and configure it after).
+name: publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Build sdist and wheel
+        run: uv build
+      - name: Check the distributions
+        run: uvx twine check dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/llocal-ci
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
