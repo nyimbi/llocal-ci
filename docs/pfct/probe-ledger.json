@@ -1,0 +1,386 @@
+{
+  "C-DX-01": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_history.py -k \"health or score\"",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-02": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_history.py -k \"cluster or signature\"",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-03": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_coverage.py -k \"diverge or claim\"",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-04": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_trend.py::test_trend_last_green_window_and_regression",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-05": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_blame.py -k \"uncommitted\"",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-06": {
+    "baseline": "fail",
+    "run": "uv run pytest -q tests/test_attribute.py::test_a_single_culprit_is_implicated_and_the_rest_cleared",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-07": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_cost.py -k \"weight or cached\"",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-08": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_metrics.py::test_a_quote_in_a_gate_name_does_not_break_the_scrape tests/test_metrics.py::test_an_unmeasured_gate_emits_no_rate",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-09": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_replay.py -k \"tree or cache or nothing\"",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-10": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_doctor.py -k \"executes or code\"",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-11": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_plan.py -k \"not_run or executes or no_subprocess\"",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-12": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_explain.py::test_explain_reads_a_recorded_run",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-13": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_trend.py::test_trend_no_history_exits_3",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-14": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_graph.py::test_dot_is_deterministic_and_escaped",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-15": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_capabilities.py::test_capabilities_json_answers_without_a_config",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-16": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_mutate.py::test_a_mutant_the_interpreter_cannot_parse_is_not_a_kill",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-17": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_recheck.py::test_an_unreachable_fact_is_not_a_failure",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-18": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_history.py::test_an_edge_is_proposed_when_one_failure_implies_the_other",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-19": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_doctor.py::test_strict_makes_warnings_exit_two",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-DX-20": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_inspect_json.py::test_list_json",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-01": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_phase0.py::test_a_run_writes_a_manifest_naming_the_tree",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-02": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_history.py -k \"missing or old or readable\"",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-03": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_export.py -k \"junit or cached or flaky or propert\"",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-04": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_report.py -k \"self or escape or redact\"",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-05": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_attest.py::test_the_gates_that_are_not_evidence_are_named_not_dropped",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-06": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_sign.py::test_an_edited_manifest_is_invalid",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-07": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_requires.py -k \"pinned or commit\"",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-08": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_requires.py::test_stale_requires_evidence_fails",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-09": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_trust.py::test_a_rewritten_command_is_reported_with_both_sides",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-10": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_trust.py -k \"corrupt or unreadable\"",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-11": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_notify.py -k \"include or artifact or secret\"",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-12": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_phase0.py::test_the_run_dir_gets_its_own_gitignore",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-13": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_attest.py::test_the_subject_names_the_tree_and_says_the_digest_is_not_from_a_commit",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-14": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_attest.py::test_the_predicate_is_not_a_slsa_type",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-15": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_attest.py::test_pae_matches_the_dsse_specification",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-16": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_sign.py::test_reindenting_the_file_does_not_invalidate_it",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-17": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_requires.py::test_an_unsigned_manifest_satisfies_and_says_unsigned",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-18": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_notify.py::test_an_unreachable_host_is_reported_not_raised",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-19": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_cache.py::test_run_uses_shared_cache_dir_and_records_source",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-20": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_quarantine.py::test_the_manifest_records_the_expiry",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-01": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_cache.py::test_a_cached_gate_does_not_run_again",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-02": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_cache.py::test_a_gate_with_no_declared_inputs_is_never_cached",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-03": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_phase0.py::test_a_timeout_kills_the_whole_process_group",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-04": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_interactive.py::test_a_cancel_kills_the_gate_and_says_so",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-05": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_runner.py::test_manifest_records_timeout_source",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-06": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_schedule.py::test_two_gates_sharing_a_lease_never_overlap",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-07": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_repeat.py::test_a_gate_that_sometimes_passes_is_unstable",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-08": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_quarantine.py::test_a_future_date_quarantines",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-09": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_exits.py::test_a_code_outside_the_alphabet_is_a_breach",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-10": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_watch.py::test_the_debounce_waits_while_the_tree_is_still_moving",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-11": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_guard.py::test_refuses_the_protected_production_database",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-12": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_sandbox.py::test_macos_reports_the_sandbox_exec_backend",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-13": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_cache.py::test_fail_fast_reports_what_it_did_not_run",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-14": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_exits.py::test_an_empty_selection_is_three_in_the_document_and_the_shell",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-15": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_cache.py::test_an_observed_key_follows_a_read_file",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-16": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_cache.py::test_a_denies_change_invalidates_the_cache",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-17": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_cache.py::test_the_guard_runs_before_the_cache_is_consulted",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-18": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_schedule.py::test_gates_with_distinct_leases_run_together",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-19": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_phase0.py::test_the_allowlist_keeps_what_a_gate_needs",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EX-20": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_phase0.py::test_two_gate_names_that_sanitise_alike_get_distinct_logs",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "SEC-01": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_web.py::test_a_traversal_in_the_run_segment_is_refused",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "SEC-02": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_web.py::test_a_spoofed_host_header_is_refused",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "SEC-03": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_phase0.py::test_a_percent_encoded_protected_name_is_refused",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "SEC-04": {
+    "baseline": "pass",
+    "run": "uv run pytest -q tests/test_serve_cli.py::test_serve_refuses_a_non_loopback_host",
+    "seen_fail": true,
+    "seen_pass": true
+  }
+}

@@ -1,0 +1,339 @@
+# docs/pfct/invariants.yaml: facts, each a command that exits 0 when its statement holds.
+# Quality (how it looks, how it feels, how well it is built) is judged in review.yaml, not here.
+#
+# Every job check runs a real test of this repository (pytest node ids), so a
+# check cannot pass by describing the product rather than exercising it.
+invariants:
+  # ── execution ────────────────────────────────────────────────────────────
+  - id: C-EX-01
+    dimension: coverage
+    severity: P1
+    statement: a gate served from the cache is reported CACHED and does not run again
+    run: uv run pytest -q tests/test_cache.py::test_a_cached_gate_does_not_run_again
+  - id: C-EX-02
+    dimension: coverage
+    severity: P1
+    statement: a gate that declares no touches is never cached, because its inputs are unknown
+    run: uv run pytest -q tests/test_cache.py::test_a_gate_with_no_declared_inputs_is_never_cached
+  - id: C-EX-03
+    dimension: coverage
+    severity: P0
+    statement: a timeout kills the whole process group, not just the shell
+    run: uv run pytest -q tests/test_phase0.py::test_a_timeout_kills_the_whole_process_group
+  - id: C-EX-04
+    dimension: coverage
+    severity: P1
+    statement: a cancel from the live view kills the gate and reports it as cancelled
+    run: uv run pytest -q tests/test_interactive.py::test_a_cancel_kills_the_gate_and_says_so
+  - id: C-EX-05
+    dimension: coverage
+    severity: P2
+    statement: every result and manifest records the timeout bound and its source
+    run: uv run pytest -q tests/test_runner.py::test_manifest_records_timeout_source
+  - id: C-EX-06
+    dimension: coverage
+    severity: P1
+    statement: two gates sharing a lease never run in the same sub-wave
+    run: uv run pytest -q tests/test_schedule.py::test_two_gates_sharing_a_lease_never_overlap
+  - id: C-EX-07
+    dimension: coverage
+    severity: P1
+    statement: a gate that disagrees across repeats is UNSTABLE and fails the run
+    run: uv run pytest -q tests/test_repeat.py::test_a_gate_that_sometimes_passes_is_unstable
+  - id: C-EX-08
+    dimension: coverage
+    severity: P2
+    statement: a quarantined failure still runs and is reported with its expiry
+    run: uv run pytest -q tests/test_quarantine.py::test_a_future_date_quarantines
+  - id: C-EX-09
+    dimension: coverage
+    severity: P1
+    statement: an exit code outside the declared alphabet is a contract breach, not a pass
+    run: uv run pytest -q tests/test_exits.py::test_a_code_outside_the_alphabet_is_a_breach
+  - id: C-EX-10
+    dimension: coverage
+    severity: P2
+    statement: a change seen in flight and settled on the next scan still triggers a run
+    run: uv run pytest -q tests/test_watch.py::test_the_debounce_waits_while_the_tree_is_still_moving
+  - id: C-EX-11
+    dimension: coverage
+    severity: P0
+    statement: a DSN naming a protected database is refused before any command runs
+    run: uv run pytest -q tests/test_guard.py::test_refuses_the_protected_production_database
+  - id: C-EX-12
+    dimension: coverage
+    severity: P1
+    statement: the sandbox reports the backend that confined a gate, or why it did not
+    run: uv run pytest -q tests/test_sandbox.py::test_macos_reports_the_sandbox_exec_backend
+
+  # ── evidence ────────────────────────────────────────────────────────────
+  - id: C-EV-01
+    dimension: coverage
+    severity: P1
+    statement: a run writes a manifest naming the tree and the commit it ran on
+    run: uv run pytest -q tests/test_phase0.py::test_a_run_writes_a_manifest_naming_the_tree
+  - id: C-EV-02
+    dimension: coverage
+    severity: P2
+    statement: an old manifest without newer fields stays readable
+    run: uv run pytest -q tests/test_history.py -k "missing or old or readable"
+  - id: C-EV-03
+    dimension: coverage
+    severity: P1
+    statement: exported JUnit never represents a cached or flaky gate as a plain pass
+    run: uv run pytest -q tests/test_export.py -k "junit or cached or flaky or propert"
+  - id: C-EV-04
+    dimension: coverage
+    severity: P1
+    statement: the HTML report is self-contained, escaped and redacted
+    run: uv run pytest -q tests/test_report.py -k "self or escape or redact"
+  - id: C-EV-05
+    dimension: coverage
+    severity: P2
+    statement: the attestation lists gates that are not evidence under notVerified
+    run: uv run pytest -q tests/test_attest.py::test_the_gates_that_are_not_evidence_are_named_not_dropped
+  - id: C-EV-06
+    dimension: coverage
+    severity: P1
+    statement: a signed manifest verifies and an edited one is INVALID
+    run: uv run pytest -q tests/test_sign.py::test_an_edited_manifest_is_invalid
+  - id: C-EV-07
+    dimension: coverage
+    severity: P1
+    statement: a cross-repo requirement is satisfied only by a run at the pinned commit
+    run: uv run pytest -q tests/test_requires.py -k "pinned or commit"
+  - id: C-EV-08
+    dimension: coverage
+    severity: P1
+    statement: stale cross-repo evidence fails even when the pinned gate passed
+    run: uv run pytest -q tests/test_requires.py::test_stale_requires_evidence_fails
+  - id: C-EV-09
+    dimension: coverage
+    severity: P0
+    statement: a rewritten gate command is reported as a trust change
+    run: uv run pytest -q tests/test_trust.py::test_a_rewritten_command_is_reported_with_both_sides
+  - id: C-EV-10
+    dimension: coverage
+    severity: P0
+    statement: a corrupt trust record is a refusal, not "first run"
+    run: uv run pytest -q tests/test_trust.py -k "corrupt or unreadable"
+  - id: C-EV-11
+    dimension: coverage
+    severity: P2
+    statement: a notification payload carries artifact paths, never secrets
+    run: uv run pytest -q tests/test_notify.py -k "include or artifact or secret"
+  - id: C-EV-12
+    dimension: coverage
+    severity: P2
+    statement: the run directory gets its own ignore rule
+    run: uv run pytest -q tests/test_phase0.py::test_the_run_dir_gets_its_own_gitignore
+
+  # ── diagnosis ───────────────────────────────────────────────────────────
+  - id: C-DX-01
+    dimension: coverage
+    severity: P1
+    statement: a gate's health score names the reason for the score
+    run: uv run pytest -q tests/test_history.py -k "health or score"
+  - id: C-DX-02
+    dimension: coverage
+    severity: P2
+    statement: failure signatures normalise volatile fields so one defect is one cluster
+    run: uv run pytest -q tests/test_history.py -k "cluster or signature"
+  - id: C-DX-03
+    dimension: coverage
+    severity: P2
+    statement: two gates claiming one thing with divergent inputs are reported
+    run: uv run pytest -q tests/test_coverage.py -k "diverge or claim"
+  - id: C-DX-04
+    dimension: coverage
+    severity: P1
+    statement: the trend compares two windows and names a regression
+    run: uv run pytest -q tests/test_trend.py::test_trend_last_green_window_and_regression
+  - id: C-DX-05
+    dimension: coverage
+    severity: P2
+    statement: blame maps failing log lines to commits and uncommitted lines separately
+    run: uv run pytest -q tests/test_blame.py -k "uncommitted"
+  - id: C-DX-06
+    dimension: coverage
+    severity: P2
+    statement: attribute bisects the diff to the file that carries the failure
+    run: uv run pytest -q tests/test_attribute.py::test_a_single_culprit_is_implicated_and_the_rest_cleared
+  - id: C-DX-07
+    dimension: coverage
+    severity: P2
+    statement: cost is weighted by the lease a gate holds, and cached gates cost nothing
+    run: uv run pytest -q tests/test_cost.py -k "weight or cached"
+  - id: C-DX-08
+    dimension: coverage
+    severity: P2
+    statement: metrics escape gate names and never export an absent series as zero
+    run: uv run pytest -q tests/test_metrics.py::test_a_quote_in_a_gate_name_does_not_break_the_scrape tests/test_metrics.py::test_an_unmeasured_gate_emits_no_rate
+  - id: C-DX-09
+    dimension: coverage
+    severity: P1
+    statement: replay checks the tree and runs with the cache off, and a nothing-comparable record is exit 3
+    run: uv run pytest -q tests/test_replay.py -k "tree or cache or nothing"
+  - id: C-DX-10
+    dimension: coverage
+    severity: P1
+    statement: doctor reports findings with stable codes and executes no gate command
+    run: uv run pytest -q tests/test_doctor.py -k "executes or code"
+  - id: C-DX-11
+    dimension: coverage
+    severity: P1
+    statement: plan computes the run without executing a gate command
+    run: uv run pytest -q tests/test_plan.py -k "not_run or executes or no_subprocess"
+  - id: C-DX-12
+    dimension: coverage
+    severity: P2
+    statement: explain derives one deterministic why per recorded gate
+    run: uv run pytest -q tests/test_explain.py::test_explain_reads_a_recorded_run
+
+  # ── security boundaries (the web view's trust surface, aim.md) ──────────
+  - id: SEC-01
+    dimension: correctness
+    severity: P0
+    statement: a traversal in the run segment is refused (boundary - log path containment)
+    run: uv run pytest -q tests/test_web.py::test_a_traversal_in_the_run_segment_is_refused
+  - id: SEC-02
+    dimension: correctness
+    severity: P0
+    statement: a spoofed Host header is refused (boundary - browser-origin reach into loopback)
+    run: uv run pytest -q tests/test_web.py::test_a_spoofed_host_header_is_refused
+  - id: SEC-03
+    dimension: correctness
+    severity: P0
+    statement: a percent-encoded protected database name is refused (boundary - DSN guard normal form)
+    run: uv run pytest -q tests/test_phase0.py::test_a_percent_encoded_protected_name_is_refused
+  - id: SEC-04
+    dimension: correctness
+    severity: P1
+    statement: the web server refuses a non-loopback bind (boundary - network exposure)
+    run: uv run pytest -q tests/test_serve_cli.py::test_serve_refuses_a_non_loopback_host
+
+  # ── execution, round two ────────────────────────────────────────────────
+  - id: C-EX-13
+    dimension: coverage
+    severity: P1
+    statement: fail-fast stops starting later waves and the summary names what did not run
+    run: uv run pytest -q tests/test_cache.py::test_fail_fast_reports_what_it_did_not_run
+  - id: C-EX-14
+    dimension: coverage
+    severity: P1
+    statement: a run that verified nothing is exit 3 in the shell and in the document
+    run: uv run pytest -q tests/test_exits.py::test_an_empty_selection_is_three_in_the_document_and_the_shell
+  - id: C-EX-15
+    dimension: coverage
+    severity: P2
+    statement: an opted-in gate's cache key follows an observed read
+    run: uv run pytest -q tests/test_cache.py::test_an_observed_key_follows_a_read_file
+  - id: C-EX-16
+    dimension: coverage
+    severity: P1
+    statement: a change to the declared confinement invalidates a stored verdict
+    run: uv run pytest -q tests/test_cache.py::test_a_denies_change_invalidates_the_cache
+  - id: C-EX-17
+    dimension: coverage
+    severity: P0
+    statement: the DSN guard runs before the cache is consulted
+    run: uv run pytest -q tests/test_cache.py::test_the_guard_runs_before_the_cache_is_consulted
+  - id: C-EX-18
+    dimension: coverage
+    severity: P2
+    statement: gates with distinct leases are allowed to run together
+    run: uv run pytest -q tests/test_schedule.py::test_gates_with_distinct_leases_run_together
+  - id: C-EX-19
+    dimension: coverage
+    severity: P1
+    statement: the environment allowlist keeps what a gate needs and withholds the rest
+    run: uv run pytest -q tests/test_phase0.py::test_the_allowlist_keeps_what_a_gate_needs
+  - id: C-EX-20
+    dimension: coverage
+    severity: P2
+    statement: two gate names that sanitise alike still get distinct log files
+    run: uv run pytest -q tests/test_phase0.py::test_two_gate_names_that_sanitise_alike_get_distinct_logs
+
+  # ── evidence, round two ─────────────────────────────────────────────────
+  - id: C-EV-13
+    dimension: coverage
+    severity: P2
+    statement: the attestation subject is the tree digest and says it is not reproducible from a commit
+    run: uv run pytest -q tests/test_attest.py::test_the_subject_names_the_tree_and_says_the_digest_is_not_from_a_commit
+  - id: C-EV-14
+    dimension: coverage
+    severity: P1
+    statement: the attestation predicate cannot be mistaken for SLSA
+    run: uv run pytest -q tests/test_attest.py::test_the_predicate_is_not_a_slsa_type
+  - id: C-EV-15
+    dimension: coverage
+    severity: P2
+    statement: the DSSE pre-authentication encoding matches the specification
+    run: uv run pytest -q tests/test_attest.py::test_pae_matches_the_dsse_specification
+  - id: C-EV-16
+    dimension: coverage
+    severity: P2
+    statement: a signature survives reindentation, because it covers canonical JSON
+    run: uv run pytest -q tests/test_sign.py::test_reindenting_the_file_does_not_invalidate_it
+  - id: C-EV-17
+    dimension: coverage
+    severity: P2
+    statement: unsigned cross-repo evidence satisfies a requirement and is labelled unsigned
+    run: uv run pytest -q tests/test_requires.py::test_an_unsigned_manifest_satisfies_and_says_unsigned
+  - id: C-EV-18
+    dimension: coverage
+    severity: P2
+    statement: an unreachable notification target is reported and does not raise
+    run: uv run pytest -q tests/test_notify.py::test_an_unreachable_host_is_reported_not_raised
+  - id: C-EV-19
+    dimension: coverage
+    severity: P2
+    statement: a hit from the shared store records cache_source shared
+    run: uv run pytest -q tests/test_cache.py::test_run_uses_shared_cache_dir_and_records_source
+  - id: C-EV-20
+    dimension: coverage
+    severity: P2
+    statement: the manifest records a quarantine's expiry beside the failure
+    run: uv run pytest -q tests/test_quarantine.py::test_the_manifest_records_the_expiry
+
+  # ── diagnosis, round two ────────────────────────────────────────────────
+  - id: C-DX-13
+    dimension: coverage
+    severity: P1
+    statement: a trend over no history exits 3 instead of reporting a clean trend
+    run: uv run pytest -q tests/test_trend.py::test_trend_no_history_exits_3
+  - id: C-DX-14
+    dimension: coverage
+    severity: P2
+    statement: graph output is byte-identical across runs and escapes a quote in a name
+    run: uv run pytest -q tests/test_graph.py::test_dot_is_deterministic_and_escaped
+  - id: C-DX-15
+    dimension: coverage
+    severity: P1
+    statement: the capabilities document answers with no config to read
+    run: uv run pytest -q tests/test_capabilities.py::test_capabilities_json_answers_without_a_config
+  - id: C-DX-16
+    dimension: coverage
+    severity: P2
+    statement: a mutant the interpreter cannot parse is never counted as a kill
+    run: uv run pytest -q tests/test_mutate.py::test_a_mutant_the_interpreter_cannot_parse_is_not_a_kill
+  - id: C-DX-17
+    dimension: coverage
+    severity: P2
+    statement: an unreachable negative fact is neither held nor moved
+    run: uv run pytest -q tests/test_recheck.py::test_an_unreachable_fact_is_not_a_failure
+  - id: C-DX-18
+    dimension: coverage
+    severity: P2
+    statement: a dependency edge is proposed only from co-failure evidence
+    run: uv run pytest -q tests/test_history.py::test_an_edge_is_proposed_when_one_failure_implies_the_other
+  - id: C-DX-19
+    dimension: coverage
+    severity: P2
+    statement: --strict makes doctor warnings exit 2
+    run: uv run pytest -q tests/test_doctor.py::test_strict_makes_warnings_exit_two
+  - id: C-DX-20
+    dimension: coverage
+    severity: P1
+    statement: a question mode's JSON document carries kind and an exit_code equal to the process exit
+    run: uv run pytest -q tests/test_inspect_json.py::test_list_json
