@@ -127,24 +127,29 @@ def watch(
             # keep re-running a command the tool now refuses.
             return code
         while not stop["flag"]:
-            before = snapshot(root, excludes)
-            # Poll until something moves, then debounce: a second scan one
-            # interval later must agree with the first, or the change is still
-            # in flight (an editor writing a file in chunks, a build directory
-            # filling) and running now would measure half of it.
+            ran_on = snapshot(root, excludes)
+            moved = False
+            # Poll until something moves, then debounce: two consecutive scans
+            # must agree, or the change is still in flight (an editor writing a
+            # file in chunks, a build directory filling) and running now would
+            # measure half of it.
+            #
+            # `moved` is not decoration. The first version reset its reference
+            # scan whenever a change was seen still moving, so a change that was
+            # in flight on one scan and settled on the next was forgotten and
+            # the watcher waited for yet another edit - the debounce swallowed
+            # exactly the change it was debouncing. The flag keeps the fact
+            # that something moved while the reference scan catches up.
             while not stop["flag"]:
                 sleeper(interval)
-                after = snapshot(root, excludes)
-                if not has_changed(before, after):
-                    before = after
+                seen = snapshot(root, excludes)
+                if has_changed(ran_on, seen):
+                    ran_on = seen
+                    moved = True
                     continue
-                sleeper(interval)
-                settled = snapshot(root, excludes)
-                if has_changed(after, settled):
-                    before = settled
-                    continue  # still moving; wait for it to settle
-                before = settled
-                break
+                if not moved:
+                    continue  # stable, and nothing changed since the last run
+                break  # stable, and it moved: a settled change
             if stop["flag"]:
                 break
             if config is not None and _config_hash(config) != config_hash:

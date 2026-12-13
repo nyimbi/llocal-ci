@@ -1,7 +1,7 @@
 # Competitive analysis: local CI / gate runners (agentic-coding focus)
 
-**Date:** 2026-12-08  
-**Author:** agent research pass (OpenCode)  
+**Date:** 2026-12-08
+**Author:** agent research pass (OpenCode)
 **Purpose:** identify capabilities in other local CI/task runners that `llocal-ci` lacks, and recommend additions that fit llocal-ci's evidence-first, stdlib-first, fail-closed model.
 
 ## Research protocol (applied)

@@ -216,7 +216,7 @@ wrong.** `Run.EXIT_NOTHING_VERIFIED`'s docstring names "the selection was empty"
 as that code; `Run.exit_code()` returned `0` for it behind a `self.results and`
 guard; `cli.py` returned `1` with "refusing to report success"; and
 `test_an_empty_gate_set_is_not_a_failure` pinned the `0` and called it a no-op.
-Four sites, one question, and `--json` published the optimistic one, 
+Four sites, one question, and `--json` published the optimistic one,
 `"exit_code": 0` for a run the shell saw as `1`, which is exactly the
 wrapper/log disagreement the field exists to prevent. `exit_code()` now returns
 `3` (nothing failed, nothing verified, the table's own words), the CLI no
@@ -225,7 +225,7 @@ longer invents `1`, and the two tests above pin `$?` against the document.
 The same audit found the escalation ordering: `require_falsification` raised the
 code to `2` *after* `--json` had printed, so the document said `0` for a run the
 shell saw as `2`. The final code is now settled before the summary, the
-notification and the document read it, and `as_dict` takes it as an override, 
+notification and the document read it, and `as_dict` takes it as an override,
 the manifest still records the run's own verdict, because a fact about the
 config is not a fact about the run.
 
@@ -276,8 +276,8 @@ can be wrong about were checked directly rather than trusted.
 | Claim | Count | Check |
 |---|---|---|
 | test files cited | 42 | each exists; pytest collects from it |
-| cited tests | 1107 | collected from exactly those files, parametrisation included |
-| whole suite | 1305 | `pytest --collect-only` over `tests/` |
+| cited tests | 1118 | collected from exactly those files, parametrisation included |
+| whole suite | 1329 | `pytest --collect-only` over `tests/` |
 | Construct citations in the rows | 72 distinct | the same counter the backlog table asserts |
 | Test citations in the rows | 88 distinct | likewise, a figure stated twice must agree |
 
@@ -319,7 +319,7 @@ runner never being invoked.
 
 **Every item in both registers has a row.** `DEFECTS.md`'s 28 `###` headings and
 `FEATURES.md`'s 51 `**Xn.**` headings are each present in the tables above; nothing
-was silently dropped from either spec. (The two documents share a `D` prefix, 
+was silently dropped from either spec. (The two documents share a `D` prefix,
 `DEFECTS.md` uses D1-D30 and `FEATURES.md` reuses D22-D28 for capabilities, so a
 naive count of `D` rows in this file reads high. The ID collision is real and
 worth knowing about when grepping either document.)
@@ -609,7 +609,7 @@ that dates itself needs the closure recorded in the document that does not.
 
 The sixth pass widened the register gate to four documents. This one asked the
 question that widening raises and that no pass had asked: **does each gate
-declare the files it actually reads?** The register gate is the clearest case, 
+declare the files it actually reads?** The register gate is the clearest case,
 it read one document while declaring one, and after the sixth pass it read four
 while its `touches` still named one, so an edit to any of the other three would
 have been answered from a cache key that never moved.
@@ -662,7 +662,7 @@ The mechanism: `Snapshot` walks the tree by directory name against a hardcoded
 `_SKIP` set and never asks git. `.zvec-grep/` is gitignored and not in that
 set, so 95 of the 183 paths the snapshot walked were another tool's index, and
 any write there during a gate's window is attributed to that gate. An
-`undeclared-write` means "two runs of the same tree are not the same run", 
+`undeclared-write` means "two runs of the same tree are not the same run",
 which is true here, but the cause is a neighbouring process, not the gate.
 
 Measured before fixing: the snapshot saw nothing change over 3 seconds with no
@@ -833,7 +833,7 @@ version of the refusal got wrong, missing `--replay`, `--attribute` and `--sign`
 **`is not None` on a `store_true` flag is always true.** The refusal's first
 version read `if args.sign is not None`, and `--sign` defaults to `False`, so
 every ordinary `--json` run exited 2 with the refusal. The loop of fourteen
-refusals passed throughout; the control at the end of the test, 
+refusals passed throughout; the control at the end of the test,
 `main([... "--json"]) == 0`, is the assertion that failed. A test made only of
 refusals cannot distinguish "refuses the right flags" from "refuses everything".
 
@@ -868,7 +868,7 @@ earlier run]` was unreachable and `--clusters` reported one cause per run.
 | `history.py` `_cause_line` | The detail shares a line with the log's first line, so `exit 1 Would reformat: tests/x.py` did not start with `Would reformat:` and fell back to the summary, which names no file. The strip has to precede the prefix test. | `test_history.py::test_a_one_line_log_still_names_its_file_as_the_cause` | this pass |
 
 **The fixture normalised the defect away.** The first regression test compared
-two `tmp_path` logs through `clusters`, and the canary, restoring the path, 
+two `tmp_path` logs through `clusters`, and the canary, restoring the path,
 left it **passing**. `_NOISE` has a pattern for `/(?:tmp|private/var|var/folders)/\S+`
 which replaces the whole path with `<n>`, and `tmp_path` is under
 `private/var`. The defect only exists where the path does *not* normalise, which

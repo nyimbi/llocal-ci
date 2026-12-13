@@ -451,7 +451,7 @@ llocal-ci --timeouts
 # migration-chain              10.0s  derived: p99 3.0s over 14 runs × 1.5 headroom
 ```
 
-Three sources, and the order is the design. A declared `timeout` wins outright, 
+Three sources, and the order is the design. A declared `timeout` wins outright,
 it is a statement about the gate that no history overrides. Then a derived bound,
 and only where the history supports one: below ten observed runs the p99 *is* the
 max, so the bound would be set by whichever run happened to be slowest and would
@@ -641,7 +641,7 @@ with `--tier e2e` on a project that has no e2e gates observes nothing, which is
 `3`, the same code `--mutate` and `--falsify` return for the same empty
 selection, and the same meaning: nothing failed, and nothing was verified. It also
 does not rewrite the trace file. `record()` replaces rather than appends, so
-writing an empty list would delete the traces a previous `--observe` recorded, 
+writing an empty list would delete the traces a previous `--observe` recorded,
 and those are the only thing that lets a `cache_on_observed` gate be cached. The
 next ordinary run would then tell you to "Run `--observe` first" when you had.
 
@@ -1128,7 +1128,7 @@ Ctrl-C, which is a clean stop and exits `0`. Both take an optional port;
 with none, an ephemeral one is used and printed, because a flag that serves
 without saying where is not a flag anyone can use.
 
-The page is one self-contained document, no CDN, no font, no external fetch, 
+The page is one self-contained document, no CDN, no font, no external fetch,
 and it polls `/api/state` once a second rather than holding a stream open.
 Routes: `/` (the newest run, live if one is in flight), `/runs`, `/runs/<id>`,
 `/runs/<id>/log/<gate>`, and `/history`.

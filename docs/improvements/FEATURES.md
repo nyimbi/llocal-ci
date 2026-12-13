@@ -245,7 +245,7 @@ declares no network cannot exfiltrate.
 
 **E34. Secrets-material containment in logs.** Detected secret-shaped strings in a gate log
 are redacted before the tail is printed (`runner.py:199-201`). *Mechanism:* run the
-configured gitleaks ruleset over the log tail. *Lift:* fixes the residual exposure in D19, 
+configured gitleaks ruleset over the log tail. *Lift:* fixes the residual exposure in D19,
 a failing test that prints its config prints the credential into the terminal and the
 scrollback.
 

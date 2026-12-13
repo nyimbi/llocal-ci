@@ -145,3 +145,30 @@ def test_last_line_skips_blanks_and_tolerates_a_non_string():
     assert last_line("\n\n   \n") == ""
     assert last_line(None) == ""
     assert last_line(["not", "text"]) == ""
+
+
+def test_a_document_is_derived_from_one_snapshot():
+    """`done == total` must never sit beside a gate still marked pending.
+
+    The counts and the rows used to come from separate snapshots, so a poller
+    could read a document that said the run was over and one row that said it
+    was not. A document is a claim about one instant.
+    """
+    state = _state()
+    rows = iter(
+        [
+            state.snapshot(),  # pending gates
+            [],  # a later instant: everything finished
+        ]
+    )
+    calls: list[int] = []
+
+    def snapshot():
+        calls.append(1)
+        return next(rows)
+
+    state.snapshot = snapshot  # type: ignore[method-assign]
+    document = state.as_dict()
+    assert len(calls) == 1
+    assert document["done"] < document["total"]
+    assert all(g["status"].upper() in ("RUNNING", "PENDING") for g in document["gates"])

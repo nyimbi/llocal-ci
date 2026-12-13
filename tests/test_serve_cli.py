@@ -227,24 +227,52 @@ def test_serve_refuses_a_non_loopback_host(tmp_path, monkeypatch, capsys):
 # ── --serve-live ────────────────────────────────────────────────────────────
 
 
-def _run_live(tmp_path: Path, config: str, *flags: str) -> tuple[int, str, str, dict]:
+def _run_live(tmp_path: Path, config: str, monkeypatch, *flags: str) -> tuple[int, str, str, dict]:
     """Run `--serve-live` on a port chosen here, watching it from another thread.
 
-    Returns `(code, stdout, stderr, final_document)`. The watcher polls until
-    every gate is finished, so the document is the last one the server served —
-    which is also the proof the server was still up when the run ended.
+    Returns `(code, stdout, stderr, final_document)`.
+
+    The final document is captured without a race. A run of `true` can finish
+    before the watcher thread is even scheduled, and then the server is already
+    shut down and the watcher can never see the end state - the flake that made
+    this test fail under load. So the watcher sets `final_seen` as soon as it
+    reads a document with every gate done, and the test wraps the server's
+    `shutdown` to wait for that event before it closes the socket. Shutdown is
+    the only point where the last state stops being served, so waiting there is
+    exactly the guarantee needed, and the wait is bounded.
     """
     repo = _repo(tmp_path, config)
     port = _free_port()
     url = f"http://127.0.0.1:{port}"
     seen: list[dict] = []
     failures: list[BaseException] = []
+    final_seen = threading.Event()
 
     def watcher() -> None:
         try:
-            seen.append(_poll_until(url, lambda d: d["total"] > 0 and d["done"] == d["total"]))
+            document = _poll_until(url, lambda d: d["total"] > 0)
+            seen.append(document)
+            while True:
+                _status, body = _get(url, "/api/state")
+                document = json.loads(body)
+                seen.append(document)
+                if document["done"] == document["total"]:
+                    final_seen.set()
+                    return
+                time.sleep(0.02)
         except BaseException as exc:  # noqa: BLE001 - reported below, not swallowed
             failures.append(exc)
+            final_seen.set()  # do not hold shutdown for a watcher that is gone
+
+    from llocal_ci import web as web_mod
+
+    real_shutdown = web_mod.Server.shutdown
+
+    def coordinated_shutdown(self) -> None:
+        final_seen.wait(timeout=30)
+        real_shutdown(self)
+
+    monkeypatch.setattr(web_mod.Server, "shutdown", coordinated_shutdown)
 
     thread = threading.Thread(target=watcher, daemon=True)
     thread.start()
@@ -264,22 +292,22 @@ def _run_live(tmp_path: Path, config: str, *flags: str) -> tuple[int, str, str, 
     thread.join(timeout=30)
     if failures:
         raise AssertionError(f"the watcher never reached the server: {failures[0]}")
-    return code, out.getvalue(), err.getvalue(), (seen[0] if seen else {})
+    return code, out.getvalue(), err.getvalue(), (seen[-1] if seen else {})
 
 
-def test_serve_live_serves_the_run_and_exits_with_its_code(tmp_path):
+def test_serve_live_serves_the_run_and_exits_with_its_code(tmp_path, monkeypatch):
     """A green run served live exits 0. The server is a display; the verdict is
     the run's, and a server returning its own 0 would turn every failure green
     the moment it was watched."""
-    code, out, _err, document = _run_live(tmp_path, CONFIG, "--trust")
+    code, out, _err, document = _run_live(tmp_path, CONFIG, monkeypatch, "--trust")
     assert code == 0
     assert "http://127.0.0.1:" in out, "the URL must be printed before the run"
     assert document["total"] == 1
     assert [g["status"] for g in document["gates"]] == ["PASS"]
 
 
-def test_serve_live_returns_one_when_a_gate_fails(tmp_path):
-    code, _out, _err, document = _run_live(tmp_path, FAILING, "--trust")
+def test_serve_live_returns_one_when_a_gate_fails(tmp_path, monkeypatch):
+    code, _out, _err, document = _run_live(tmp_path, FAILING, monkeypatch, "--trust")
     assert code == 1, "the run failed, so the process must say so"
     assert [g["status"] for g in document["gates"]] == ["FAIL"]
 
@@ -360,10 +388,10 @@ def test_serve_is_not_reading_the_tree_so_a_changed_config_does_not_stop_it(tmp_
     assert main(["--config", str(repo / "ci.toml"), "--run-dir", str(run_dir), "--serve"]) == 0
 
 
-def test_the_port_is_released_when_the_run_ends(tmp_path):
+def test_the_port_is_released_when_the_run_ends(tmp_path, monkeypatch):
     """The port must be free after `main` returns, or the next run on it fails
     and the operator's fix is to kill a process they cannot see."""
-    code, out, _err, _document = _run_live(tmp_path, CONFIG, "--trust")
+    code, out, _err, _document = _run_live(tmp_path, CONFIG, monkeypatch, "--trust")
     assert code == 0
     port = int(_url_port(out).rsplit(":", 1)[1])
     with pytest.raises(OSError):

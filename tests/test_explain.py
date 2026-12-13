@@ -205,3 +205,99 @@ def test_events_are_refused(tmp_path):
     )
     assert err.returncode == 2
     assert "--events" in err.stderr
+
+
+# ── the edges of the recorded reader and the renderer ─────────────────────
+
+
+def test_an_unreadable_manifest_is_an_explain_error(tmp_path):
+    import pytest
+
+    from llocal_ci.explain import ExplainError, recorded_rows
+
+    run_dir = tmp_path / ".ci-runs" / "r1"
+    run_dir.mkdir(parents=True)
+    (run_dir / "manifest.json").write_text("{broken", encoding="utf-8")
+    with pytest.raises(ExplainError, match="cannot read"):
+        recorded_rows(tmp_path / ".ci-runs", "r1")
+
+
+def test_a_run_with_no_gate_rows_is_an_explain_error(tmp_path):
+    import pytest
+
+    from llocal_ci.explain import ExplainError, recorded_rows
+
+    _write_run(tmp_path, "r1", _manifest([]))
+    with pytest.raises(ExplainError, match="no gate results"):
+        recorded_rows(tmp_path / ".ci-runs", "r1")
+
+
+def test_an_unknown_status_is_reported_with_its_reason():
+    from llocal_ci.explain import recorded_row
+
+    row = recorded_row({"name": "g", "status": "WEIRD", "reason": "something odd"})
+    assert "WEIRD" in row["why"]
+    assert "something odd" in row["why"]
+
+
+def test_a_reason_on_a_passing_gate_becomes_a_note():
+    from llocal_ci.explain import recorded_row
+
+    row = recorded_row({"name": "g", "status": "PASS", "reason": "retried after a cache miss"})
+    assert row["why"].startswith("passed")
+    assert "reason: retried after a cache miss" in row["why"]
+
+
+def test_wave_cuts_a_cycle():
+    from llocal_ci.config import Gate
+    from llocal_ci.explain import _wave
+
+    a = Gate("a", "true", "fast", depends_on=("b",))
+    b = Gate("b", "true", "fast", depends_on=("a",))
+    assert _wave(a, {"a": a, "b": b}) >= 1
+
+
+def test_render_carries_the_note_and_a_planned_skip():
+    from llocal_ci.explain import render
+
+    text = render(
+        "planned",
+        [
+            {
+                "name": "g",
+                "wave": 0,
+                "selection": "tier",
+                "would_skip": True,
+                "would_skip_reason": "no postgres",
+                "depends_on": [],
+                "resource": "",
+                "cacheable": False,
+                "guard": "ok",
+                "sandbox": "unconfined",
+                "trust": "no-record",
+            }
+        ],
+        note="no recorded run",
+    )
+    assert "note: no recorded run" in text
+    assert "would SKIP: no postgres" in text
+
+
+def test_trust_state_answers_each_of_its_three_ways(tmp_path):
+    from llocal_ci import trust
+    from llocal_ci.config import load
+    from llocal_ci.explain import _trust_state
+
+    config = _setup(tmp_path)
+    project = load(config)
+    run_dir = tmp_path / ".ci-runs"
+    assert _trust_state(project, None) == "no-record"
+    assert _trust_state(project, run_dir) == "no-record"  # no dir yet
+    run_dir.mkdir()
+    assert _trust_state(project, run_dir) == "no-record"  # nothing acknowledged
+    trust.acknowledge(run_dir, project)
+    assert _trust_state(project, run_dir) == "acknowledged"
+    (run_dir / "trust.json").write_text('{"hash": "different"}', encoding="utf-8")
+    assert _trust_state(project, run_dir) == "changed"
+    (run_dir / "trust.json").write_text("{broken", encoding="utf-8")
+    assert _trust_state(project, run_dir) == "no-record"

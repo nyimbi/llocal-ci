@@ -480,3 +480,146 @@ def test_stale_requires_evidence_fails(tmp_path):
     evidence = requires.check(gate.requires, root=root)
     assert not evidence[0].ok
     assert "stale" in evidence[0].detail
+
+
+# ── freshness: fresh passes, unprovable fails ─────────────────────────────
+
+
+def _pinned(tmp_path, stamp: str | None) -> Requirement:
+    lib = _repo(tmp_path / "lib", {"x.txt": "1"})
+    sha = _head(lib)
+    _manifest(
+        lib,
+        gates=[{"name": "types", "status": "PASS"}],
+        commit=sha,
+        run_id="20260101-000000-aabbccdd",
+    )
+    mf = lib / ".ci-runs" / "20260101-000000-aabbccdd" / "manifest.json"
+    doc = json.loads(mf.read_text())
+    if stamp is None:
+        doc.pop("started", None)
+        doc.pop("finished", None)
+    else:
+        doc["started"] = stamp
+        doc["finished"] = stamp
+    mf.write_text(json.dumps(doc), encoding="utf-8")
+    root = tmp_path / "here"
+    root.mkdir()
+    return Requirement(repo="../lib", gate="types", sha=sha[:7], max_age_days=30)
+
+
+def test_fresh_evidence_passes(tmp_path):
+    from datetime import UTC, datetime
+
+    requirement = _pinned(tmp_path, datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    evidence = requires.check((requirement,), root=tmp_path / "here")
+    assert evidence[0].ok, evidence[0].detail
+
+
+def test_a_naive_stamp_is_read_as_utc(tmp_path):
+    """A stamp with no offset is UTC (what manifests write), not local time."""
+    from datetime import UTC, datetime
+
+    stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S")
+    requirement = _pinned(tmp_path, stamp)
+    evidence = requires.check((requirement,), root=tmp_path / "here")
+    assert evidence[0].ok, evidence[0].detail
+
+
+def test_evidence_with_no_timestamp_cannot_prove_freshness(tmp_path):
+    requirement = _pinned(tmp_path, None)
+    evidence = requires.check((requirement,), root=tmp_path / "here")
+    assert not evidence[0].ok
+    assert "no recorded timestamp" in evidence[0].detail
+
+
+def test_an_unreadable_timestamp_cannot_prove_freshness(tmp_path):
+    requirement = _pinned(tmp_path, "yesterday-ish")
+    evidence = requires.check((requirement,), root=tmp_path / "here")
+    assert not evidence[0].ok
+    assert "unreadable" in evidence[0].detail
+
+
+# ── reports and documents ─────────────────────────────────────────────────
+
+
+def test_evidence_lines_and_documents():
+    ok = requires.Evidence(Requirement("r", "g", "abc1234"), ok=True, detail="passed")
+    miss = requires.Evidence(Requirement("r", "g", "abc1234"), ok=False, detail="missing")
+    assert ok.line().startswith("  ok  ")
+    assert miss.line().startswith("  MISS")
+    assert requires.report([]) == ""
+    assert "requires" in requires.report([ok])
+    assert requires.unmet([ok, miss]) == [miss]
+    doc = requires.as_dict([ok])[0]
+    assert doc["repo"] == "r" and doc["ok"] is True
+
+
+def test_short_elides_past_three_commits():
+    from llocal_ci.requires import _short
+
+    assert _short([]) == "none"
+    assert _short(["a", "b", "c"]) == "a, b, c"
+    assert _short(["a", "b", "c", "d", "e"]) == "a, b, c, and 2 more"
+
+
+# ── signed evidence ───────────────────────────────────────────────────────
+
+
+def _signed_pin(tmp_path) -> tuple[Requirement, str]:
+    """A repo whose pinned run is signed; returns the requirement and its key."""
+    lib = _repo(tmp_path / "lib", {"x.txt": "1"})
+    sha = _head(lib)
+    _manifest(
+        lib,
+        gates=[{"name": "types", "status": "PASS"}],
+        commit=sha,
+        run_id="20260101-000000-aabbccdd",
+    )
+    mf = lib / ".ci-runs" / "20260101-000000-aabbccdd" / "manifest.json"
+    doc = json.loads(mf.read_text())
+    signed = sign.sign(doc)
+    mf.write_text(json.dumps(signed), encoding="utf-8")
+    fingerprint = signed[sign.SIG_FIELD]["fingerprint"]
+    (tmp_path / "here").mkdir()
+    return Requirement(repo="../lib", gate="types", sha=sha[:7], signer=fingerprint), fingerprint
+
+
+def test_signed_evidence_from_the_named_signer_passes(tmp_path, monkeypatch):
+    if not sign.available():
+        pytest.skip("signing needs the cryptography extra")
+    monkeypatch.setenv("LLOCAL_CI_KEY_DIR", str(tmp_path / "keys"))
+    sign.generate()
+    requirement, _fingerprint = _signed_pin(tmp_path)
+    evidence = requires.check((requirement,), root=tmp_path / "here")
+    assert evidence[0].ok, evidence[0].detail
+    assert evidence[0].signed is True
+
+
+def test_a_different_signer_fails(tmp_path, monkeypatch):
+    if not sign.available():
+        pytest.skip("signing needs the cryptography extra")
+    monkeypatch.setenv("LLOCAL_CI_KEY_DIR", str(tmp_path / "keys"))
+    sign.generate()
+    requirement, _fingerprint = _signed_pin(tmp_path)
+    other = Requirement(
+        repo=requirement.repo, gate=requirement.gate, sha=requirement.sha, signer="deadbeefdeadbeef"
+    )
+    evidence = requires.check((other,), root=tmp_path / "here")
+    assert not evidence[0].ok
+    assert "signed by" in evidence[0].detail
+
+
+def test_tampered_signed_evidence_fails(tmp_path, monkeypatch):
+    if not sign.available():
+        pytest.skip("signing needs the cryptography extra")
+    monkeypatch.setenv("LLOCAL_CI_KEY_DIR", str(tmp_path / "keys"))
+    sign.generate()
+    requirement, _fingerprint = _signed_pin(tmp_path)
+    mf = next((tmp_path / "lib" / ".ci-runs").rglob("manifest.json"))
+    doc = json.loads(mf.read_text())
+    doc["project"] = "edited after signing"
+    mf.write_text(json.dumps(doc), encoding="utf-8")
+    evidence = requires.check((requirement,), root=tmp_path / "here")
+    assert not evidence[0].ok
+    assert "does not verify" in evidence[0].detail

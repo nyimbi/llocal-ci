@@ -204,3 +204,123 @@ def test_a_tree_failure_keeps_the_watch_going(tmp_path):
     except _End:
         pass
     assert len(runs) == 2
+
+
+def test_snapshot_skips_an_entry_it_cannot_stat(tmp_path):
+    """A dangling symlink is listed by the walk and cannot be stat'ed. It is
+    skipped, not fatal: a watcher that crashes on one broken link watches
+    nothing."""
+    root = _tree(tmp_path)
+    (root / "src" / "gone.py").symlink_to(root / "src" / "never-existed.py")
+    snap = snapshot(root, EXCLUDES)
+    assert "src/a.py" in snap
+    assert "src/gone.py" not in snap
+
+
+def test_config_hash_of_an_unreadable_file_is_empty(tmp_path):
+    from llocal_ci.watch import _config_hash
+
+    cfg = tmp_path / "ci.toml"
+    cfg.write_text('project = "x"\n', encoding="utf-8")
+    assert _config_hash(cfg)
+    cfg.chmod(0o000)
+    try:
+        assert _config_hash(cfg) == ""
+    finally:
+        cfg.chmod(0o644)
+    assert _config_hash(None) == ""
+    assert _config_hash(tmp_path / "absent.toml") == ""
+
+
+def test_the_debounce_waits_while_the_tree_is_still_moving(tmp_path):
+    """A second scan one interval later that disagrees means the change is in
+    flight; the loop must not run on half of it."""
+    root = _tree(tmp_path)
+    runs: list[list[str]] = []
+    calls = {"n": 0}
+
+    def sleeper(_interval):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            (root / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+        elif calls["n"] == 2:
+            (root / "src" / "a.py").write_text("x = 3\n", encoding="utf-8")
+
+    def runner(argv):
+        runs.append(list(argv))
+        if len(runs) == 1:
+            return 0
+        raise _End()
+
+    try:
+        watch(
+            ["--tier", "fast"],
+            root,
+            interval=0.01,
+            excludes=EXCLUDES,
+            runner=runner,
+            sleeper=sleeper,
+        )
+    except _End:
+        pass
+    assert len(runs) == 2
+    # Two scans that saw the tree still moving, then one that agreed.
+    assert calls["n"] == 3
+
+
+def test_ctrl_c_stops_cleanly(tmp_path, capsys):
+    """SIGINT sets the stop flag; the loop exits 0 and says it stopped."""
+    import os
+    import signal
+
+    root = _tree(tmp_path)
+    runs: list[list[str]] = []
+
+    def sleeper(_interval):
+        os.kill(os.getpid(), signal.SIGINT)
+
+    def runner(argv):
+        runs.append(list(argv))
+        return 0
+
+    code = watch(
+        ["--tier", "fast"],
+        root,
+        interval=0.01,
+        excludes=EXCLUDES,
+        runner=runner,
+        sleeper=sleeper,
+    )
+    assert code == 0
+    assert "watch stopped" in capsys.readouterr().out
+    assert len(runs) == 1
+
+
+def test_a_refusal_after_a_change_stops_the_watch(tmp_path):
+    root = _tree(tmp_path)
+    runs: list[list[str]] = []
+
+    def runner(argv):
+        runs.append(list(argv))
+        if len(runs) == 1:
+            _mutate_soon(root)
+            return 0
+        return 2  # refused on the second cycle
+
+    code = watch(
+        ["--tier", "fast"],
+        root,
+        interval=0.05,
+        excludes=EXCLUDES,
+        runner=runner,
+        sleeper=time.sleep,
+    )
+    assert code == 2
+    assert len(runs) == 2
+
+
+def test_run_child_invokes_the_real_cli():
+    from llocal_ci.watch import _run_child
+
+    # `--schema` answers before any config is read and exits 0.
+    assert _run_child(["--schema"]) == 0

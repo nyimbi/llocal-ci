@@ -1,8 +1,8 @@
 # Next-horizon plan: extensions, improvements, and enhancements
 
-**Status:** proposed (planning document; no implementation in this change)  
-**Date:** 2026-12-08  
-**Scope:** next-horizon work beyond the closed backlog in `docs/improvements/` (`STATUS.md`: 51 features / 28 defects landed, exit criteria met).  
+**Status:** proposed (planning document; no implementation in this change)
+**Date:** 2026-12-08
+**Scope:** next-horizon work beyond the closed backlog in `docs/improvements/` (`STATUS.md`: 51 features / 28 defects landed, exit criteria met).
 **Goal:** implementation-grade plan a junior engineer can execute without making technical/architectural/structural/algorithmic decisions.
 
 ---
@@ -595,7 +595,7 @@ Research basis: primary docs for Dagger/Earthly/Turborepo/Nx/Taskfile/GitLab run
    "touches":[...],"env_keys":[...]}],
  "counts":{"selected":N,"skipped":M}}
 ```
-**Rules:** reuse existing config/selection/registry/sandbox/cache-key/timeout logic; never execute gate commands and never require `--trust`. Capability probes (existing `registry` TCP/binary checks) are allowed; they are read-only checks. Never include secret env values (keys only or redacted values as existing verbose-list does). `cache.status=hit` means a matching cache entry exists now for the computed key; `unkeyed` means no stable key (no touches/falsify/observed constraint as per cache rules). 
+**Rules:** reuse existing config/selection/registry/sandbox/cache-key/timeout logic; never execute gate commands and never require `--trust`. Capability probes (existing `registry` TCP/binary checks) are allowed; they are read-only checks. Never include secret env values (keys only or redacted values as existing verbose-list does). `cache.status=hit` means a matching cache entry exists now for the computed key; `unkeyed` means no stable key (no touches/falsify/observed constraint as per cache rules).
 **Exit:** 0 plan produced; 2 config/selection/guard-resolution error; 3 empty selection.
 **Files:** `cli.py`, `plan.py` (new), `tests/test_plan.py`, README/llms.
 

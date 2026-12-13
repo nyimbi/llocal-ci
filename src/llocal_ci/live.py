@@ -234,7 +234,15 @@ class RunState:
         means nothing outside this process and would be read as a timestamp by
         anything that saw it. `elapsed` is what a reader wants and it is derived
         here, against this process's clock.
+
+        One snapshot for the whole document. The first version built the gate
+        rows from one snapshot and then read `done()` (two more snapshots) for
+        the counts, so a poller could receive `done == total` beside a gate
+        still marked pending - the run looks over and one row says it is not.
+        A document is a claim about one instant, so it is derived from one.
         """
+        rows = self.snapshot()
+        finished = sum(1 for r in rows if r.status.upper() not in ("RUNNING", "PENDING"))
         return {
             "gates": [
                 {
@@ -245,8 +253,8 @@ class RunState:
                     "detail": row.detail,
                     "timeout": row.timeout,
                 }
-                for row in self.snapshot()
+                for row in rows
             ],
-            "done": self.done()[0],
-            "total": self.done()[1],
+            "done": finished,
+            "total": len(rows),
         }

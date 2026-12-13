@@ -65,7 +65,7 @@ in the chain that does not.
 (`postgres/`) and a dot segment (`./postgres`) were also bypasses, on the reasoning that a
 driver normalises them away. Tested against libpq, both are false: the driver does not
 normalise them, it looks for a database literally named `postgres/` or `./postgres` and
-fails with `FATAL: database "postgres/" does not exist`. Those shapes are *not* bypasses, 
+fails with `FATAL: database "postgres/" does not exist`. Those shapes are *not* bypasses,
 they are connection failures. The defect is real but narrower than that draft claimed, and
 the draft's remediation (strip trailing slashes, drop dot segments) would have been work
 aimed at two non-problems while the actual bypass, percent-decoding, was one item on a list
@@ -214,7 +214,7 @@ an internal error that still exits 0/1, is reported as **zero findings**, i.e. a
 
 `scan` already raises on `returncode not in (0, 1)` (`secrets.py:91-94`), so the residual
 window is narrower than D4's, but the semantics are the same failure: the absence of
-evidence is read as evidence of absence. The gate's whole design is the opposite of this, 
+evidence is read as evidence of absence. The gate's whole design is the opposite of this,
 `secrets.py:5-12` insists the scanner must be *shown* to flag a planted secret precisely
 because "running the scanner is not enough".
 
@@ -400,7 +400,7 @@ means, and the day one changes the other is silently wrong. Delete one.
 > string; it is stated in the help (`--only ONLY  run one gate by name, whatever its tier
 > (overrides --tier)`), in the README (`--only <name>` replaces the tier selection entirely,
 > so it runs a gate of any tier, the two flags do not compose), and the behaviour is pinned
-> beside it. It read "open by choice" while its own status line recorded the fix as landed, 
+> beside it. It read "open by choice" while its own status line recorded the fix as landed,
 > a row that contradicts itself is one no reader can act on. Evidence:
 > `test_phase0.py::test_only_overrides_the_tier_and_the_help_says_so`.
 
@@ -467,7 +467,7 @@ there is no expression. This is a closed enumeration where an expression is need
 > "a loss would be loud", it rests on `Project` having no `init=False` field for the path
 > to lose anything from, pinned in `test_config.py::test_replace_loses_an_init_false_field_quietly`.
 > `_resolve_uses` is called at exactly one site, so there is no second caller whose
-> expectations the rebuild could diverge from. Left as-is because there is nothing to fix, 
+> expectations the rebuild could diverge from. Left as-is because there is nothing to fix,
 > the row is closed rather than deferred, and closed on the reason that holds.
 
 `_resolve_uses` (`cli.py:24-39`) rebuilds the whole `Project` to substitute `run`. The

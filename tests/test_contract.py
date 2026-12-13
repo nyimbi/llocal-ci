@@ -157,3 +157,17 @@ def test_a_contract_finding_does_not_outrank_a_hollow_gate():
     assert wording.score > hollow.score
     assert hollow.verdict == "hollow"
     assert wording.verdict != "hollow"
+
+
+def test_report_keeps_declaration_order_and_only_findings():
+    from llocal_ci.config import Gate
+    from llocal_ci.contract import report
+
+    gates = (
+        Gate("clean", "uv run pytest -q", "fast", proves="the suite passes"),
+        Gate("bad", "uv run ruff check .", "fast", proves="types"),
+        Gate("also-bad", "uv run ruff format --check .", "fast", proves="types"),
+    )
+    rows = report(gates)
+    assert [name for name, _ in rows] == ["bad", "also-bad"]
+    assert all(found for _, found in rows)
