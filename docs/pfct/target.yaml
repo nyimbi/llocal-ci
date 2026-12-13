@@ -232,7 +232,7 @@ jobs:
   job: hand over a run record that says what was verified, what was not, and where a reused verdict came
     from
   trigger: a run finishes
-  done: a manifest names the tree, the commit, every gate's status, and the reason for anything not verified
+  done: a manifest records the tree the run verified, every gate's status, and where a reused verdict came from
   benchmark:
     product: GitHub Actions
     does: a log and a check run status; the detail is the scrollback
@@ -427,7 +427,7 @@ jobs:
   who: operator
   job: keep gate logs from being committed or read by another local account
   trigger: a run directory is created
-  done: it is mode 0700 with its own ignore rule, and a tracked run dir is warned about
+  done: it carries its own ignore rule, and a tracked run dir is warned about
   benchmark:
     product: CI logs in a hosted service
     does: shipped off the machine, with no local hygiene question
@@ -879,7 +879,7 @@ jobs:
   who: developer
   job: select gates by the worktree or index change set without a base ref
   trigger: --changed or --staged
-  done: the selection is the gates the change set touches, through the same matcher as --touches
+  done: the worktree change set selects exactly the gates it touches, through the same matcher as --touches
   benchmark:
     product: GitHub Actions
     does: path filters on push/pull_request triggers, evaluated server-side

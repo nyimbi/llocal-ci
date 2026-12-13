@@ -5,8 +5,8 @@
 ## So far (cycle 1)
 
 - **The evidence behind every job is now written down and checkable.** 60 jobs
-  across three domains (running gates, evidence, diagnosis), each with a check
-  that is a real test in this repository. Every check has been observed failing
+  across three domains (running gates, evidence, diagnosis), 72 job checks,
+  each a real test in this repository. Every check has been observed failing
   once and passing now, so none of them is decoration.
 - **Architecture documented and measured.** A dossier (`architecture.html`)
   with six diagrams, a component inventory with dispositions, and the numbers:

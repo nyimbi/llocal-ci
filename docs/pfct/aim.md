@@ -66,6 +66,17 @@ services. The model, the diagrams and the dispositions are in
 `architecture-inventory.yaml` and `architecture.html`; the one decomposition
 candidate is `cli.py` (`main` is 1746 lines), and the plan carries it.
 
+## What `new` means here
+
+`new` is **market-relative**, not history-relative: it means no surveyed product
+offers the capability, not that this product lacked it before. A capability this
+tool already ships can be `new` if the landscape shows nobody else offers it.
+That claim rests on the archived documentation sample, which is twelve vendor
+documents and no independent source; where absence could not be established it
+is marked unresolved (F-10, F-11) and the job's evidence is provisional. A
+reviewer who finds a competitor offering a capability should relabel the job
+`improve` (we do it, do it better) rather than delete it.
+
 ## Domains and the floor
 
 Three domains: **execution** (running gates honestly), **evidence** (what a

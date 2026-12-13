@@ -14,7 +14,7 @@ probe green.
 
 - Research archived (`docs/research/`), architecture modelled
   (`architecture-inventory.yaml`, `diagrams/`, `architecture.html`).
-- 60 jobs, 64 invariants; every check passing; each proven by one deliberate
+- 60 jobs, 72 job checks (77 invariants in all); every check passing; each proven by one deliberate
   break and restore (ledger in `docs/pfct/probe-ledger.json`).
 - Baseline: 59/60 jobs working before the run (one check was mis-wired and was
   fixed here), 60/60 now.
@@ -132,3 +132,32 @@ Folded into the plan as work, in the reviewer's order:
 
 Review round 2 must re-judge this revision; the run does not proceed to the
 plan review until the foundation verdict is `sound`.
+
+## Findings from the foundation review (round 2, verdict `not yet`)
+
+1. Re-cite every `sota` (18 cite S08-gh-actions, 9 S04, 7 S02, S10 for DSSE PAE) -
+   open; needs primary sources for each method family.
+2. Replace strawman benchmarks (Bazel/Nix cache, ctest RESOURCE_LOCK / ninja
+   pools / Bazel --local_resources leases, systemd KillMode/SuccessExitStatus,
+   Drain3, PELT/BOCPD, git bisect run, TUF, Nix flake inputs, mutation testing) -
+   open; same source work. Two `does` texts are wrong: watchexec HAS --debounce,
+   tox composes `-e a,b` - fixed in the next target revision.
+3. Deepen the research (independent sources, user corpus, pricing) - open.
+4. Regenerate the catalog - done after this round (generated from the current
+   target; still templated, hand-written technical notes are open).
+5. Recount everything from one source of truth - done: 60 jobs, 72 job checks,
+   77 invariants; the earlier 64/65 numbers in plan/commit were stale.
+6. Finish merges or add `distinct_from` - partly done (8 families merged);
+   51/60 jobs still have one check; open.
+7. Settle what `new` means - done in aim.md: market-relative, absence claims
+   provisional where unproven.
+8. Reprioritise the strongest pool candidates ahead of parity features - open;
+   the plan's M4 already lists them, but the target's floor still leans on
+   parity capabilities.
+9. Add claim ids and user evidence on the pain - open (provisional label added).
+10. Re-cut or rename domains (`diagnosis` holds pre-run modes; trust sits in
+    evidence) - open; a rename to `answers` and a `preflight` split is proposed.
+11. Design the architecture for growth (mode-to-module map, manifest schema
+    owner/version, finer layers) - open.
+12. Narrow done states to what their checks prove - partly done (J-EV-01,
+    J-EV-12, J-EX-21); open for the rest.
