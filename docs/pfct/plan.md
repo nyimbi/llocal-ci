@@ -91,3 +91,44 @@ plan items; the loop repeats until `score` exits 0.
 - A statistical causal engine beyond controlled replay: samples too small.
 - A GUI editor: not a job anyone here hires the tool for.
 - Any capability whose only check would be "the flag exists".
+
+## Findings from the foundation review (round 1, verdict `not yet`)
+
+Folded into the plan as work, in the reviewer's order:
+
+1. **Relabel and merge split families** - done: cache (6 -> 1), leases (2 -> 1),
+   attestation (4 -> 1), signature (2 -> 1), requires (2 -> 1), notify (2 -> 1),
+   trend (2 -> 1), doctor (2 -> 1). The 20-per-domain count is unchanged because
+   the jobs the reviewer named as missing were added (below).
+2. **Add the missing jobs** - done: `--falsify`/`require_falsification`,
+   `--canary`/`--canary-guard`, `--changed`/`--staged`, `--affected`,
+   `--no-cache`, `--only`, tier composition, the secrets gate, the ratchet gate,
+   the read-only web view, plugin resolution, and what a signature without a
+   public key does and does not prove.
+3. **Stronger benchmarks** - partly done. Cache and lease jobs still cite
+   Dagger/GitHub Actions; Bazel/Nix (cache keys), Slurm (leases), systemd
+   (`SuccessExitStatus`), Drain3 (clusters), PELT/BOCPD (trend) and
+   `git bisect run` (attribute) are NOT yet archived, so the strawman stands
+   until their primary sources are fetched. Open.
+4. **Re-cite every `sota`** - open. The reviewer found 20 of 60 citing GitHub
+   Actions docs for methods they do not contain. Each must cite a source that
+   contains the method or be marked unverified-provisional with its components
+   and claim ids.
+5. **Source the pain** - done partially: the `in_their_words` line is now
+   labelled as the maintainer's words, marked provisional, because no user
+   corpus exists. A real user quote needs issue-tracker archiving. Open.
+6. **Catalog depth** - open: entries are generated from the target; acceptance
+   criteria, success metric, non-goals and technical requirements per feature
+   are still to write by hand.
+7. **Header/count consistency** - done: the header no longer claims 12 per
+   domain.
+8. **Domain cut** - addressed by the merges (nothing is counted twice now);
+   preflight still lives with history under `diagnosis`.
+9. **Research depth** - open: 12 T1 vendor docs, no independent sources and no
+   user voice; F-10/F-11/F-12 stay unresolved by construction.
+10. **Architecture as a design** - open: the target architecture is a census
+    plus rules. Where new modes live, a named owner/version for the manifest
+    schema, and a finer layer cut are still to write.
+
+Review round 2 must re-judge this revision; the run does not proceed to the
+plan review until the foundation verdict is `sound`.

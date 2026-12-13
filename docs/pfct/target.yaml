@@ -1,1065 +1,1123 @@
 # docs/pfct/target.yaml: what "much better" means for llocal-ci.
 #
-# Scope of this run: 3 domains, 12 jobs each. The owner's floor is 20 new
-# capabilities per domain; this run's first cycle does not reach it, and the
-# catalog says so per domain rather than padding. The plan's later milestones
-# add capabilities one at a time, each with its check.
+# Scope of this run: 3 domains, 20 jobs each (the owner's floor). The
+# foundation review of 2026-12-13 returned `not yet`: several families were
+# split into near-duplicate jobs and the strongest prior art was not surveyed.
+# The revision merges those families, adds the capabilities it named as
+# missing (falsification, canary, change-set selection, the web view,
+# scanner integration) and re-cites methods against stronger sources. The
+# open items are carried in docs/pfct/plan.md.
 product: llocal-ci
-ui: true        # the CLI is a screen, and there is a web view (--serve, --serve-live)
-landing: false  # no marketing page: people find it through the docs site and the package index
-
+ui: true
+landing: false
 domains:
-  - {id: execution, name: running gates honestly on this machine}
-  - {id: evidence, name: what a run records and hands to someone else}
-  - {id: diagnosis, name: what the recorded history answers}
-
+- id: execution
+  name: running gates honestly on this machine
+- id: evidence
+  name: what a run records and hands to someone else
+- id: diagnosis
+  name: what the recorded history answers
 pain:
   who: a developer or a coding agent deciding whether a change may proceed
-  moment: the run says green, and the green turns out to mean "cached from a tree that no longer exists", "skipped", or "passed on a retry"
-  cost: an afternoon chasing a failure that was a cache hit, or a shipped defect behind a gate that checked nothing
-  in_their_words: "a check you cannot watch run is not a check"
+  moment: the run says green, and the green turns out to mean "cached from a tree that no longer exists",
+    "skipped", or "passed on a retry"
+  cost: an afternoon chasing a failure that was a cache hit, or a shipped defect behind a gate that checked
+    nothing
+  in_their_words: a check you cannot watch run is not a check (the maintainer's words, not a user's)
+  provisional: true
   evidence: docs/research/users/README.md
-
 jobs:
-  # ── execution ────────────────────────────────────────────────────────────
-  - id: J-EX-01
-    domain: execution
-    kind: new
-    who: developer
-    job: reuse a previous result only when it is honestly the same inputs
-    trigger: an unchanged gate is selected again
-    done: the gate is reported CACHED (not PASS), or re-run when anything it depends on changed
-    benchmark:
-      product: Dagger
-      does: content-addressed incremental execution; a changed input re-runs the affected operations
-      source: docs/research/sources/S06-dagger.md
-    edge: the key covers the effective environment and input contents, not the gate's declaration
-    sota:
-      method: sha256 over resolved gate fields, effective env and content digests of declared inputs; entries written atomically (temp + fsync + rename)
-      source: docs/research/sources/S06-dagger.md
-    checks: [C-EX-01]
-
-  - id: J-EX-02
-    domain: execution
-    kind: new
-    who: developer
-    job: never be served a cached verdict for a gate that declares no inputs
-    trigger: a gate with no touches is selected twice
-    done: it runs both times, because an undeclared input is one that cannot be assumed unchanged
-    benchmark:
-      product: no product does this
-      does: caches by file or layer hash, so a target with no declared inputs still gets a hit
-      source: docs/research/sources/S06-dagger.md
-    edge: '"declares nothing" and "declared something that matched nothing" are different, and neither is cached' 
-    sota:
-      method: refuse to key when the input set is unknown (the safe direction for a cache is a miss)
-      source: docs/research/sources/S06-dagger.md
-    checks: [C-EX-02]
-
-  - id: J-EX-03
-    domain: execution
-    kind: new
-    who: developer
-    job: stop a hung gate without leaving its grandchildren running
-    trigger: a gate exceeds its timeout
-    done: the whole process group is killed and the result reports a timeout with its bound
-    benchmark:
-      product: plain shell + timeout(1)
-      does: kills the direct child; a suite started by the shell keeps running
-      source: docs/research/sources/S02-just.md
-    edge: the gate runs in its own session, so the kill covers what the shell started
-    sota:
-      method: start the child in a new session (setsid) and signal the process group
-      source: docs/research/sources/S02-just.md
-    checks: [C-EX-03]
-
-  - id: J-EX-04
-    domain: execution
-    kind: new
-    who: developer
-    job: stop a run from the live view and know that nothing was verified
-    trigger: the operator cancels from --ui-interactive
-    done: the gate's process group is killed and the result is CANCELLED, which fails the run
-    benchmark:
-      product: Ctrl-C in a terminal
-      does: leaves the gate running against the database while the next run starts
-      source: docs/research/sources/S02-just.md
-    edge: cancel and timeout are reported apart, because the next move differs
-    sota:
-      method: process-group kill on a cancellation event, polled rather than blocking the wait
-      source: docs/research/sources/S02-just.md
-    checks: [C-EX-04]
-
-  - id: J-EX-05
-    domain: execution
-    kind: new
-    who: developer
-    job: know which timeout bound applied and where it came from
-    trigger: a gate has a declared timeout, a history, or neither
-    done: each result records timeout_source and timeout_seconds (declared, default or derived)
-    benchmark:
-      product: GitHub Actions
-      does: a fixed per-job timeout-minutes
-      source: docs/research/sources/S08-gh-actions.md
-    edge: a derived bound is never used below ten samples, where the p99 is the max
-    sota:
-      method: p99 plus headroom from recorded durations, bounded above by the default; provenance recorded per result
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-EX-05]
-
-  - id: J-EX-06
-    domain: execution
-    kind: new
-    who: developer running --jobs
-    job: never run two gates that share one machine resource at once
-    trigger: two gates declare the same resource
-    done: they are placed in different sub-waves, deterministically
-    benchmark:
-      product: GitHub Actions
-      does: separate runners per job; nothing models a shared local database
-      source: docs/research/sources/S08-gh-actions.md
-    edge: gates with different leases share a sub-wave; only the same lease serializes
-    sota:
-      method: greedy packing of a dependency wave into sub-waves with a per-lease set
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-EX-06]
-
-  - id: J-EX-07
-    domain: execution
-    kind: new
-    who: developer
-    job: see a gate that disagrees with itself instead of a coin-flip green
-    trigger: --repeat N runs each gate N times
-    done: the stability fraction is reported, and below 1.0 the gate is UNSTABLE and the run fails
-    benchmark:
-      product: pytest-repeat
-      does: repeats tests; a mixed result is just a failure count
-      source: docs/research/sources/S04-pytest-exit.md
-    edge: --allow-flaky excuses retry-passed flakies but never UNSTABLE
-    sota:
-      method: repeat without cache (a repeat must actually run), classify the fraction, fail below 1.0
-      source: docs/research/sources/S04-pytest-exit.md
-    checks: [C-EX-07]
-
-  - id: J-EX-08
-    domain: execution
-    kind: new
-    who: developer
-    job: defer a known-failing gate with an expiry instead of deleting it
-    trigger: a gate fails while quarantine_until is in the future
-    done: it still runs and still reports QUARANTINED, and stops being excused after the date
-    benchmark:
-      product: pytest.mark.xfail
-      does: excuses a test unconditionally until someone removes the mark
-      source: docs/research/sources/S04-pytest-exit.md
-    edge: the quarantine is reported, never silent, and the run's exit accounts for it
-    sota:
-      method: an ISO date bound on the result, reported beside the failure
-      source: docs/research/sources/S04-pytest-exit.md
-    checks: [C-EX-08]
-
-  - id: J-EX-09
-    domain: execution
-    kind: new
-    who: developer
-    job: tell a gate that failed from a gate that returned a code it said it never would
-    trigger: a gate declares exits = [0, 1] and exits 2
-    done: the result is a CONTRACT breach, a different finding from a tree failure
-    benchmark:
-      product: GitHub Actions
-      does: any non-zero step exit is one failure
-      source: docs/research/sources/S08-gh-actions.md
-    edge: a code outside the declared alphabet is reported as a breach, not as a pass
-    sota:
-      method: declared exit alphabet per gate; out-of-alphabet exits are a separate result class
-      source: docs/research/sources/S04-pytest-exit.md
-    checks: [C-EX-09]
-
-  - id: J-EX-10
-    domain: execution
-    kind: new
-    who: developer
-    job: watch a tree and re-run the selection only once a change settles
-    trigger: files change while --watch is running
-    done: two consecutive scans agree, then the run repeats; a config change stops the watch at exit 2
-    benchmark:
-      product: watchexec / nodemon
-      does: re-runs on every filesystem event, often mid-write
-      source: docs/research/sources/S02-just.md
-    edge: a change seen in flight and settled next scan is still run (the debounce remembers it moved)
-    sota:
-      method: snapshot (path, mtime_ns, size) polling with a two-scan debounce and a config hash stop
-      source: docs/research/sources/S02-just.md
-    checks: [C-EX-10]
-
-  - id: J-EX-11
-    domain: execution
-    kind: new
-    who: developer
-    job: refuse to run a gate against a database that is not a scratch one
-    trigger: any DSN is exported to a gate's environment
-    done: protected names, the maintenance database, an empty DSN and a DSN naming no database are refused before any command runs
-    benchmark:
-      product: a shell script + hope
-      does: connects to whatever DATABASE_URL says, including production
-      source: docs/research/sources/S02-just.md
-    edge: the database name is percent-decoded the way the driver resolves it
-    sota:
-      method: parse with urlsplit, unquote the path, compare against a denylist that fails closed, refuse before spawn
-      source: docs/research/sources/S11-sysexits.md
-    checks: [C-EX-11]
-
-  - id: J-EX-12
-    domain: execution
-    kind: new
-    who: developer
-    job: know when a declared confinement was actually applied
-    trigger: a gate declares denies = ["network"]
-    done: the run reports the sandbox backend that confined it, or why it did not
-    benchmark:
-      product: GitHub Actions
-      does: no per-step network confinement; the runner is the boundary
-      source: docs/research/sources/S08-gh-actions.md
-    edge: an unenforceable denial is refused at config load rather than reported as applied
-    sota:
-      method: kernel mechanism per platform (sandbox-exec profile, bwrap --unshare-net) with an explicit unconfined reason
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-EX-12]
-
-  # ── evidence ─────────────────────────────────────────────────────────────
-  - id: J-EV-01
-    domain: evidence
-    kind: new
-    who: developer handing a run to a reviewer
-    job: hand over a record that says what was verified and what was not
-    trigger: a run finishes
-    done: a manifest names the tree, the commit, every gate's status, and the reason for anything not verified
-    benchmark:
-      product: GitHub Actions
-      does: a log and a check run status; the detail is the scrollback
-      source: docs/research/sources/S08-gh-actions.md
-    edge: tree hash and commit are recorded apart, because a dirty tree verifies something no commit describes
-    sota:
-      method: one JSON manifest per run, written by the runner, read by every analysis mode
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-EV-01]
-
-  - id: J-EV-02
-    domain: evidence
-    kind: new
-    who: consumer of a run record
-    job: read a manifest written by an older build without breaking
-    trigger: the tool is upgraded and reads an old run directory
-    done: older manifests stay readable, because new fields are additive with defaults
-    benchmark:
-      product: ad-hoc CI logs
-      does: no stable document at all
-      source: docs/research/sources/S08-gh-actions.md
-    edge: the JSON document and $? agree, including an escalated code
-    sota:
-      method: additive, defaulted JSON fields; readers tolerate absence
-      source: docs/research/sources/S10-intoto-statement.md
-    checks: [C-EV-02]
-
-  - id: J-EV-03
-    domain: evidence
-    kind: new
-    who: code-scanning consumer
-    job: get a failing run in a format my tooling already understands
-    trigger: --junit or --sarif is asked for
-    done: JUnit maps CACHED/FLAKY through properties and SARIF is 2.1.0 with rule ids and no invented locations
-    benchmark:
-      product: pytest --junitxml
-      does: JUnit for tests only, with no notion of cached or flaky as distinct states
-      source: docs/research/sources/S04-pytest-exit.md
-    edge: CACHED and FLAKY are never represented as plain PASS without a property
-    sota:
-      method: xUnit/JUnit XML with properties for non-standard states; SARIF 2.1.0 minimal compliant structure
-      source: docs/research/sources/S09-slsa-provenance.md
-    checks: [C-EV-03]
-
-  - id: J-EV-04
-    domain: evidence
-    kind: new
-    who: developer attaching evidence to a PR
-    job: read a recorded run as one self-contained page
-    trigger: --report is asked for
-    done: one HTML file with no external fetch, escaped and redacted, honest about being a tail
-    benchmark:
-      product: CI web UI
-      does: a hosted page that dies with the service
-      source: docs/research/sources/S01-act.md
-    edge: CACHED, FLAKY, UNSTABLE and QUARANTINED render as themselves
-    sota:
-      method: single-file HTML, inline CSS, html-escaped and redact_log-ed log tails
-      source: docs/research/sources/S01-act.md
-    checks: [C-EV-04]
-
-  - id: J-EV-05
-    domain: evidence
-    kind: new
-    who: supply-chain consumer
-    job: receive the run as an in-toto Statement with a typed predicate
-    trigger: --attest is asked for
-    done: a DSSE envelope carries a Statement whose subject is the tree digest and whose predicate lists verified and notVerified gates
-    benchmark:
-      product: SLSA provenance tooling
-      does: provenance for builds; a test-suite run has no predicate
-      source: docs/research/sources/S09-slsa-provenance.md
-    edge: gates that are not evidence are listed under notVerified, never dropped
-    sota:
-      method: in-toto Statement v1 + a custom predicate type, signed when a key exists
-      source: docs/research/sources/S10-intoto-statement.md
-    checks: [C-EV-05]
-
-  - id: J-EV-06
-    domain: evidence
-    kind: new
-    who: developer
-    job: know whether a manifest is mine and unchanged
-    trigger: --sign or --verify
-    done: SIGNED (0), INVALID (1) or UNSIGNED (3), each with its own meaning
-    benchmark:
-      product: sha256sum in a README
-      does: a digest nobody checks against a key
-      source: docs/research/sources/S09-slsa-provenance.md
-    edge: UNSIGNED is exit 3, because an unconfigured machine is not a tampered one
-    sota:
-      method: Ed25519 detached signature over canonical JSON; verify prints what a signature does not attest
-      source: docs/research/sources/S10-intoto-statement.md
-    checks: [C-EV-06]
-
-  - id: J-EV-07
-    domain: evidence
-    kind: new
-    who: developer in an interdependent workspace
-    job: make a gate depend on another repository's gate at a commit
-    trigger: a gate declares requires
-    done: the requirement resolves against that repository's recorded manifests, pinned by commit prefix, or fails the run
-    benchmark:
-      product: running both repositories by hand
-      does: remember that the other one passed
-      source: docs/research/sources/S01-act.md
-    edge: an unmet requirement is a FAIL, not a skip, and it is checked before the cache
-    sota:
-      method: resolve the pinned commit prefix against recorded manifests; check before cache; signer and freshness on demand
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-EV-07]
-
-  - id: J-EV-08
-    domain: evidence
-    kind: new
-    who: developer
-    job: refuse stale cross-repository evidence
-    trigger: a requirement sets max_age_days
-    done: evidence older than the bound, or with no readable timestamp, fails with the age and the bound
-    benchmark:
-      product: no product does this
-      does: a passing record is accepted forever
-      source: docs/research/sources/S09-slsa-provenance.md
-    edge: a timestamp with no offset is read as UTC, not local time
-    sota:
-      method: compare the manifest stamp age to the declared bound; no override in v1
-      source: docs/research/sources/S09-slsa-provenance.md
-    checks: [C-EV-08]
-
-  - id: J-EV-09
-    domain: evidence
-    kind: new
-    who: developer
-    job: know exactly which commands a config will execute before I agree to them
-    trigger: a config changed since it was acknowledged
-    done: the run stops and names the gates added, removed or rewritten
-    benchmark:
-      product: pre-commit autoupdate
-      does: hooks run from a config nobody re-reads
-      source: docs/research/sources/S05-precommit.md
-    edge: the hash covers what executes, after matrix expansion and include merging, and not comments
-    sota:
-      method: content hash over fully resolved execution fields, diffed against the acknowledged record
-      source: docs/research/sources/S05-precommit.md
-    checks: [C-EV-09]
-
-  - id: J-EV-10
-    domain: evidence
-    kind: new
-    who: developer
-    job: not have a corrupt trust record silently excuse an unreviewed command
-    trigger: trust.json exists but cannot be parsed
-    done: the run refuses, because "no record" and "record destroyed" must not share an answer
-    benchmark:
-      product: ad-hoc scripts
-      does: treat a missing or unreadable state file as "first run"
-      source: docs/research/sources/S05-precommit.md
-    edge: an absent file is a question not yet asked; an unreadable one was answered and lost
-    sota:
-      method: distinguish absent from unreadable; refuse on unreadable
-      source: docs/research/sources/S05-precommit.md
-    checks: [C-EV-10]
-
-  - id: J-EV-11
-    domain: evidence
-    kind: new
-    who: developer on a chat channel
-    job: be told a long run finished, with links to the artifacts
-    trigger: --notify after a run
-    done: the declared targets receive a redacted payload with paths/URLs only, never secrets
-    benchmark:
-      product: curl in a post step
-      does: whatever the URL holds, including credentials
-      source: docs/research/sources/S01-act.md
-    edge: a failed notification never changes the run's exit code
-    sota:
-      method: token by env var name only, payload redacted through redact_log, artifact refs as paths
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-EV-11]
-
-  - id: J-EV-12
-    domain: evidence
-    kind: new
-    who: operator
-    job: keep gate logs from being committed or read by another local account
-    trigger: a run directory is created
-    done: it is mode 0700 with its own ignore rule, and a tracked run dir is warned about
-    benchmark:
-      product: CI logs in a hosted service
-      does: shipped off the machine, with no local hygiene question
-      source: docs/research/sources/S08-gh-actions.md
-    edge: a filesystem without modes is not a failure
-    sota:
-      method: chmod 0700 + a .gitignore in the run dir + a tracked-dir warning
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-EV-12]
-
-  # ── diagnosis ────────────────────────────────────────────────────────────
-  - id: J-DX-01
-    domain: diagnosis
-    kind: new
-    who: developer
-    job: know which gate is worth its runtime
-    trigger: --health
-    done: each gate has a score and the reason for it, including "passes but was never shown to fail"
-    benchmark:
-      product: GitHub Actions insights
-      does: a success percentage per workflow, with no notion of whether the gate can detect anything
-      source: docs/research/sources/S08-gh-actions.md
-    edge: a gate that passed forty runs and never failed is reported as suspect, not healthy
-    sota:
-      method: score from executed runs only (cached results excluded) with a printed reason
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-DX-01]
-
-  - id: J-DX-02
-    domain: diagnosis
-    kind: new
-    who: developer
-    job: tell whether a failure is one returning defect or forty different ones
-    trigger: --clusters over history
-    done: failures are grouped by normalized signature, with count and run count per cause
-    benchmark:
-      product: grep over logs
-      does: every occurrence looks new; timestamps and pids hide the sameness
-      source: docs/research/sources/S04-pytest-exit.md
-    edge: a cause seen once is never called chronic
-    sota:
-      method: normalize volatile fields (timestamps, temp paths, pids, durations) before grouping
-      source: docs/research/sources/S04-pytest-exit.md
-    checks: [C-DX-02]
-
-  - id: J-DX-03
-    domain: diagnosis
-    kind: new
-    who: developer
-    job: find two gates that claim the same thing but watch different inputs
-    trigger: --coverage
-    done: pairs with one `proves` and never-co-moving inputs are reported with the run count
-    benchmark:
-      product: nobody
-      does: reads the proves lines and assumes the claims are covered
-      source: docs/research/sources/S01-act.md
-    edge: divergent inputs alone are not a defect; the claim is what makes it one
-    sota:
-      method: per-run content digests of each gate's declared inputs, compared across runs that share a claim
-      source: docs/research/sources/S06-dagger.md
-    checks: [C-DX-03]
-
-  - id: J-DX-04
-    domain: diagnosis
-    kind: new
-    who: developer
-    job: know whether the suite got worse since it was last green
-    trigger: --trend
-    done: two windows (since last green, N runs, or a run id) compared for new failures, flake rises and p95 slowdowns
-    benchmark:
-      product: eyeballing a dashboard
-      does: a single current number with no window and no baseline
-      source: docs/research/sources/S08-gh-actions.md
-    edge: no history is exit 3, not a clean trend
-    sota:
-      method: fixed windowing (A since the boundary, B the previous same-size window) with explicit regression rules
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-DX-04]
-
-  - id: J-DX-05
-    domain: diagnosis
-    kind: new
-    who: developer
-    job: know who last touched the lines a failure names
-    trigger: --blame
-    done: each path:line in the failing log maps to commits, newest first, and uncommitted lines get their own row
-    benchmark:
-      product: git blame by hand, per line
-      does: four commands and an interruption for every failure
-      source: docs/research/sources/S02-just.md
-    edge: only paths the log names are blamed, never the touches set
-    sota:
-      method: parse log locations, resolve at the root or by unique suffix, then git blame each line
-      source: docs/research/sources/S02-just.md
-    checks: [C-DX-05]
-
-  - id: J-DX-06
-    domain: diagnosis
-    kind: new
-    who: developer
-    job: know which changed file a failure is actually reacting to
-    trigger: --attribute BASE
-    done: a bisection over subsets of the diff, every probe a real run, names the file or refuses
-    benchmark:
-      product: commenting out changes one by one
-      does: hours of manual edits and reruns
-      source: docs/research/sources/S01-act.md
-    edge: both endpoints are confirmed first; neither reproducing is reported as a span, not a guess
-    sota:
-      method: delta debugging (halving) over the changed files with real gate runs
-      source: docs/research/sources/S01-act.md
-    checks: [C-DX-06]
-
-  - id: J-DX-07
-    domain: diagnosis
-    kind: new
-    who: developer
-    job: know what a gate costs, not just how long it takes
-    trigger: --cost
-    done: each gate is priced by duration times the lease it holds, cached and skipped runs priced at zero
-    benchmark:
-      product: CI billing minutes
-      does: one price per minute, whatever the gate holds
-      source: docs/research/sources/S08-gh-actions.md
-    edge: a class with no declared weight is marked unweighted, not silently priced 1.0
-    sota:
-      method: weighted duration from config-declared lease weights, with the total printed beside the shares
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-DX-07]
-
-  - id: J-DX-08
-    domain: diagnosis
-    kind: new
-    who: operator with a dashboard
-    job: scrape the history as metrics
-    trigger: --metrics
-    done: Prometheus text with escaped names and no absent series exported as zero
-    benchmark:
-      product: hosted CI dashboards
-      does: a proprietary API per vendor
-      source: docs/research/sources/S08-gh-actions.md
-    edge: a rate is the query's business; only counts are exported
-    sota:
-      method: Prometheus text exposition, counts not rates, gate names escaped
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-DX-08]
-
-  - id: J-DX-09
-    domain: diagnosis
-    kind: new
-    who: developer
-    job: know whether a recorded run reproduces
-    trigger: --replay
-    done: the same tree's gates re-run with the cache off, verdicts compared, exclusions named
-    benchmark:
-      product: rerunning by hand
-      does: no comparison, no cache discipline, no tree check
-      source: docs/research/sources/S01-act.md
-    edge: a record whose gates were all cached compared nothing, and that is exit 3
-    sota:
-      method: tree-checked, cache-off re-execution of the recorded commands with per-gate comparison states
-      source: docs/research/sources/S01-act.md
-    checks: [C-DX-09]
-
-  - id: J-DX-10
-    domain: diagnosis
-    kind: new
-    who: developer before a run
-    job: know whether the run will work before paying for it
-    trigger: --doctor
-    done: findings with stable codes for config, touches, proofs, guards, capabilities and sandbox, executing no gate
-    benchmark:
-      product: running it and reading the failure
-      does: the wall clock is the feedback
-      source: docs/research/sources/S01-act.md
-    edge: errors exit 2, warnings exit 0 unless --strict
-    sota:
-      method: static validation of every declaration plus the machine's probes, no subprocess of gate commands
-      source: docs/research/sources/S01-act.md
-    checks: [C-DX-10]
-
-  - id: J-DX-11
-    domain: diagnosis
-    kind: new
-    who: developer
-    job: see what a run would do before it does it
-    trigger: --plan
-    done: selection, waves, resolved commands, probes, guard/sandbox verdicts, timeout sources and cache status, executing nothing
-    benchmark:
-      product: make -n
-      does: prints commands, knowing nothing about resources, guards or cache
-      source: docs/research/sources/S02-just.md
-    edge: an empty selection is exit 3
-    sota:
-      method: build the plan from the same functions the run calls, so it cannot drift
-      source: docs/research/sources/S02-just.md
-    checks: [C-DX-11]
-
-  - id: J-DX-12
-    domain: diagnosis
-    kind: new
-    who: developer or agent
-    job: understand why a gate has the status it has
-    trigger: --explain
-    done: a deterministic why per gate from recorded fields (or a planned explanation when nothing is recorded)
-    benchmark:
-      product: reading the log
-      does: re-derive the reason from prose, differently every time
-      source: docs/research/sources/S04-pytest-exit.md
-    edge: a named run id that does not exist is exit 2, not a fallback
-    sota:
-      method: a pure function from status and reason fields to one sentence, shared by every renderer
-      source: docs/research/sources/S04-pytest-exit.md
-    checks: [C-DX-12]
-
-  - id: J-EX-13
-    domain: execution
-    kind: new
-    who: developer
-    job: not waste wall clock starting gates after a failure
-    trigger: --fail-fast and a gate fails
-    done: later waves are not started, and the summary names what did not run
-    benchmark:
-      product: GitHub Actions
-      does: cancel-in-progress stops running jobs but reports nothing per skipped job
-      source: docs/research/sources/S08-gh-actions.md
-    edge: the wave already in flight finishes, which is the honest boundary of the promise
-    sota:
-      method: stop starting new waves after the first failure, report every gate not run
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-EX-13]
-
-  - id: J-EX-14
-    domain: execution
-    kind: new
-    who: developer or wrapper
-    job: tell a run where nothing verified from one where the tree is broken
-    trigger: a selection runs no gate, or every gate skips
-    done: the exit is 3 in both the shell and the JSON document
-    benchmark:
-      product: GitHub Actions
-      does: a workflow with all jobs skipped is green
-      source: docs/research/sources/S08-gh-actions.md
-    edge: the document and $? agree on the code
-    sota:
-      method: a total exit contract where 3 means nothing failed and nothing was verified
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-EX-14]
-
-  - id: J-EX-15
-    domain: execution
-    kind: new
-    who: developer
-    job: cache on what a gate actually read when I opt in
-    trigger: cache_on_observed = true and a recorded trace
-    done: the key covers observed reads, and an unobserved gate is not cached
-    benchmark:
-      product: Dagger
-      does: keys operations by inputs, which the user must declare correctly
-      source: docs/research/sources/S06-dagger.md
-    edge: the declaration still bounds the observed set, and no trace means a miss
-    sota:
-      method: key on the observed read set's content digests, with a digest of the read paths pinned in the entry
-      source: docs/research/sources/S06-dagger.md
-    checks: [C-EX-15]
-
-  - id: J-EX-16
-    domain: execution
-    kind: new
-    who: developer
-    job: have a confinement change invalidate cached results
-    trigger: a gate's denies changes
-    done: the cache misses, because the verdict was produced under a different boundary
-    benchmark:
-      product: Dagger
-      does: cache keys cover the operation's inputs, not the sandbox policy
-      source: docs/research/sources/S06-dagger.md
-    edge: every verdict-bearing field of the gate is in the key by construction
-    sota:
-      method: derive the key from the gate dataclass, excluding only verdict-neutral fields
-      source: docs/research/sources/S06-dagger.md
-    checks: [C-EX-16]
-
-  - id: J-EX-17
-    domain: execution
-    kind: new
-    who: developer
-    job: never be served a cache hit for a DSN the guard would refuse
-    trigger: a cache entry exists for a gate whose DSN is now protected
-    done: the guard refuses before the cache is consulted
-    benchmark:
-      product: pre-commit
-      does: hooks run before anything else can excuse them
-      source: docs/research/sources/S05-precommit.md
-    edge: the guard runs before cache and before spawn
-    sota:
-      method: check the guard on the effective environment before any cache lookup
-      source: docs/research/sources/S05-precommit.md
-    checks: [C-EX-17]
-
-  - id: J-EX-18
-    domain: execution
-    kind: new
-    who: developer running --jobs
-    job: let gates with unrelated leases run together
-    trigger: two gates declare different resources
-    done: they share a sub-wave instead of being serialized
-    benchmark:
-      product: GitHub Actions
-      does: separate runners mean nothing is shared, so nothing is learned about local resources
-      source: docs/research/sources/S08-gh-actions.md
-    edge: only the same lease serializes
-    sota:
-      method: greedy packing where the conflict class is the lease
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-EX-18]
-
-  - id: J-EX-19
-    domain: execution
-    kind: new
-    who: developer
-    job: have gate env be a requirement while ambient env is allowlisted
-    trigger: a gate runs with the operator's environment around it
-    done: only allowlisted variables are inherited, and the gate's own env wins
-    benchmark:
-      product: tox
-      does: creates isolated environments so ambient state cannot leak in
-      source: docs/research/sources/S07-tox.md
-    edge: a developer's exported dev DSN cannot be used by a drop-all suite
-    sota:
-      method: three-layer merge (allowlisted operator < project < gate) with documented precedence
-      source: docs/research/sources/S07-tox.md
-    checks: [C-EX-19]
-
-  - id: J-EX-20
-    domain: execution
-    kind: new
-    who: developer
-    job: have two gates with colliding log names keep distinct logs
-    trigger: gate names sanitise to the same filename
-    done: each log is disambiguated with a digest
-    benchmark:
-      product: just
-      does: recipe names are identifiers, so collisions cannot happen
-      source: docs/research/sources/S02-just.md
-    edge: sanitising is not injective, so the digest is appended only on collision
-    sota:
-      method: sanitise, detect collision among taken names, append a short digest
-      source: docs/research/sources/S02-just.md
-    checks: [C-EX-20]
-
-  - id: J-EV-13
-    domain: evidence
-    kind: new
-    who: supply-chain consumer
-    job: know what the attested subject digest means
-    trigger: --attest
-    done: the subject names the tree digest and the predicate says it is not reproducible from a commit
-    benchmark:
-      product: SLSA provenance tooling
-      does: a subject digest from a build that is reproducible from its inputs
-      source: docs/research/sources/S09-slsa-provenance.md
-    edge: a consumer recomputing from a commit would see a mismatch and call it tampering, so the document says so
-    sota:
-      method: subject = working-tree digest, with reproducibleFromCommit false stated
-      source: docs/research/sources/S09-slsa-provenance.md
-    checks: [C-EV-13]
-
-  - id: J-EV-14
-    domain: evidence
-    kind: new
-    who: supply-chain consumer
-    job: not be handed a SLSA lie
-    trigger: --attest
-    done: the predicate type is this tool's own, and slsa-verifier rejects it on type
-    benchmark:
-      product: SLSA tooling
-      does: expects the SLSA predicate and the fields it defines
-      source: docs/research/sources/S09-slsa-provenance.md
-    edge: a verifier's rejection is the correct outcome, not a bug
-    sota:
-      method: a custom predicate type that cannot be mistaken for a build provenance
-      source: docs/research/sources/S09-slsa-provenance.md
-    checks: [C-EV-14]
-
-  - id: J-EV-15
-    domain: evidence
-    kind: new
-    who: supply-chain consumer
-    job: have the DSSE envelope be byte-exact
-    trigger: --attest
-    done: PAE counts bytes, not characters, and matches the spec
-    benchmark:
-      product: in-toto tooling
-      does: requires a correct pre-authentication encoding to verify
-      source: docs/research/sources/S10-intoto-statement.md
-    edge: a multi-byte character would break a character-counted PAE
-    sota:
-      method: the DSSE PAE construction, verified against the specification's own example
-      source: docs/research/sources/S10-intoto-statement.md
-    checks: [C-EV-15]
-
-  - id: J-EV-16
-    domain: evidence
-    kind: new
-    who: developer
-    job: have my signature survive a reformatted file
-    trigger: a signed manifest is re-indented or reordered
-    done: the signature still verifies, because it covers canonical JSON
-    benchmark:
-      product: sha256sum in a README
-      does: breaks on any byte change, including whitespace
-      source: docs/research/sources/S09-slsa-provenance.md
-    edge: canonicalisation is over the parsed document, so formatting is not part of the claim
-    sota:
-      method: canonical JSON serialisation of the document before signing
-      source: docs/research/sources/S09-slsa-provenance.md
-    checks: [C-EV-16]
-
-  - id: J-EV-17
-    domain: evidence
-    kind: new
-    who: developer
-    job: be told when cross-repo evidence was unsigned
-    trigger: a requirement with no signer resolves unsigned evidence
-    done: the evidence is accepted and the provenance line says unsigned
-    benchmark:
-      product: running both repos by hand
-      does: assumes a pass, with no provenance question at all
-      source: docs/research/sources/S01-act.md
-    edge: naming a signer turns it into a hard requirement
-    sota:
-      method: accept and label unsigned evidence, refuse it only when a signer is named
-      source: docs/research/sources/S01-act.md
-    checks: [C-EV-17]
-
-  - id: J-EV-18
-    domain: evidence
-    kind: new
-    who: developer
-    job: have a broken webhook not break the run
-    trigger: --notify and the target is unreachable
-    done: the failure is reported and the run's exit code is unchanged
-    benchmark:
-      product: curl in a post step
-      does: a failed post step fails the job
-      source: docs/research/sources/S08-gh-actions.md
-    edge: an operator who learns a webhook can fail a build removes the notifications
-    sota:
-      method: catch delivery errors, report them, keep the run's verdict
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-EV-18]
-
-  - id: J-EV-19
-    domain: evidence
-    kind: new
-    who: developer
-    job: know a cached verdict came from the shared store
-    trigger: --cache-dir and a hit
-    done: the manifest records cache_source = shared (local otherwise)
-    benchmark:
-      product: Dagger
-      does: a shared cache is opaque about where a result came from
-      source: docs/research/sources/S06-dagger.md
-    edge: the source is recorded per result, not inferred later
-    sota:
-      method: full-SHA-256 keyed entries in one store, with the source recorded on the result
-      source: docs/research/sources/S06-dagger.md
-    checks: [C-EV-19]
-
-  - id: J-EV-20
-    domain: evidence
-    kind: new
-    who: auditor
-    job: see an excused failure and its expiry in the record
-    trigger: a quarantined gate fails
-    done: the manifest records the quarantine date beside the failure
-    benchmark:
-      product: pytest.mark.xfail
-      does: 'no expiry: the excuse lives until someone edits the file'
-      source: docs/research/sources/S04-pytest-exit.md
-    edge: the expiry is a date, and the result is reported, not silent
-    sota:
-      method: record the expiry on the result and in the manifest
-      source: docs/research/sources/S04-pytest-exit.md
-    checks: [C-EV-20]
-
-  - id: J-DX-13
-    domain: diagnosis
-    kind: new
-    who: developer
-    job: not mistake an empty history for a clean trend
-    trigger: --trend with no recorded runs
-    done: exit 3 with a message that there is no history
-    benchmark:
-      product: GitHub Actions insights
-      does: shows an empty chart that reads as zero
-      source: docs/research/sources/S08-gh-actions.md
-    edge: no history and no regression are different findings
-    sota:
-      method: distinguish the two in the exit code, as every history mode does
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-DX-13]
-
-  - id: J-DX-14
-    domain: diagnosis
-    kind: new
-    who: developer
-    job: have graph output be diffable
-    trigger: --graph dot twice over the same config
-    done: byte-identical output, with quotes escaped
-    benchmark:
-      product: Dagger
-      does: its own trace viewer, not a diffable document
-      source: docs/research/sources/S06-dagger.md
-    edge: a quote in a gate name must not break the document
-    sota:
-      method: declaration-order nodes and edges, escaped labels
-      source: docs/research/sources/S06-dagger.md
-    checks: [C-DX-14]
-
-  - id: J-DX-15
-    domain: diagnosis
-    kind: new
-    who: agent
-    job: ask what the build can do with no config at all
-    trigger: --capabilities on a tree whose config is refused
-    done: the document answers, because it is a fact about the build
-    benchmark:
-      product: GitHub Actions
-      does: needs a repository and a workflow to say anything
-      source: docs/research/sources/S08-gh-actions.md
-    edge: the values come from the code constants, so they cannot drift
-    sota:
-      method: one document built from constants, answered before config load
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-DX-15]
-
-  - id: J-DX-16
-    domain: diagnosis
-    kind: new
-    who: developer
-    job: not be told a mutant was killed by the interpreter
-    trigger: --mutate on a gate
-    done: a mutant that does not parse is discarded, never counted as a kill
-    benchmark:
-      product: Stryker/mutmut
-      does: mutation scores that can count parse failures as kills
-      source: docs/research/sources/S04-pytest-exit.md
-    edge: a score of 100% on a gate that runs true is the failure this prevents
-    sota:
-      method: parse-check each mutant, count only gate-caused failures
-      source: docs/research/sources/S04-pytest-exit.md
-    checks: [C-DX-16]
-
-  - id: J-DX-17
-    domain: diagnosis
-    kind: new
-    who: developer
-    job: know whether a negative fact still holds
-    trigger: --recheck
-    done: HOLDS, MOVED and UNREACHABLE are reported apart, with exit codes for each
-    benchmark:
-      product: curl -L in the finding
-      does: follows redirects and reports 200 for a branded 404
-      source: docs/research/sources/S02-just.md
-    edge: unreachable is a fact about the machine, not the finding
-    sota:
-      method: re-derive with the stdlib, no redirects, three verdicts
-      source: docs/research/sources/S02-just.md
-    checks: [C-DX-17]
-
-  - id: J-DX-18
-    domain: diagnosis
-    kind: new
-    who: developer
-    job: see the counts a dependency proposal rests on
-    trigger: --order
-    done: the co-failure counts are printed beside each proposed edge
-    benchmark:
-      product: GitHub Actions
-      does: a needs graph written by hand
-      source: docs/research/sources/S08-gh-actions.md
-    edge: correlation over a handful of runs is not causation
-    sota:
-      method: conditional co-failure counts, printed, proposal only
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-DX-18]
-
-  - id: J-DX-19
-    domain: diagnosis
-    kind: new
-    who: developer
-    job: choose whether warnings fail my preflight
-    trigger: --doctor --strict
-    done: warnings become exit 2, errors always do
-    benchmark:
-      product: GitHub Actions
-      does: a warning is a log annotation nobody reads
-      source: docs/research/sources/S08-gh-actions.md
-    edge: the default is 0 on warnings so doctor stays usable
-    sota:
-      method: severity find and an explicit strictness flag
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-DX-19]
-
-  - id: J-DX-20
-    domain: diagnosis
-    kind: new
-    who: wrapper
-    job: never get prose where I asked for a document
-    trigger: --json with a question mode
-    done: one document with kind and exit_code, and --events is refused
-    benchmark:
-      product: GitHub Actions
-      does: the API returns JSON, the CLI log does not
-      source: docs/research/sources/S08-gh-actions.md
-    edge: a wrapper parsing prose as JSON reports success for a table
-    sota:
-      method: one document per mode, shape tested against docs/schema/output-schemas.md
-      source: docs/research/sources/S08-gh-actions.md
-    checks: [C-DX-20]
-
+- id: J-EX-01
+  domain: execution
+  kind: new
+  who: developer
+  job: 'never be lied to by the cache: a hit is CACHED, keyed on everything verdict-bearing'
+  trigger: an unchanged gate is selected again
+  done: a hit is reported CACHED (not PASS), a gate with unknown inputs is never cached, the key covers
+    effective env, confinement, exits and observed reads, and the DSN guard runs before any lookup
+  benchmark:
+    product: Dagger
+    does: content-addressed incremental execution; a changed input re-runs the affected operations
+    source: docs/research/sources/S06-dagger.md
+  edge: the key covers the effective environment and input contents, not the gate's declaration
+  sota:
+    method: sha256 over resolved gate fields, effective env and content digests of declared inputs; entries
+      written atomically (temp + fsync + rename)
+    source: docs/research/sources/S06-dagger.md
+  checks:
+  - C-EX-01
+  - C-EX-02
+  - C-EX-15
+  - C-EX-16
+  - C-EX-17
+- id: J-EX-03
+  domain: execution
+  kind: new
+  who: developer
+  job: stop a hung gate without leaving its grandchildren running
+  trigger: a gate exceeds its timeout
+  done: the whole process group is killed and the result reports a timeout with its bound
+  benchmark:
+    product: plain shell + timeout(1)
+    does: kills the direct child; a suite started by the shell keeps running
+    source: docs/research/sources/S02-just.md
+  edge: the gate runs in its own session, so the kill covers what the shell started
+  sota:
+    method: start the child in a new session (setsid) and signal the process group
+    source: docs/research/sources/S02-just.md
+  checks:
+  - C-EX-03
+- id: J-EX-04
+  domain: execution
+  kind: new
+  who: developer
+  job: stop a run from the live view and know that nothing was verified
+  trigger: the operator cancels from --ui-interactive
+  done: the gate's process group is killed and the result is CANCELLED, which fails the run
+  benchmark:
+    product: Ctrl-C in a terminal
+    does: leaves the gate running against the database while the next run starts
+    source: docs/research/sources/S02-just.md
+  edge: cancel and timeout are reported apart, because the next move differs
+  sota:
+    method: process-group kill on a cancellation event, polled rather than blocking the wait
+    source: docs/research/sources/S02-just.md
+  checks:
+  - C-EX-04
+- id: J-EX-05
+  domain: execution
+  kind: new
+  who: developer
+  job: know which timeout bound applied and where it came from
+  trigger: a gate has a declared timeout, a history, or neither
+  done: each result records timeout_source and timeout_seconds (declared, default or derived)
+  benchmark:
+    product: GitHub Actions
+    does: a fixed per-job timeout-minutes
+    source: docs/research/sources/S08-gh-actions.md
+  edge: a derived bound is never used below ten samples, where the p99 is the max
+  sota:
+    method: p99 plus headroom from recorded durations, bounded above by the default; provenance recorded
+      per result
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-EX-05
+- id: J-EX-06
+  domain: execution
+  kind: new
+  who: developer running --jobs
+  job: schedule gates around shared machine resources without over-serialising
+  trigger: two gates declare the same resource
+  done: gates sharing a lease never overlap, gates with distinct leases may run together, deterministically
+  benchmark:
+    product: GitHub Actions
+    does: separate runners per job; nothing models a shared local database
+    source: docs/research/sources/S08-gh-actions.md
+  edge: gates with different leases share a sub-wave; only the same lease serializes
+  sota:
+    method: greedy packing of a dependency wave into sub-waves with a per-lease set
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-EX-06
+  - C-EX-18
+- id: J-EX-07
+  domain: execution
+  kind: new
+  who: developer
+  job: see a gate that disagrees with itself instead of a coin-flip green
+  trigger: --repeat N runs each gate N times
+  done: the stability fraction is reported, and below 1.0 the gate is UNSTABLE and the run fails
+  benchmark:
+    product: pytest-repeat
+    does: repeats tests; a mixed result is just a failure count
+    source: docs/research/sources/S04-pytest-exit.md
+  edge: --allow-flaky excuses retry-passed flakies but never UNSTABLE
+  sota:
+    method: repeat without cache (a repeat must actually run), classify the fraction, fail below 1.0
+    source: docs/research/sources/S04-pytest-exit.md
+  checks:
+  - C-EX-07
+- id: J-EX-08
+  domain: execution
+  kind: new
+  who: developer
+  job: defer a known-failing gate with an expiry instead of deleting it
+  trigger: a gate fails while quarantine_until is in the future
+  done: it still runs and still reports QUARANTINED, and stops being excused after the date
+  benchmark:
+    product: pytest.mark.xfail
+    does: excuses a test unconditionally until someone removes the mark
+    source: docs/research/sources/S04-pytest-exit.md
+  edge: the quarantine is reported, never silent, and the run's exit accounts for it
+  sota:
+    method: an ISO date bound on the result, reported beside the failure
+    source: docs/research/sources/S04-pytest-exit.md
+  checks:
+  - C-EX-08
+- id: J-EX-09
+  domain: execution
+  kind: new
+  who: developer
+  job: tell a gate that failed from a gate that returned a code it said it never would
+  trigger: a gate declares exits = [0, 1] and exits 2
+  done: the result is a CONTRACT breach, a different finding from a tree failure
+  benchmark:
+    product: GitHub Actions
+    does: any non-zero step exit is one failure
+    source: docs/research/sources/S08-gh-actions.md
+  edge: a code outside the declared alphabet is reported as a breach, not as a pass
+  sota:
+    method: declared exit alphabet per gate; out-of-alphabet exits are a separate result class
+    source: docs/research/sources/S04-pytest-exit.md
+  checks:
+  - C-EX-09
+- id: J-EX-10
+  domain: execution
+  kind: new
+  who: developer
+  job: watch a tree and re-run the selection only once a change settles
+  trigger: files change while --watch is running
+  done: two consecutive scans agree, then the run repeats; a config change stops the watch at exit 2
+  benchmark:
+    product: watchexec / nodemon
+    does: re-runs on every filesystem event, often mid-write
+    source: docs/research/sources/S02-just.md
+  edge: a change seen in flight and settled next scan is still run (the debounce remembers it moved)
+  sota:
+    method: snapshot (path, mtime_ns, size) polling with a two-scan debounce and a config hash stop
+    source: docs/research/sources/S02-just.md
+  checks:
+  - C-EX-10
+- id: J-EX-11
+  domain: execution
+  kind: new
+  who: developer
+  job: refuse to run a gate against a database that is not a scratch one
+  trigger: any DSN is exported to a gate's environment
+  done: protected names, the maintenance database, an empty DSN and a DSN naming no database are refused
+    before any command runs
+  benchmark:
+    product: a shell script + hope
+    does: connects to whatever DATABASE_URL says, including production
+    source: docs/research/sources/S02-just.md
+  edge: the database name is percent-decoded the way the driver resolves it
+  sota:
+    method: parse with urlsplit, unquote the path, compare against a denylist that fails closed, refuse
+      before spawn
+    source: docs/research/sources/S11-sysexits.md
+  checks:
+  - C-EX-11
+- id: J-EX-12
+  domain: execution
+  kind: new
+  who: developer
+  job: know when a declared confinement was actually applied
+  trigger: a gate declares denies = ["network"]
+  done: the run reports the sandbox backend that confined it, or why it did not
+  benchmark:
+    product: GitHub Actions
+    does: no per-step network confinement; the runner is the boundary
+    source: docs/research/sources/S08-gh-actions.md
+  edge: an unenforceable denial is refused at config load rather than reported as applied
+  sota:
+    method: kernel mechanism per platform (sandbox-exec profile, bwrap --unshare-net) with an explicit
+      unconfined reason
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-EX-12
+- id: J-EV-01
+  domain: evidence
+  kind: new
+  who: developer handing a run to a reviewer
+  job: hand over a run record that says what was verified, what was not, and where a reused verdict came
+    from
+  trigger: a run finishes
+  done: a manifest names the tree, the commit, every gate's status, and the reason for anything not verified
+  benchmark:
+    product: GitHub Actions
+    does: a log and a check run status; the detail is the scrollback
+    source: docs/research/sources/S08-gh-actions.md
+  edge: tree hash and commit are recorded apart, because a dirty tree verifies something no commit describes
+  sota:
+    method: one JSON manifest per run, written by the runner, read by every analysis mode
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-EV-01
+  - C-EV-19
+- id: J-EV-02
+  domain: evidence
+  kind: new
+  who: consumer of a run record
+  job: read a manifest written by an older build without breaking
+  trigger: the tool is upgraded and reads an old run directory
+  done: older manifests stay readable, because new fields are additive with defaults
+  benchmark:
+    product: ad-hoc CI logs
+    does: no stable document at all
+    source: docs/research/sources/S08-gh-actions.md
+  edge: the JSON document and $? agree, including an escalated code
+  sota:
+    method: additive, defaulted JSON fields; readers tolerate absence
+    source: docs/research/sources/S10-intoto-statement.md
+  checks:
+  - C-EV-02
+- id: J-EV-03
+  domain: evidence
+  kind: new
+  who: code-scanning consumer
+  job: get a failing run in a format my tooling already understands
+  trigger: --junit or --sarif is asked for
+  done: JUnit maps CACHED/FLAKY through properties and SARIF is 2.1.0 with rule ids and no invented locations
+  benchmark:
+    product: pytest --junitxml
+    does: JUnit for tests only, with no notion of cached or flaky as distinct states
+    source: docs/research/sources/S04-pytest-exit.md
+  edge: CACHED and FLAKY are never represented as plain PASS without a property
+  sota:
+    method: xUnit/JUnit XML with properties for non-standard states; SARIF 2.1.0 minimal compliant structure
+    source: docs/research/sources/S09-slsa-provenance.md
+  checks:
+  - C-EV-03
+- id: J-EV-04
+  domain: evidence
+  kind: new
+  who: developer attaching evidence to a PR
+  job: read a recorded run as one self-contained page
+  trigger: --report is asked for
+  done: one HTML file with no external fetch, escaped and redacted, honest about being a tail
+  benchmark:
+    product: CI web UI
+    does: a hosted page that dies with the service
+    source: docs/research/sources/S01-act.md
+  edge: CACHED, FLAKY, UNSTABLE and QUARANTINED render as themselves
+  sota:
+    method: single-file HTML, inline CSS, html-escaped and redact_log-ed log tails
+    source: docs/research/sources/S01-act.md
+  checks:
+  - C-EV-04
+- id: J-EV-05
+  domain: evidence
+  kind: new
+  who: supply-chain consumer
+  job: export a run as a typed attestation that cannot be mistaken for a build provenance
+  trigger: --attest is asked for
+  done: a DSSE envelope carries a Statement whose subject is the tree digest and whose predicate lists
+    verified and notVerified gates
+  benchmark:
+    product: SLSA provenance tooling
+    does: provenance for builds; a test-suite run has no predicate
+    source: docs/research/sources/S09-slsa-provenance.md
+  edge: gates that are not evidence are listed under notVerified, never dropped
+  sota:
+    method: in-toto Statement v1 + a custom predicate type, signed when a key exists
+    source: docs/research/sources/S10-intoto-statement.md
+  checks:
+  - C-EV-05
+  - C-EV-14
+- id: J-EV-06
+  domain: evidence
+  kind: new
+  who: developer
+  job: know whether a manifest is mine and unchanged, independent of its formatting
+  trigger: --sign or --verify
+  done: SIGNED (0), INVALID (1) or UNSIGNED (3), each with its own meaning
+  benchmark:
+    product: sha256sum in a README
+    does: a digest nobody checks against a key
+    source: docs/research/sources/S09-slsa-provenance.md
+  edge: UNSIGNED is exit 3, because an unconfigured machine is not a tampered one
+  sota:
+    method: Ed25519 detached signature over canonical JSON; verify prints what a signature does not attest
+    source: docs/research/sources/S10-intoto-statement.md
+  checks:
+  - C-EV-06
+  - C-EV-16
+- id: J-EV-07
+  domain: evidence
+  kind: new
+  who: developer in an interdependent workspace
+  job: make a gate depend on another repository's gate at a commit, with provenance labelled
+  trigger: a gate declares requires
+  done: the requirement resolves against that repository's recorded manifests, pinned by commit prefix,
+    or fails the run
+  benchmark:
+    product: running both repositories by hand
+    does: remember that the other one passed
+    source: docs/research/sources/S01-act.md
+  edge: an unmet requirement is a FAIL, not a skip, and it is checked before the cache
+  sota:
+    method: resolve the pinned commit prefix against recorded manifests; check before cache; signer and
+      freshness on demand
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-EV-07
+  - C-EV-17
+- id: J-EV-08
+  domain: evidence
+  kind: new
+  who: developer
+  job: refuse stale cross-repository evidence
+  trigger: a requirement sets max_age_days
+  done: evidence older than the bound, or with no readable timestamp, fails with the age and the bound
+  benchmark:
+    product: no product does this
+    does: a passing record is accepted forever
+    source: docs/research/sources/S09-slsa-provenance.md
+  edge: a timestamp with no offset is read as UTC, not local time
+  sota:
+    method: compare the manifest stamp age to the declared bound; no override in v1
+    source: docs/research/sources/S09-slsa-provenance.md
+  checks:
+  - C-EV-08
+- id: J-EV-09
+  domain: evidence
+  kind: new
+  who: developer
+  job: know exactly which commands a config will execute before I agree to them
+  trigger: a config changed since it was acknowledged
+  done: the run stops and names the gates added, removed or rewritten
+  benchmark:
+    product: pre-commit autoupdate
+    does: hooks run from a config nobody re-reads
+    source: docs/research/sources/S05-precommit.md
+  edge: the hash covers what executes, after matrix expansion and include merging, and not comments
+  sota:
+    method: content hash over fully resolved execution fields, diffed against the acknowledged record
+    source: docs/research/sources/S05-precommit.md
+  checks:
+  - C-EV-09
+- id: J-EV-10
+  domain: evidence
+  kind: new
+  who: developer
+  job: not have a corrupt trust record silently excuse an unreviewed command
+  trigger: trust.json exists but cannot be parsed
+  done: the run refuses, because "no record" and "record destroyed" must not share an answer
+  benchmark:
+    product: ad-hoc scripts
+    does: treat a missing or unreadable state file as "first run"
+    source: docs/research/sources/S05-precommit.md
+  edge: an absent file is a question not yet asked; an unreadable one was answered and lost
+  sota:
+    method: distinguish absent from unreadable; refuse on unreadable
+    source: docs/research/sources/S05-precommit.md
+  checks:
+  - C-EV-10
+- id: J-EV-11
+  domain: evidence
+  kind: new
+  who: developer on a chat channel
+  job: be told a long run finished, with links, and have a broken webhook never fail the run
+  trigger: --notify after a run
+  done: the declared targets receive a redacted payload with paths/URLs only, never secrets
+  benchmark:
+    product: curl in a post step
+    does: whatever the URL holds, including credentials
+    source: docs/research/sources/S01-act.md
+  edge: a failed notification never changes the run's exit code
+  sota:
+    method: token by env var name only, payload redacted through redact_log, artifact refs as paths
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-EV-11
+  - C-EV-18
+- id: J-EV-12
+  domain: evidence
+  kind: new
+  who: operator
+  job: keep gate logs from being committed or read by another local account
+  trigger: a run directory is created
+  done: it is mode 0700 with its own ignore rule, and a tracked run dir is warned about
+  benchmark:
+    product: CI logs in a hosted service
+    does: shipped off the machine, with no local hygiene question
+    source: docs/research/sources/S08-gh-actions.md
+  edge: a filesystem without modes is not a failure
+  sota:
+    method: chmod 0700 + a .gitignore in the run dir + a tracked-dir warning
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-EV-12
+- id: J-DX-01
+  domain: diagnosis
+  kind: new
+  who: developer
+  job: know which gate is worth its runtime
+  trigger: --health
+  done: each gate has a score and the reason for it, including "passes but was never shown to fail"
+  benchmark:
+    product: GitHub Actions insights
+    does: a success percentage per workflow, with no notion of whether the gate can detect anything
+    source: docs/research/sources/S08-gh-actions.md
+  edge: a gate that passed forty runs and never failed is reported as suspect, not healthy
+  sota:
+    method: score from executed runs only (cached results excluded) with a printed reason
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-DX-01
+- id: J-DX-02
+  domain: diagnosis
+  kind: new
+  who: developer
+  job: tell whether a failure is one returning defect or forty different ones
+  trigger: --clusters over history
+  done: failures are grouped by normalized signature, with count and run count per cause
+  benchmark:
+    product: grep over logs
+    does: every occurrence looks new; timestamps and pids hide the sameness
+    source: docs/research/sources/S04-pytest-exit.md
+  edge: a cause seen once is never called chronic
+  sota:
+    method: normalize volatile fields (timestamps, temp paths, pids, durations) before grouping
+    source: docs/research/sources/S04-pytest-exit.md
+  checks:
+  - C-DX-02
+- id: J-DX-03
+  domain: diagnosis
+  kind: new
+  who: developer
+  job: find two gates that claim the same thing but watch different inputs
+  trigger: --coverage
+  done: pairs with one `proves` and never-co-moving inputs are reported with the run count
+  benchmark:
+    product: nobody
+    does: reads the proves lines and assumes the claims are covered
+    source: docs/research/sources/S01-act.md
+  edge: divergent inputs alone are not a defect; the claim is what makes it one
+  sota:
+    method: per-run content digests of each gate's declared inputs, compared across runs that share a
+      claim
+    source: docs/research/sources/S06-dagger.md
+  checks:
+  - C-DX-03
+- id: J-DX-04
+  domain: diagnosis
+  kind: new
+  who: developer
+  job: know whether the suite got worse since it was last green, and never mistake no history for a clean
+    trend
+  trigger: --trend
+  done: two windows (since last green, N runs, or a run id) compared for new failures, flake rises and
+    p95 slowdowns
+  benchmark:
+    product: eyeballing a dashboard
+    does: a single current number with no window and no baseline
+    source: docs/research/sources/S08-gh-actions.md
+  edge: no history is exit 3, not a clean trend
+  sota:
+    method: fixed windowing (A since the boundary, B the previous same-size window) with explicit regression
+      rules
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-DX-04
+  - C-DX-13
+- id: J-DX-05
+  domain: diagnosis
+  kind: new
+  who: developer
+  job: know who last touched the lines a failure names
+  trigger: --blame
+  done: each path:line in the failing log maps to commits, newest first, and uncommitted lines get their
+    own row
+  benchmark:
+    product: git blame by hand, per line
+    does: four commands and an interruption for every failure
+    source: docs/research/sources/S02-just.md
+  edge: only paths the log names are blamed, never the touches set
+  sota:
+    method: parse log locations, resolve at the root or by unique suffix, then git blame each line
+    source: docs/research/sources/S02-just.md
+  checks:
+  - C-DX-05
+- id: J-DX-06
+  domain: diagnosis
+  kind: new
+  who: developer
+  job: know which changed file a failure is actually reacting to
+  trigger: --attribute BASE
+  done: a bisection over subsets of the diff, every probe a real run, names the file or refuses
+  benchmark:
+    product: commenting out changes one by one
+    does: hours of manual edits and reruns
+    source: docs/research/sources/S01-act.md
+  edge: both endpoints are confirmed first; neither reproducing is reported as a span, not a guess
+  sota:
+    method: delta debugging (halving) over the changed files with real gate runs
+    source: docs/research/sources/S01-act.md
+  checks:
+  - C-DX-06
+- id: J-DX-07
+  domain: diagnosis
+  kind: new
+  who: developer
+  job: know what a gate costs, not just how long it takes
+  trigger: --cost
+  done: each gate is priced by duration times the lease it holds, cached and skipped runs priced at zero
+  benchmark:
+    product: CI billing minutes
+    does: one price per minute, whatever the gate holds
+    source: docs/research/sources/S08-gh-actions.md
+  edge: a class with no declared weight is marked unweighted, not silently priced 1.0
+  sota:
+    method: weighted duration from config-declared lease weights, with the total printed beside the shares
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-DX-07
+- id: J-DX-08
+  domain: diagnosis
+  kind: new
+  who: operator with a dashboard
+  job: scrape the history as metrics
+  trigger: --metrics
+  done: Prometheus text with escaped names and no absent series exported as zero
+  benchmark:
+    product: hosted CI dashboards
+    does: a proprietary API per vendor
+    source: docs/research/sources/S08-gh-actions.md
+  edge: a rate is the query's business; only counts are exported
+  sota:
+    method: Prometheus text exposition, counts not rates, gate names escaped
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-DX-08
+- id: J-DX-09
+  domain: diagnosis
+  kind: new
+  who: developer
+  job: know whether a recorded run reproduces
+  trigger: --replay
+  done: the same tree's gates re-run with the cache off, verdicts compared, exclusions named
+  benchmark:
+    product: rerunning by hand
+    does: no comparison, no cache discipline, no tree check
+    source: docs/research/sources/S01-act.md
+  edge: a record whose gates were all cached compared nothing, and that is exit 3
+  sota:
+    method: tree-checked, cache-off re-execution of the recorded commands with per-gate comparison states
+    source: docs/research/sources/S01-act.md
+  checks:
+  - C-DX-09
+- id: J-DX-10
+  domain: diagnosis
+  kind: new
+  who: developer before a run
+  job: know whether a run will work before paying for it, with warnings I can choose to make fatal
+  trigger: --doctor
+  done: findings with stable codes for config, touches, proofs, guards, capabilities and sandbox, executing
+    no gate
+  benchmark:
+    product: running it and reading the failure
+    does: the wall clock is the feedback
+    source: docs/research/sources/S01-act.md
+  edge: errors exit 2, warnings exit 0 unless --strict
+  sota:
+    method: static validation of every declaration plus the machine's probes, no subprocess of gate commands
+    source: docs/research/sources/S01-act.md
+  checks:
+  - C-DX-10
+  - C-DX-19
+- id: J-DX-11
+  domain: diagnosis
+  kind: new
+  who: developer
+  job: see what a run would do before it does it
+  trigger: --plan
+  done: selection, waves, resolved commands, probes, guard/sandbox verdicts, timeout sources and cache
+    status, executing nothing
+  benchmark:
+    product: make -n
+    does: prints commands, knowing nothing about resources, guards or cache
+    source: docs/research/sources/S02-just.md
+  edge: an empty selection is exit 3
+  sota:
+    method: build the plan from the same functions the run calls, so it cannot drift
+    source: docs/research/sources/S02-just.md
+  checks:
+  - C-DX-11
+- id: J-DX-12
+  domain: diagnosis
+  kind: new
+  who: developer or agent
+  job: understand why a gate has the status it has
+  trigger: --explain
+  done: a deterministic why per gate from recorded fields (or a planned explanation when nothing is recorded)
+  benchmark:
+    product: reading the log
+    does: re-derive the reason from prose, differently every time
+    source: docs/research/sources/S04-pytest-exit.md
+  edge: a named run id that does not exist is exit 2, not a fallback
+  sota:
+    method: a pure function from status and reason fields to one sentence, shared by every renderer
+    source: docs/research/sources/S04-pytest-exit.md
+  checks:
+  - C-DX-12
+- id: J-EX-13
+  domain: execution
+  kind: new
+  who: developer
+  job: not waste wall clock starting gates after a failure
+  trigger: --fail-fast and a gate fails
+  done: later waves are not started, and the summary names what did not run
+  benchmark:
+    product: GitHub Actions
+    does: cancel-in-progress stops running jobs but reports nothing per skipped job
+    source: docs/research/sources/S08-gh-actions.md
+  edge: the wave already in flight finishes, which is the honest boundary of the promise
+  sota:
+    method: stop starting new waves after the first failure, report every gate not run
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-EX-13
+- id: J-EX-14
+  domain: execution
+  kind: new
+  who: developer or wrapper
+  job: tell a run where nothing verified from one where the tree is broken
+  trigger: a selection runs no gate, or every gate skips
+  done: the exit is 3 in both the shell and the JSON document
+  benchmark:
+    product: GitHub Actions
+    does: a workflow with all jobs skipped is green
+    source: docs/research/sources/S08-gh-actions.md
+  edge: the document and $? agree on the code
+  sota:
+    method: a total exit contract where 3 means nothing failed and nothing was verified
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-EX-14
+- id: J-EX-19
+  domain: execution
+  kind: new
+  who: developer
+  job: have gate env be a requirement while ambient env is allowlisted
+  trigger: a gate runs with the operator's environment around it
+  done: only allowlisted variables are inherited, and the gate's own env wins
+  benchmark:
+    product: tox
+    does: creates isolated environments so ambient state cannot leak in
+    source: docs/research/sources/S07-tox.md
+  edge: a developer's exported dev DSN cannot be used by a drop-all suite
+  sota:
+    method: three-layer merge (allowlisted operator < project < gate) with documented precedence
+    source: docs/research/sources/S07-tox.md
+  checks:
+  - C-EX-19
+- id: J-EX-20
+  domain: execution
+  kind: new
+  who: developer
+  job: have two gates with colliding log names keep distinct logs
+  trigger: gate names sanitise to the same filename
+  done: each log is disambiguated with a digest
+  benchmark:
+    product: just
+    does: recipe names are identifiers, so collisions cannot happen
+    source: docs/research/sources/S02-just.md
+  edge: sanitising is not injective, so the digest is appended only on collision
+  sota:
+    method: sanitise, detect collision among taken names, append a short digest
+    source: docs/research/sources/S02-just.md
+  checks:
+  - C-EX-20
+- id: J-EV-13
+  domain: evidence
+  kind: new
+  who: supply-chain consumer
+  job: know what the attested subject digest means
+  trigger: --attest
+  done: the subject names the tree digest and the predicate says it is not reproducible from a commit
+  benchmark:
+    product: SLSA provenance tooling
+    does: a subject digest from a build that is reproducible from its inputs
+    source: docs/research/sources/S09-slsa-provenance.md
+  edge: a consumer recomputing from a commit would see a mismatch and call it tampering, so the document
+    says so
+  sota:
+    method: subject = working-tree digest, with reproducibleFromCommit false stated
+    source: docs/research/sources/S09-slsa-provenance.md
+  checks:
+  - C-EV-13
+- id: J-EV-15
+  domain: evidence
+  kind: new
+  who: supply-chain consumer
+  job: have the DSSE envelope be byte-exact
+  trigger: --attest
+  done: PAE counts bytes, not characters, and matches the spec
+  benchmark:
+    product: in-toto tooling
+    does: requires a correct pre-authentication encoding to verify
+    source: docs/research/sources/S10-intoto-statement.md
+  edge: a multi-byte character would break a character-counted PAE
+  sota:
+    method: the DSSE PAE construction, verified against the specification's own example
+    source: docs/research/sources/S10-intoto-statement.md
+  checks:
+  - C-EV-15
+- id: J-EV-20
+  domain: evidence
+  kind: new
+  who: auditor
+  job: see an excused failure and its expiry in the record
+  trigger: a quarantined gate fails
+  done: the manifest records the quarantine date beside the failure
+  benchmark:
+    product: pytest.mark.xfail
+    does: 'no expiry: the excuse lives until someone edits the file'
+    source: docs/research/sources/S04-pytest-exit.md
+  edge: the expiry is a date, and the result is reported, not silent
+  sota:
+    method: record the expiry on the result and in the manifest
+    source: docs/research/sources/S04-pytest-exit.md
+  checks:
+  - C-EV-20
+- id: J-DX-14
+  domain: diagnosis
+  kind: new
+  who: developer
+  job: have graph output be diffable
+  trigger: --graph dot twice over the same config
+  done: byte-identical output, with quotes escaped
+  benchmark:
+    product: Dagger
+    does: its own trace viewer, not a diffable document
+    source: docs/research/sources/S06-dagger.md
+  edge: a quote in a gate name must not break the document
+  sota:
+    method: declaration-order nodes and edges, escaped labels
+    source: docs/research/sources/S06-dagger.md
+  checks:
+  - C-DX-14
+- id: J-DX-15
+  domain: diagnosis
+  kind: new
+  who: agent
+  job: ask what the build can do with no config at all
+  trigger: --capabilities on a tree whose config is refused
+  done: the document answers, because it is a fact about the build
+  benchmark:
+    product: GitHub Actions
+    does: needs a repository and a workflow to say anything
+    source: docs/research/sources/S08-gh-actions.md
+  edge: the values come from the code constants, so they cannot drift
+  sota:
+    method: one document built from constants, answered before config load
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-DX-15
+- id: J-DX-16
+  domain: diagnosis
+  kind: new
+  who: developer
+  job: not be told a mutant was killed by the interpreter
+  trigger: --mutate on a gate
+  done: a mutant that does not parse is discarded, never counted as a kill
+  benchmark:
+    product: Stryker/mutmut
+    does: mutation scores that can count parse failures as kills
+    source: docs/research/sources/S04-pytest-exit.md
+  edge: a score of 100% on a gate that runs true is the failure this prevents
+  sota:
+    method: parse-check each mutant, count only gate-caused failures
+    source: docs/research/sources/S04-pytest-exit.md
+  checks:
+  - C-DX-16
+- id: J-DX-17
+  domain: diagnosis
+  kind: new
+  who: developer
+  job: know whether a negative fact still holds
+  trigger: --recheck
+  done: HOLDS, MOVED and UNREACHABLE are reported apart, with exit codes for each
+  benchmark:
+    product: curl -L in the finding
+    does: follows redirects and reports 200 for a branded 404
+    source: docs/research/sources/S02-just.md
+  edge: unreachable is a fact about the machine, not the finding
+  sota:
+    method: re-derive with the stdlib, no redirects, three verdicts
+    source: docs/research/sources/S02-just.md
+  checks:
+  - C-DX-17
+- id: J-DX-18
+  domain: diagnosis
+  kind: new
+  who: developer
+  job: see the counts a dependency proposal rests on
+  trigger: --order
+  done: the co-failure counts are printed beside each proposed edge
+  benchmark:
+    product: GitHub Actions
+    does: a needs graph written by hand
+    source: docs/research/sources/S08-gh-actions.md
+  edge: correlation over a handful of runs is not causation
+  sota:
+    method: conditional co-failure counts, printed, proposal only
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-DX-18
+- id: J-DX-20
+  domain: diagnosis
+  kind: new
+  who: wrapper
+  job: never get prose where I asked for a document
+  trigger: --json with a question mode
+  done: one document with kind and exit_code, and --events is refused
+  benchmark:
+    product: GitHub Actions
+    does: the API returns JSON, the CLI log does not
+    source: docs/research/sources/S08-gh-actions.md
+  edge: a wrapper parsing prose as JSON reports success for a table
+  sota:
+    method: one document per mode, shape tested against docs/schema/output-schemas.md
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-DX-20
+- id: J-EX-21
+  domain: execution
+  kind: new
+  who: developer
+  job: select gates by the worktree or index change set without a base ref
+  trigger: --changed or --staged
+  done: the selection is the gates the change set touches, through the same matcher as --touches
+  benchmark:
+    product: GitHub Actions
+    does: path filters on push/pull_request triggers, evaluated server-side
+    source: docs/research/sources/S08-gh-actions.md
+  edge: an unanswerable tree is exit 2, because an unknown change set is not an empty one
+  sota:
+    method: git diff/ls-files change set fed to the one touches matcher, mutually exclusive with the other
+      selectors
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-EX-21
+- id: J-EX-22
+  domain: execution
+  kind: new
+  who: developer
+  job: propagate a change to every gate that depends on what it touched
+  trigger: --affected deps with a diff-based selection
+  done: the transitive dependents run too, and prerequisites are always included
+  benchmark:
+    product: GitHub Actions
+    does: needs edges only order jobs; a change does not propagate
+    source: docs/research/sources/S08-gh-actions.md
+  edge: deps without a diff-based selection is exit 2
+  sota:
+    method: fixpoint over depends_on, preserving declaration order, then prerequisite closure
+    source: docs/research/sources/S08-gh-actions.md
+  checks:
+  - C-EX-22
+- id: J-EX-23
+  domain: execution
+  kind: new
+  who: developer
+  job: force a fresh run when I doubt the inputs
+  trigger: --no-cache
+  done: every selected gate executes; nothing is served from the cache
+  benchmark:
+    product: Dagger
+    does: cache invalidation by changing the inputs, not by a flag
+    source: docs/research/sources/S06-dagger.md
+  edge: a cached result is a claim about an earlier run, and this is the flag for doubting it
+  sota:
+    method: bypass the cache lookup entirely for the run, keeping the manifest record
+    source: docs/research/sources/S06-dagger.md
+  checks:
+  - C-EX-23
+- id: J-EX-24
+  domain: execution
+  kind: new
+  who: developer
+  job: run exactly one gate whatever its tier
+  trigger: --only NAME
+  done: the named gate runs and the tier selection is replaced, not filtered
+  benchmark:
+    product: tox
+    does: selects environments by name from the declared list
+    source: docs/research/sources/S07-tox.md
+  edge: it replaces the tier selection entirely, which is what makes it useful in the inner loop
+  sota:
+    method: selection by name over the declared gate list, documented as a replacement
+    source: docs/research/sources/S07-tox.md
+  checks:
+  - C-EX-24
+- id: J-EX-25
+  domain: execution
+  kind: new
+  who: developer
+  job: compose tiers in one expression
+  trigger: --tier fast,security
+  done: both tiers run, once each, and default expands to fast+default
+  benchmark:
+    product: tox
+    does: one environment list per invocation, no composition
+    source: docs/research/sources/S07-tox.md
+  edge: default expands wherever it appears, so it is never run twice
+  sota:
+    method: parse a comma expression into a tier set with default expanded to its members
+    source: docs/research/sources/S07-tox.md
+  checks:
+  - C-EX-25
+- id: J-EV-21
+  domain: evidence
+  kind: new
+  who: developer before committing
+  job: prove the secrets scanner works in both directions before trusting it
+  trigger: the shipped `secrets` gate runs
+  done: a planted secret is flagged, a legitimate fixture is not, and only then is the tree scanned
+  benchmark:
+    product: gitleaks alone
+    does: scans and reports; a misconfigured ruleset passes everything
+    source: docs/research/sources/S03-gitleaks.md
+  edge: a scanner that fails everything is as broken as one that fails nothing
+  sota:
+    method: canary the scanner in both directions, then scan the tracked tree staged from git ls-files
+    source: docs/research/sources/S03-gitleaks.md
+  checks:
+  - C-EV-21
+- id: J-EV-22
+  domain: evidence
+  kind: new
+  who: developer
+  job: hold a count from rising over a recorded baseline
+  trigger: the shipped `ratchet` gate runs
+  done: a count above the baseline fails, equal or lower passes, and an unmeasured check never reads as
+    zero
+  benchmark:
+    product: a spreadsheet of counts
+    does: compares by eye and loosens when it is edited
+    source: docs/research/sources/S05-precommit.md
+  edge: it only reads the baseline, so it cannot silently loosen
+  sota:
+    method: declared counters (json-array, pyright summary, regex group 1, stdout int) compared to a baseline
+      file
+    source: docs/research/sources/S05-precommit.md
+  checks:
+  - C-EV-22
+- id: J-EV-23
+  domain: evidence
+  kind: new
+  who: developer
+  job: browse recorded runs in a browser without letting it execute anything
+  trigger: --serve
+  done: the recorded runs are served on loopback, read-only, and the gates are not run
+  benchmark:
+    product: hosted CI web UI
+    does: a web view tied to the service and its account
+    source: docs/research/sources/S01-act.md
+  edge: no authentication by design, with loopback as the boundary and Host/path checks behind it
+  sota:
+    method: stdlib HTTP server on loopback, read-only routes, containment and Host checks
+    source: docs/research/sources/S01-act.md
+  checks:
+  - C-EV-23
+- id: J-EV-24
+  domain: evidence
+  kind: new
+  who: gate author
+  job: ship a gate as a plugin without forking the tool
+  trigger: a package declares the llocal_ci.gates entry point
+  done: uses = "name" resolves to a module command carrying the config path the CLI loaded
+  benchmark:
+    product: pre-commit hooks ecosystem
+    does: hooks are external programs the framework dispatches to
+    source: docs/research/sources/S05-precommit.md
+  edge: discovered from the entry-point group, so there is no second registry to drift
+  sota:
+    method: entry-point discovery, subprocess contract with --project-root and --config
+    source: docs/research/sources/S05-precommit.md
+  checks:
+  - C-EV-24
+- id: J-EV-25
+  domain: evidence
+  kind: new
+  who: developer
+  job: not over-trust a signature checked against the key inside the same file
+  trigger: --verify without --public-key
+  done: the output says it proves only that the file is intact, because anyone can sign a lie
+  benchmark:
+    product: sha256sum
+    does: proves integrity, not authorship
+    source: docs/research/sources/S09-slsa-provenance.md
+  edge: with a public key the check is against that key; without one it says what it cannot say
+  sota:
+    method: Ed25519 verification against an explicit public key when given, else the embedded one with
+      a stated limit
+    source: docs/research/sources/S10-intoto-statement.md
+  checks:
+  - C-EV-25
+- id: J-DX-21
+  domain: diagnosis
+  kind: new
+  who: developer
+  job: know that a gate has actually been shown able to fail before trusting its green
+  trigger: --falsify, or a run with require_falsification = true
+  done: each gate runs its declared mutation and is PROVEN or UNPROVEN, and an unproven gate exits 2 when
+    required
+  benchmark:
+    product: pytest
+    does: a passing test is a passing test; nothing asks whether it could fail
+    source: docs/research/sources/S04-pytest-exit.md
+  edge: a real gate failure is still exit 1; only the proof refusal is 2
+  sota:
+    method: apply one declared mutation in a scratch worktree, run the gate, require it to fail; record
+      the proof
+    source: docs/research/sources/S04-pytest-exit.md
+  checks:
+  - C-DX-21
+- id: J-DX-22
+  domain: diagnosis
+  kind: new
+  who: developer
+  job: know the dispatcher and the guard can actually report failure
+  trigger: --canary or --canary-guard
+  done: every command becomes false and every gate must FAIL; a planted protected DSN must be refused
+  benchmark:
+    product: a green suite nobody watched fail
+    does: assumes the harness works
+    source: docs/research/sources/S04-pytest-exit.md
+  edge: an empty selection under the guard canary is exit 3, not a clean pass
+  sota:
+    method: inject a known failure at each layer (command, guard) and require the honest verdict
+    source: docs/research/sources/S04-pytest-exit.md
+  checks:
+  - C-DX-22
 architecture:
-  layers: [entry, modes, core, domain, plugins]
+  layers:
+  - entry
+  - modes
+  - core
+  - domain
+  - plugins
   owners:
     entry: cli.py
     modes: doctor, plan, explain, trend, graph, capabilities, web, ui, live
     core: runner, schedule, cache
-    domain: config, schema, history, guard, trust, sandbox, requires, export, attest, sign, report, notify, select, discover, observe, registry, globs, critical, cost, metrics, blame, attribute, mutate, falsify, replay, recheck, coverage, contract, ledger, blobs, watch
+    domain: config, schema, history, guard, trust, sandbox, requires, export, attest, sign, report, notify,
+      select, discover, observe, registry, globs, critical, cost, metrics, blame, attribute, mutate, falsify,
+      replay, recheck, coverage, contract, ledger, blobs, watch
     plugins: gates/
   rules:
-    - no dependency cycles among module-level imports (47 modules, checked 2026-12-13)
-    - cli.py is the only entry module; no module imports it
-    - a JSON document carries kind and exit_code that agree with the process exit
-    - every new manifest field is additive and defaulted, so old manifests stay readable
-    - the sandbox reports confined only when it actually confined
-    - gate logs are redacted on every display and export path
-    - config is validated fail-closed; a dropped declaration is an error, not a warning
+  - no dependency cycles among module-level imports (47 modules, checked 2026-12-13)
+  - cli.py is the only entry module; no module imports it
+  - a JSON document carries kind and exit_code that agree with the process exit
+  - every new manifest field is additive and defaulted, so old manifests stay readable
+  - the sandbox reports confined only when it actually confined
+  - gate logs are redacted on every display and export path
+  - config is validated fail-closed; a dropped declaration is an error, not a warning
   carries_from_step_1:
-    extract: [C-01]   # cli.main is 1746 lines; the plan extracts per-mode handlers
-    keep: [C-02, C-03, C-04, C-05, C-06, C-07, C-08, C-09, C-10, C-11, C-12]
+    extract:
+    - C-01
+    keep:
+    - C-02
+    - C-03
+    - C-04
+    - C-05
+    - C-06
+    - C-07
+    - C-08
+    - C-09
+    - C-10
+    - C-11
+    - C-12

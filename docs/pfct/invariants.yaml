@@ -337,3 +337,70 @@ invariants:
     severity: P1
     statement: a question mode's JSON document carries kind and an exit_code equal to the process exit
     run: uv run pytest -q tests/test_inspect_json.py::test_list_json
+
+  # ── revision after the foundation review: merged families and the jobs it named ──
+  - id: C-EX-21
+    dimension: coverage
+    severity: P1
+    statement: the worktree change set selects the gates it touches, through the one matcher
+    run: uv run pytest -q tests/test_changed_staged.py::test_changed_selects_only_the_affected_gates
+  - id: C-EX-22
+    dimension: coverage
+    severity: P1
+    statement: affected propagation adds the transitive dependents of a change set
+    run: uv run pytest -q tests/test_affected.py::test_deps_adds_the_transitive_dependents
+  - id: C-EX-23
+    dimension: coverage
+    severity: P2
+    statement: --no-cache forces every gate to execute
+    run: uv run pytest -q tests/test_cache.py::test_no_cache_forces_the_rerun
+  - id: C-EX-24
+    dimension: coverage
+    severity: P2
+    statement: --only replaces the tier selection
+    run: uv run pytest -q tests/test_only.py::test_only_still_overrides_the_tier
+  - id: C-EX-25
+    dimension: coverage
+    severity: P2
+    statement: tiers compose in one comma expression and default expands once
+    run: uv run pytest -q tests/test_config.py::test_a_composed_default_still_expands
+  - id: C-EV-21
+    dimension: coverage
+    severity: P1
+    statement: the secrets gate canaries the scanner in both directions before scanning
+    run: uv run pytest -q tests/test_gates_secrets.py::test_run_passes_when_both_canary_directions_hold
+  - id: C-EV-22
+    dimension: coverage
+    severity: P2
+    statement: the ratchet gate fails a count that rises over its baseline
+    run: uv run pytest -q tests/test_gates_ratchet.py::test_an_increase_fails
+  - id: C-EV-23
+    dimension: coverage
+    severity: P1
+    statement: browsing recorded runs executes no gate
+    run: uv run pytest -q tests/test_serve_cli.py::test_serve_does_not_run_the_gates
+  - id: C-EV-24
+    dimension: coverage
+    severity: P2
+    statement: a uses gate resolves to a module command carrying the loaded config path
+    run: uv run pytest -q tests/test_plugin_harness.py::test_resolve_uses_builds_module_command
+  - id: C-EV-25
+    dimension: coverage
+    severity: P2
+    statement: verifying without a public key says what it does and does not prove
+    run: uv run pytest -q tests/test_sign.py::test_a_manifest_can_be_checked_without_the_signer_s_key
+  - id: C-DX-21
+    dimension: coverage
+    severity: P1
+    statement: an unproven gate fails the run when require_falsification is set
+    run: uv run pytest -q tests/test_falsify.py::test_an_unproven_gate_fails_the_run_when_required
+  - id: C-DX-22
+    dimension: coverage
+    severity: P1
+    statement: the guard canary proves the guard refuses a planted protected DSN
+    run: uv run pytest -q tests/test_canary.py::test_canary_guard_exits_zero_when_the_guard_refuses
+  - id: PERF-01
+    dimension: correctness
+    severity: P2
+    statement: a thousand-gate graph builds within two seconds (a guard against accidental super-linear work, not a benchmark)
+    run: uv run python -c "import time; from llocal_ci.config import Gate; from llocal_ci.graph import build; gs=tuple(Gate(f'g{i}','true','fast',depends_on=(f'g{i-1}',) if i else ()) for i in range(1000)); t=time.monotonic(); build(gs); d=time.monotonic()-t; assert d < 2.0, d"
