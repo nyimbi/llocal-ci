@@ -156,7 +156,9 @@ def _bwrap(command: str, cwd: Path | None) -> str | None:
     """
     if shutil.which("bwrap") is None:
         return None
-    where = f"--chdir {cwd} " if cwd else ""
+    # `cwd` is a path from the operator's tree and may contain spaces or shell
+    # metacharacters; it is quoted like the command rather than interpolated raw.
+    where = f"--chdir {_quote(str(cwd))} " if cwd else ""
     return f"bwrap --dev-bind / / --unshare-net {where}-- sh -c {_quote(command)}"
 
 

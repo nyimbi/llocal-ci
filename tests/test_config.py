@@ -661,3 +661,49 @@ run = "true"
     )
     with pytest.raises(ConfigError, match="used twice"):
         load(mainp)
+
+
+def test_include_merge_keeps_the_local_schema_declaration():
+    """schema_version is local-wins. A merge that raised it to the maximum of
+    the files would validate a low-declaring local file against keys it cannot
+    honour."""
+    from llocal_ci import config as config_mod
+
+    merged = config_mod._merge_raw({"schema_version": 18}, {"schema_version": 12})
+    assert merged["schema_version"] == 12
+    inherited = config_mod._merge_raw({"schema_version": 18}, {})
+    assert inherited["schema_version"] == 18
+
+
+def test_include_notify_include_needs_15_top_level_include_needs_18(tmp_path):
+    notify_ok = _write(
+        tmp_path,
+        """schema_version = 15
+project = "demo"
+
+[[gates]]
+name = "g"
+run = "true"
+
+[[notify]]
+name = "n"
+kind = "webhook"
+token_env = "HOOK"
+include = ["run_dir"]
+""",
+    )
+    assert load(notify_ok).notify
+
+    top_bad = _write(
+        tmp_path,
+        """schema_version = 15
+include = ["other.toml"]
+project = "demo"
+
+[[gates]]
+name = "g"
+run = "true"
+""",
+    )
+    with pytest.raises(ConfigError, match=r"`include`.*needs schema_version >= 18"):
+        load(top_bad)

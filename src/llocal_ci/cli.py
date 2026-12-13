@@ -62,6 +62,22 @@ def _resolve_uses(project: Project, config_path: Path) -> Project:
     return dataclasses.replace(project, gates=tuple(resolved))
 
 
+def _cache_store(args: argparse.Namespace, project: Project, config_path: Path) -> Path | None:
+    """The shared cache directory this invocation selects, or None for the local one.
+
+    `--cache-dir` overrides config `cache_dir`; a relative value is resolved
+    against the config's directory, not the working directory, so two checkouts
+    of one project agree on where the shared store is.
+    """
+    chosen = getattr(args, "cache_dir", None) or project.cache_dir
+    if not chosen:
+        return None
+    store = Path(chosen).expanduser()
+    if not store.is_absolute():
+        store = (config_path.parent / store).resolve()
+    return store
+
+
 def _list_verbose(project: Project, gates: tuple) -> int:
     """What each gate will actually run, without running it.
 
@@ -1844,12 +1860,7 @@ def main(argv: list[str] | None = None) -> int:
             "staged": bool(args.staged),
             "affected": None,
         }
-        cache_store = None
-        chosen_cache = getattr(args, "cache_dir", None) or project.cache_dir
-        if chosen_cache:
-            cache_store = Path(chosen_cache).expanduser()
-            if not cache_store.is_absolute():
-                cache_store = (path.parent / cache_store).resolve()
+        cache_store = _cache_store(args, project, path)
         doc = plan_mod.build(
             project,
             path,
@@ -2792,12 +2803,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if view is not None:
             view.start()
-        cache_store = None
-        chosen_cache = getattr(args, "cache_dir", None) or project.cache_dir
-        if chosen_cache:
-            cache_store = Path(chosen_cache).expanduser()
-            if not cache_store.is_absolute():
-                cache_store = (path.parent / cache_store).resolve()
+        cache_store = _cache_store(args, project, path)
         outcome = run_gates(
             project,
             decisions,

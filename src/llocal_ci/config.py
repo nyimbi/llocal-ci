@@ -484,14 +484,10 @@ def _load_raw_with_includes(path: Path, stack: tuple[Path, ...] = ()) -> dict:
             merged_base = _merge_raw(merged_base, inc_raw) if merged_base else inc_raw
     merged = _merge_raw(merged_base, raw) if merged_base else dict(raw)
     merged.pop("include", None)
-    # ensure schema_version is max across included+local so merged validation is meaningful
-    versions = []
-    for src in (merged_base, raw):
-        v = src.get("schema_version", 1) if isinstance(src, dict) else 1
-        if isinstance(v, int) and not isinstance(v, bool):
-            versions.append(v)
-    if versions:
-        merged["schema_version"] = max(versions)
+    # `schema_version` is a scalar: `_merge_raw` already applied local-wins.
+    # It must NOT be raised to the maximum of the files: a local file that
+    # declares 12 while an include declares 18 would then be validated at 18,
+    # and every key the local declaration cannot honour would be accepted.
     return merged
 
 

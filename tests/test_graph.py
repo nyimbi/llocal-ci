@@ -136,3 +136,83 @@ def test_cli_graph_refuses_json_and_events(tmp_path):
         )
         assert err.returncode == 2, flag
         assert flag in err.stderr
+
+
+def test_a_matching_recorded_run_marks_the_critical_path(tmp_path):
+    """A recorded run whose gate set matches the selection supplies the path."""
+    run_dir = tmp_path / ".ci-runs"
+    d = run_dir / "20260101T000000-abc" / "manifest.json"
+    d.parent.mkdir(parents=True)
+    d.write_text(
+        json.dumps(
+            {
+                "run_id": "20260101T000000-abc",
+                "started": "2026-01-01T00:00:00Z",
+                "finished": "2026-01-01T00:00:20Z",
+                "exit_code": 0,
+                "gates": [
+                    {"name": "lint", "status": "PASS", "seconds": 5.0, "start_offset": 0.0},
+                    {"name": "tests", "status": "PASS", "seconds": 10.0, "start_offset": 5.0},
+                    {"name": "docs", "status": "PASS", "seconds": 2.0, "start_offset": 0.0},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    doc = build(_gates(), run_dir=run_dir)
+    critical = {n["name"] for n in doc["nodes"] if n["critical_path"]}
+    assert critical == {"lint", "tests"}
+    assert doc["note"] == ""
+    dot = render_dot(doc)
+    assert 'color="red"' in dot
+
+
+def test_a_recorded_run_over_other_gates_does_not_supply_a_path(tmp_path):
+    run_dir = tmp_path / ".ci-runs"
+    d = run_dir / "20260101T000000-abc" / "manifest.json"
+    d.parent.mkdir(parents=True)
+    d.write_text(
+        json.dumps(
+            {
+                "run_id": "20260101T000000-abc",
+                "started": "2026-01-01T00:00:00Z",
+                "finished": "2026-01-01T00:00:20Z",
+                "exit_code": 0,
+                "gates": [{"name": "other", "status": "PASS", "seconds": 5.0}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    doc = build(_gates(), run_dir=run_dir)
+    assert all(not n["critical_path"] for n in doc["nodes"])
+    assert "no recorded run" in doc["note"]
+
+
+def test_an_unreadable_run_dir_is_no_path_not_an_error(tmp_path):
+    doc = build(_gates(), run_dir=tmp_path / "nowhere")
+    assert all(not n["critical_path"] for n in doc["nodes"])
+
+
+def test_a_corrupt_manifest_row_is_no_path_not_an_exception(tmp_path):
+    """`seconds` that is not a number must not escape as a crash (exit 1)."""
+    run_dir = tmp_path / ".ci-runs"
+    d = run_dir / "20260101T000000-abc" / "manifest.json"
+    d.parent.mkdir(parents=True)
+    d.write_text(
+        json.dumps(
+            {
+                "run_id": "20260101T000000-abc",
+                "started": "2026-01-01T00:00:00Z",
+                "finished": "2026-01-01T00:00:20Z",
+                "exit_code": 0,
+                "gates": [
+                    {"name": "lint", "status": "PASS", "seconds": "abc"},
+                    {"name": "tests", "status": "PASS", "seconds": 1.0},
+                    {"name": "docs", "status": "PASS", "seconds": 1.0},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    doc = build(_gates(), run_dir=run_dir)
+    assert all(not n["critical_path"] for n in doc["nodes"])

@@ -140,3 +140,105 @@ def test_trend_cli_json(tmp_path, capsys):
     assert doc["kind"] == "trend"
     assert doc["exit_code"] == 0
     assert "gates" in doc and "regressions" in doc
+
+
+# ── rendering and the statistics behind it ────────────────────────────────
+
+
+def test_render_prints_the_window_regressions_and_rows():
+    from llocal_ci.trend import render
+
+    doc = {
+        "window": {"since": "last-green", "size_a": 2, "size_b": 2, "baseline_run_id": "r0"},
+        "regressions": [{"message": "unit failed in window A but not in window B"}],
+        "gates": [
+            {
+                "name": "unit",
+                "window_a": {"pass_rate": 0.5, "p95_seconds": 4.0},
+                "window_b": {"pass_rate": 1.0, "p95_seconds": 1.0},
+                "delta": {"pass_rate": -0.5, "p95_seconds": 3.0},
+            }
+        ],
+    }
+    text = render(doc)
+    assert "trend since last-green (A=2 runs, B=2 runs)" in text
+    assert "baseline: r0" in text
+    assert "- unit failed in window A but not in window B" in text
+    assert "unit" in text and "4.00s" in text
+
+
+def test_render_says_none_detected():
+    from llocal_ci.trend import render
+
+    text = render({"window": {"since": 3}, "gates": []})
+    assert "regressions: none detected" in text
+
+
+def test_since_zero_is_refused():
+    import pytest as _pytest
+
+    from llocal_ci.trend import _parse_since
+
+    with _pytest.raises(TrendError, match="positive integer"):
+        _parse_since("0")
+
+
+def test_last_green_with_no_green_run_uses_the_whole_history(tmp_path):
+    run_dir = tmp_path / ".ci-runs"
+    _write_manifest(run_dir, "r02", 1, [_gate("unit", "FAIL")])
+    _write_manifest(run_dir, "r01", 1, [_gate("unit", "PASS")])
+    doc = build(run_dir, since="last-green")
+    assert doc["window"]["baseline_run_id"] is None
+    assert doc["window"]["size_a"] == 2
+
+
+def test_stats_skip_malformed_rows_and_count_observed_only(tmp_path):
+    from llocal_ci.trend import _gate_stats
+
+    manifests = [
+        {
+            "gates": [
+                {"name": "", "status": "PASS"},
+                {"name": 5, "status": "PASS"},
+                {"name": "unit", "status": "CACHED", "seconds": 9},
+                {"name": "unit", "status": "SKIP", "seconds": 9},
+                {"name": "unit", "status": "PASS", "seconds": 1},
+                {"name": "unit", "status": "FAIL", "seconds": 3},
+            ]
+        }
+    ]
+    stats = _gate_stats(manifests)["unit"]
+    # four rows seen, but only PASS and FAIL are observations
+    assert stats["runs"] == 4
+    assert stats["observed"] == 2
+    assert stats["pass_rate"] == 0.5
+    assert stats["p95_seconds"] == 3.0  # fewer than five samples: the max
+
+
+def test_stats_p95_needs_five_samples_and_uses_the_index():
+    from llocal_ci.trend import _gate_stats
+
+    gates = [{"name": "g", "status": "PASS", "seconds": float(n)} for n in range(1, 21)]
+    stats = _gate_stats([{"gates": gates}])["g"]
+    series = sorted(float(n) for n in range(1, 21))
+    assert stats["p95_seconds"] == series[min(len(series) - 1, int(len(series) * 0.95))]
+    assert stats["median_seconds"] == series[len(series) // 2]
+
+
+def test_run_id_falls_back_to_the_manifest_path():
+    from llocal_ci.trend import _run_id
+
+    assert _run_id({"run_id": "named"}) == "named"
+    assert _run_id({"_path": "/runs/20260101T000000-abc/manifest.json"}) == "20260101T000000-abc"
+    assert _run_id({}) == ""
+
+
+def test_a_flake_rate_rise_is_a_regression(tmp_path):
+    run_dir = tmp_path / ".ci-runs"
+    _write_manifest(run_dir, "r04", 1, [_gate("unit", "FAIL")])  # A
+    _write_manifest(run_dir, "r03", 1, [_gate("unit", "FLAKY")])  # A
+    _write_manifest(run_dir, "r02", 0, [_gate("unit", "PASS")])  # green boundary
+    _write_manifest(run_dir, "r01", 0, [_gate("unit", "PASS")])  # B
+    doc = build(run_dir, since="last-green")
+    kinds = {item["kind"] for item in doc["regressions"]}
+    assert "flake_rate" in kinds

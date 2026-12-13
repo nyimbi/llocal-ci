@@ -108,3 +108,75 @@ def test_a_misspelled_key_is_refused(tmp_path):
         load(path)
     assert "unknown key" in str(exc.value)
     assert "denies_network" in str(exc.value)
+
+
+# ── backend reporting, per platform (simulated: the branches are the contract) ─
+
+
+def _platform(monkeypatch, name: str, tools: dict[str, str | None]) -> None:
+    from llocal_ci import sandbox as sandbox_mod
+
+    monkeypatch.setattr(sandbox_mod, "_platform", lambda: name)
+    monkeypatch.setattr(sandbox_mod.shutil, "which", lambda tool: tools.get(tool))
+
+
+def test_macos_reports_the_sandbox_exec_backend(monkeypatch):
+    _platform(monkeypatch, "darwin", {"sandbox-exec": "/usr/bin/sandbox-exec"})
+    result = plan(_gate(denies=("network",)), None)
+    assert result.confined is True
+    assert result.reason == "confined: sandbox-exec profile"
+
+
+def test_macos_without_sandbox_exec_is_honestly_unconfined(monkeypatch):
+    _platform(monkeypatch, "darwin", {})
+    result = plan(_gate(denies=("network",)), None)
+    assert result.confined is False
+    assert "sandbox-exec not found" in result.reason
+
+
+def test_linux_bwrap_reports_the_backend_and_quotes_the_cwd(monkeypatch, tmp_path):
+    _platform(monkeypatch, "linux", {"bwrap": "/usr/bin/bwrap"})
+    spaced = tmp_path / "with space"
+    spaced.mkdir()
+    result = plan(_gate(denies=("network",)), spaced)
+    assert result.confined is True
+    assert result.reason == "confined: bwrap --unshare-net"
+    assert "--unshare-net" in result.command
+    assert "'" in result.command  # the cwd is quoted, not interpolated raw
+
+
+def test_linux_without_bwrap_names_what_is_available(monkeypatch):
+    _platform(monkeypatch, "linux", {"unshare": "/usr/bin/unshare"})
+    result = plan(_gate(denies=("network",)), None)
+    assert result.confined is False
+    assert "bwrap not found" in result.reason
+    assert "available but not used: unshare" in result.reason
+
+
+def test_an_unknown_platform_is_unconfined_with_a_reason(monkeypatch):
+    _platform(monkeypatch, "win32", {})
+    result = plan(_gate(denies=("network",)), None)
+    assert result.confined is False
+    assert "win32" in result.reason
+
+
+def test_an_unenforceable_denial_is_reported_not_applied(monkeypatch):
+    _platform(monkeypatch, "darwin", {"sandbox-exec": "/usr/bin/sandbox-exec"})
+    gate = _gate(denies=("network",))
+    object.__setattr__(gate, "denies", ("network", "docker"))
+    result = plan(gate, None)
+    assert result.confined is False
+    assert "UNENFORCED" in result.reason
+    assert "docker" in result.reason
+
+
+def test_copy_ignore_covers_builtin_project_and_extra_names(tmp_path):
+    from llocal_ci.config import Project
+    from llocal_ci.sandbox import copy_ignore
+
+    project = Project("d", (), source=tmp_path / "ci.toml", copy_excludes=("data",))
+    ignore = copy_ignore(project, "venv")
+    names = ["data", "venv", "node_modules", "keep.py"]
+    assert set(ignore(str(tmp_path), names)) == {"data", "venv", "node_modules"}
+    # No project and no extra: only the built-in list applies.
+    assert set(copy_ignore()(str(tmp_path), names)) == {"node_modules"}

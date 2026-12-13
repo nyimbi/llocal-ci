@@ -171,3 +171,197 @@ def test_a_well_formed_report_still_reads(tmp_path, monkeypatch):
     body = '[{"File": "src/a.py", "RuleID": "generic"}, {"File": "b.env"}]'
     monkeypatch.setenv("GITLEAKS_BIN", str(_fake_gitleaks(tmp_path, body)))
     assert scan(tmp_path, tmp_path / "cfg.toml") == {"a.py", "b.env"}
+
+
+# ── the binary and the scan's honest failures ──────────────────────────────
+
+
+def test_the_binary_is_found_on_path(monkeypatch):
+    from llocal_ci.gates import secrets as module
+
+    monkeypatch.delenv("GITLEAKS_BIN", raising=False)
+    monkeypatch.setattr(module.shutil, "which", lambda tool: "/usr/local/bin/gitleaks")
+    assert module._binary() == "/usr/local/bin/gitleaks"
+
+
+def test_a_missing_binary_is_a_scan_error_not_a_skip(monkeypatch):
+    from llocal_ci.gates import secrets as module
+
+    monkeypatch.delenv("GITLEAKS_BIN", raising=False)
+    monkeypatch.setattr(module.shutil, "which", lambda tool: None)
+    with pytest.raises(ScanError, match="gitleaks not found"):
+        module._binary()
+
+
+def _fake_binary(tmp_path: Path, script: str) -> Path:
+    fake = tmp_path / "fake-gitleaks"
+    fake.write_text("#!/bin/sh\n" + script, encoding="utf-8")
+    fake.chmod(0o755)
+    return fake
+
+
+def test_a_non_reporting_exit_code_is_a_scan_error(tmp_path, monkeypatch):
+    fake = _fake_binary(tmp_path, "exit 2\n")
+    monkeypatch.setenv("GITLEAKS_BIN", str(fake))
+    with pytest.raises(ScanError, match="exited 2"):
+        scan(tmp_path, tmp_path / "cfg.toml")
+
+
+def test_a_run_that_writes_no_report_is_a_scan_error(tmp_path, monkeypatch):
+    fake = _fake_binary(tmp_path, "exit 0\n")
+    monkeypatch.setenv("GITLEAKS_BIN", str(fake))
+    with pytest.raises(ScanError, match="wrote no report"):
+        scan(tmp_path, tmp_path / "cfg.toml")
+
+
+def test_a_report_that_is_not_json_is_a_scan_error(tmp_path, monkeypatch):
+    monkeypatch.setenv("GITLEAKS_BIN", str(_fake_gitleaks(tmp_path, "{not json")))
+    with pytest.raises(ScanError, match="not JSON"):
+        scan(tmp_path, tmp_path / "cfg.toml")
+
+
+def test_a_report_that_is_not_an_array_is_a_scan_error(tmp_path, monkeypatch):
+    monkeypatch.setenv("GITLEAKS_BIN", str(_fake_gitleaks(tmp_path, '{"File": "a.py"}')))
+    with pytest.raises(ScanError, match="not a JSON array"):
+        scan(tmp_path, tmp_path / "cfg.toml")
+
+
+# ── the tracked tree ───────────────────────────────────────────────────────
+
+
+def test_a_non_git_tree_cannot_be_staged(tmp_path):
+    with pytest.raises(ScanError, match="not a git repository"):
+        _tracked_tree(tmp_path)
+
+
+def test_a_tracked_file_deleted_from_the_worktree_is_skipped(tmp_path):
+    _repo(tmp_path)
+    (tmp_path / "app.py").unlink()
+    staging = _tracked_tree(tmp_path)
+    try:
+        assert not (staging / "app.py").exists()
+    finally:
+        import shutil
+
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+# ── the [secrets] table ────────────────────────────────────────────────────
+
+
+def test_a_missing_secrets_table_is_a_config_error(tmp_path):
+    from llocal_ci.gates import secrets as module
+
+    config = tmp_path / "ci.toml"
+    config.write_text('project = "d"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="no \\[secrets\\] table"):
+        module._from_config(tmp_path, config)
+
+
+def test_the_secrets_table_defaults(tmp_path):
+    from llocal_ci.gates import secrets as module
+
+    config = tmp_path / "ci.toml"
+    config.write_text(
+        '[secrets]\n[[secrets.canaries]]\nname = "n"\nbody = "b"\nflag = true\n',
+        encoding="utf-8",
+    )
+    rel, canaries, paths = module._from_config(tmp_path, config)
+    assert rel == ".gitleaks.toml"
+    assert paths == ["."]
+    assert canaries == [module.Canary("n", "b", True)]
+
+
+# ── run: canary both directions, then the tree ────────────────────────────
+
+
+def _scanning_binary(tmp_path: Path) -> Path:
+    """Flags any source containing PLANTED, writes an empty report otherwise."""
+    return _fake_binary(
+        tmp_path,
+        'src=""; out=""\n'
+        "while [ $# -gt 0 ]; do\n"
+        '  case "$1" in --source) shift; src="$1";; --report-path) shift; out="$1";; esac\n'
+        "  shift\n"
+        "done\n"
+        'match=$(grep -rl PLANTED "$src" 2>/dev/null | head -1)\n'
+        'if [ -n "$match" ]; then\n'
+        '  printf \'[{"File": "%s"}]\' "$match" > "$out"\n'
+        "else\n"
+        '  printf "[]" > "$out"\n'
+        "fi\n"
+        "exit 0\n",
+    )
+
+
+def test_run_passes_when_both_canary_directions_hold(tmp_path, monkeypatch, capsys):
+    from llocal_ci.gates import secrets as module
+
+    _repo(tmp_path)
+    (tmp_path / ".gitleaks.toml").write_text("", encoding="utf-8")
+    monkeypatch.setenv("GITLEAKS_BIN", str(_scanning_binary(tmp_path)))
+    canaries = [
+        module.Canary("planted", "PLANTED", True),
+        module.Canary("fixture", "harmless", False),
+    ]
+    assert module.run(tmp_path, ".gitleaks.toml", canaries, ["."]) == 0
+    assert "all 3 secrets checks passed" in capsys.readouterr().out
+
+
+def test_run_fails_when_a_planted_secret_is_not_flagged(tmp_path, monkeypatch, capsys):
+    from llocal_ci.gates import secrets as module
+
+    _repo(tmp_path)
+    (tmp_path / ".gitleaks.toml").write_text("", encoding="utf-8")
+    monkeypatch.setenv("GITLEAKS_BIN", str(_scanning_binary(tmp_path)))
+    canaries = [module.Canary("planted", "harmless", True)]
+    assert module.run(tmp_path, ".gitleaks.toml", canaries, ["."]) == 1
+    assert "FAIL" in capsys.readouterr().out
+
+
+def test_run_fails_when_the_real_tree_has_a_finding(tmp_path, monkeypatch, capsys):
+    from llocal_ci.gates import secrets as module
+
+    _repo(tmp_path)
+    (tmp_path / "app.py").write_text("PLANTED = 1\n", encoding="utf-8")
+    (tmp_path / ".gitleaks.toml").write_text("", encoding="utf-8")
+    monkeypatch.setenv("GITLEAKS_BIN", str(_scanning_binary(tmp_path)))
+    assert module.run(tmp_path, ".gitleaks.toml", [], ["."]) == 1
+    out = capsys.readouterr().out
+    assert "finding(s)" in out
+    assert "app.py" in out
+
+
+def test_run_with_a_missing_config_is_exit_2(tmp_path, capsys):
+    from llocal_ci.gates import secrets as module
+
+    assert module.run(tmp_path, ".gitleaks.toml", [], ["."]) == 2
+    assert "is missing" in capsys.readouterr().out
+
+
+def test_run_reports_a_scan_error_from_a_canary_as_exit_2(tmp_path, monkeypatch, capsys):
+    from llocal_ci.gates import secrets as module
+
+    (tmp_path / ".gitleaks.toml").write_text("", encoding="utf-8")
+    monkeypatch.setenv("GITLEAKS_BIN", str(_fake_binary(tmp_path, "exit 2\n")))
+    assert module.run(tmp_path, ".gitleaks.toml", [module.Canary("n", "b", True)], ["."]) == 2
+    assert "ERROR" in capsys.readouterr().out
+
+
+def test_run_reports_a_non_git_tree_as_exit_2(tmp_path, monkeypatch, capsys):
+    from llocal_ci.gates import secrets as module
+
+    (tmp_path / ".gitleaks.toml").write_text("", encoding="utf-8")
+    monkeypatch.setenv("GITLEAKS_BIN", str(_scanning_binary(tmp_path)))
+    assert module.run(tmp_path, ".gitleaks.toml", [], ["."]) == 2
+    assert "not a git repository" in capsys.readouterr().out
+
+
+def test_run_reports_a_scan_error_from_the_tree_as_exit_2(tmp_path, monkeypatch, capsys):
+    from llocal_ci.gates import secrets as module
+
+    _repo(tmp_path)
+    (tmp_path / ".gitleaks.toml").write_text("", encoding="utf-8")
+    monkeypatch.setenv("GITLEAKS_BIN", str(_fake_binary(tmp_path, "exit 2\n")))
+    assert module.run(tmp_path, ".gitleaks.toml", [], ["."]) == 2
+    assert "ERROR" in capsys.readouterr().out

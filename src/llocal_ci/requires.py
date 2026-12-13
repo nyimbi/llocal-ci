@@ -275,6 +275,12 @@ def resolve(requirement: Requirement, *, root: Path) -> Evidence:
                 )
             try:
                 ts = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                # A stamp with no offset is read as UTC, not as local time: our
+                # manifests write UTC, and assuming the machine's zone would
+                # make the same evidence look hours older or newer depending on
+                # where it is read.
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=UTC)
             except ValueError:
                 return Evidence(
                     requirement,

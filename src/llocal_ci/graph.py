@@ -41,22 +41,26 @@ def _critical_names(run_dir: Path | None, names: set[str]) -> set[str]:
     rows = gate_rows(manifest)
     if {str(r.get("name", "")) for r in rows} != names:
         return set()
-    results = [
-        Result(
-            str(r.get("name", "")),
-            str(r.get("status", "")),
-            float(r.get("seconds", 0) or 0),
-            start_offset=float(r.get("start_offset", 0) or 0),
-        )
-        for r in rows
-    ]
     try:
+        # The conversion is inside the guard, not before it: a manifest row
+        # with `"seconds": "abc"` raises ValueError from `float(...)`, and an
+        # escaping exception out of a read-only graph mode is reported as exit
+        # 1, "a gate failed", for a corrupt file that says nothing about the
+        # tree. A row that cannot become a timing is no timing.
+        results = [
+            Result(
+                str(r.get("name", "")),
+                str(r.get("status", "")),
+                float(r.get("seconds", 0) or 0),
+                start_offset=float(r.get("start_offset", 0) or 0),
+            )
+            for r in rows
+        ]
         from .critical import analyze
 
         return set(analyze(results, wall=0.0).path)
     except (TypeError, ValueError, OverflowError):
-        # A manifest row that cannot become a timing is no timing; the graph
-        # still carries the structure, and the flag stays false.
+        # The graph still carries the structure, and the flag stays false.
         return set()
 
 
