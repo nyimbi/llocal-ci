@@ -6,6 +6,13 @@ edit_uri: edit/master/docs/
 docs_dir: docs
 strict: false
 
+# Internal PFCT material is not part of the published site: the run's target,
+# catalog and reviews are working documents, and the archived research sources
+# are stored pages whose relative links point at their origin sites, not at us.
+exclude_docs: |
+  pfct/
+  research/sources/
+
 theme:
   name: material
   features:
