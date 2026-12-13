@@ -66,6 +66,10 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# PFCT working material (docs/pfct): the run's target, catalog and the kit's
+# helper scripts. Working documents, not product code, and the kit's tooling is
+# not written to this repository's style.
+exclude = ["docs/pfct"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
