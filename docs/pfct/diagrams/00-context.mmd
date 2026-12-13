@@ -1,0 +1,12 @@
+flowchart LR
+  dev["Developer<br/>(runs the inner loop)"] --> ci
+  agent["Coding agent<br/>(--json contract)"] --> ci
+  reviewer["Reviewer / consumer<br/>(reads exported evidence)"] -.reads.-> artifacts
+  ci["llocal-ci<br/>local CI runner"] --> artifacts["Evidence artifacts<br/>(manifest, JUnit, SARIF,<br/>attestation, signature)"]
+  ci --> shell["Gate commands<br/>(shell: pytest, ruff, pyright, ...)"]
+  ci --> git["git<br/>(tree hash, diff, blame, replay)"]
+  ci --> scan["gitleaks<br/>(secrets gate)"]
+  ci --> chat["Notification targets<br/>(Slack / ntfy / webhook)"]
+  ci --> browser["Browser<br/>(--serve / --serve-live)"]
+  ci --> crypto["cryptography extra<br/>(Ed25519 sign/verify)"]
+  shell --> db[("Databases<br/>guarded by DSN checks")]

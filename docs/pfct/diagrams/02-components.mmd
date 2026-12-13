@@ -1,0 +1,48 @@
+flowchart LR
+  subgraph cli["cli.py (god component: main is 1746 lines)"]
+    dispatch["dispatch by mode"]
+    trustchk["trust check"]
+  end
+  subgraph core["execution core"]
+    cfg["config.py<br/>load + validate"]
+    reg["registry.py<br/>needs probes"]
+    sel["select.py<br/>change sets"]
+    sched["schedule.py<br/>waves + leases"]
+    run["runner.py<br/>execute, record"]
+    cac["cache.py<br/>content-addressed"]
+    guard["guard.py<br/>DSN refusal"]
+    sbx["sandbox.py<br/>denies"]
+  end
+  subgraph evidence["evidence"]
+    hist["history.py"]
+    exp["export.py"]
+    att["attest.py"]
+    sig["sign.py"]
+    tr["trust.py"]
+    req["requires.py"]
+  end
+  subgraph answers["question modes"]
+    doc["doctor.py"]
+    pln["plan.py"]
+    exp2["explain.py"]
+    trd["trend.py"]
+  end
+  dispatch --> cfg
+  dispatch --> trustchk
+  trustchk --> tr
+  cfg --> reg
+  cfg --> sel
+  sel --> sched
+  sched --> run
+  run --> cac
+  run --> guard
+  run --> sbx
+  run --> hist
+  hist --> exp
+  hist --> trd
+  run --> req
+  cfg --> doc
+  cfg --> pln
+  cfg --> exp2
+  exp --> att
+  att --> sig

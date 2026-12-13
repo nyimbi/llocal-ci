@@ -1,0 +1,20 @@
+flowchart LR
+  subgraph untrusted["UNTRUSTED: repository content"]
+    ci_toml["ci.toml<br/>(commands, env, DSNs)"]
+    src["tracked source"]
+  end
+  subgraph boundary["trust boundary (config hash acknowledged)"]
+    tr["trust.py<br/>hash over resolved config"]
+  end
+  subprocess["gate process<br/>(sandboxed if denies; env allowlisted)"]
+  subgraph outputs["recorded evidence"]
+    log["<gate>.log<br/>(redacted on display)"]
+    man["manifest.json<br/>(status, seconds, cache_source)"]
+  end
+  ci_toml -->|"commands, env"| tr
+  tr -->|"acknowledged commands"| subprocess
+  src -->|"read by gate"| subprocess
+  subprocess -->|"stdout/stderr (may hold secrets)"| log
+  subprocess -->|"exit status read directly"| man
+  db[("database")] --- subprocess
+  guardd["guard.py<br/>refuses protected DSN"] -.before spawn.-> subprocess

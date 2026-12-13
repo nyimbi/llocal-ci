@@ -1,0 +1,32 @@
+flowchart TB
+  subgraph process["One CLI process (llocal-ci)"]
+    cli["CLI / dispatch<br/>cli.py"]
+    runner["Runner + scheduler<br/>runner.py, schedule.py"]
+    cache["Cache<br/>cache.py (local or shared CAS)"]
+    history["History / analysis<br/>history.py + analysis modules"]
+    web["Web + live views<br/>web.py, live.py, ui.py"]
+  end
+  subgraph child["Gate subprocess (own session)"]
+    shell["sh -c <gate command>"]
+  end
+  subgraph disk[".ci-runs/ (file store)"]
+    manifest["manifest.json per run"]
+    logs["<gate>.log"]
+    trust["trust.json"]
+    falsify["falsify.jsonl"]
+    trace["observed traces"]
+  end
+  shared[("Shared cache dir<br/>entries/<sha256>.json")]
+  cli --> runner
+  cli --> history
+  cli --> web
+  runner --> cache
+  runner --> child
+  cache --> disk
+  cache -.optional.-> shared
+  runner --> manifest
+  runner --> logs
+  cli --> trust
+  cli --> falsify
+  runner --> trace
+  web --> disk

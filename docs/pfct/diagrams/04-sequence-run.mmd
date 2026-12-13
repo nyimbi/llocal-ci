@@ -1,0 +1,39 @@
+sequenceDiagram
+  actor U as User / agent
+  participant CLI as cli.py
+  participant CFG as config.py
+  participant TR as trust.py
+  participant SEL as select/schedule
+  participant RUN as runner.py
+  participant GD as guard.py
+  participant CA as cache.py
+  participant GATE as gate subprocess
+  participant H as history/manifest
+  U->>CLI: llocal-ci --tier fast
+  CLI->>CFG: load ci.toml (schema, keys, includes, matrix)
+  CLI->>TR: unacknowledged changes?
+  alt changed and not trusted
+    TR-->>CLI: report changes
+    CLI-->>U: stop, exit 2
+  end
+  CLI->>SEL: selection + waves
+  loop each gate in wave order
+    CLI->>RUN: execute gate
+    RUN->>GD: guard every exported DSN
+    alt refused
+      GD-->>RUN: GuardError
+      RUN-->>H: record FAIL (guard)
+    else allowed
+      RUN->>CA: lookup key (inputs, env)
+      alt cache hit
+        CA-->>RUN: Entry (CACHED, not PASS)
+      else miss
+        RUN->>GATE: spawn (own session, sandbox, allowlisted env)
+        GATE-->>RUN: exit status (timeout/cancel kill the group)
+        RUN->>CA: store entry
+      end
+      RUN-->>H: record result + log tail
+    end
+  end
+  CLI->>H: write manifest.json
+  CLI-->>U: summary + exit code (0/1/2/3)

@@ -1,0 +1,39 @@
+erDiagram
+  RUN ||--o{ GATE_RESULT : records
+  RUN ||--o{ CACHE_ENTRY : writes
+  RUN ||--o| TRUST_RECORD : acknowledges
+  RUN ||--o{ FALSIFY_PROOF : appends
+  RUN ||--o{ OBSERVED_TRACE : records
+  RUN {
+    string run_id PK "utc stamp + tree hash"
+    string tree
+    string commit
+    int exit_code
+    string started
+    string finished
+  }
+  GATE_RESULT {
+    string name PK
+    string status "PASS|FAIL|CACHED|FLAKY|UNSTABLE|SKIP|QUARANTINED"
+    float seconds
+    string detail
+    string cache_source "local|shared"
+    string timeout_source
+  }
+  CACHE_ENTRY {
+    string key PK "sha256 of gate inputs"
+    string status "PASS or FAIL"
+    string observed_paths_digest
+  }
+  TRUST_RECORD {
+    string hash PK "config execution hash"
+  }
+  FALSIFY_PROOF {
+    string gate
+    string outcome "PROVEN|..."
+  }
+  OBSERVED_TRACE {
+    string gate PK
+    string reads
+    string writes
+  }

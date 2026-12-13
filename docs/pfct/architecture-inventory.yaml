@@ -1,0 +1,293 @@
+# docs/pfct/architecture-inventory.yaml: the current-state architecture model.
+# Produced by prompts/architecture.md (step 1). Diagrams beside it, as code,
+# under docs/pfct/diagrams/ (.mmd source + rendered .svg, rendered with mmdc).
+schema_version: 1
+measured_at: "2026-12-13"
+tools: "wc -l via python line count; git log --since=180.days; python3 ast (function spans, import graph); mmdc (mermaid-cli, already installed) for SVG"
+
+components:
+  - id: C-01
+    name: CLI dispatch
+    level: container
+    paths: [src/llocal_ci/cli.py]
+    entry_points: ["console script llocal-ci = llocal_ci.cli:main", "python -m llocal_ci.cli"]
+    depends_on: [C-02, C-03, C-04, C-05, C-06, C-07, C-08, C-09, C-10, C-11, C-12, C-13]
+    stores: [ST-01, ST-02]
+    disposition: extract
+    disposition_evidence: "2950 physical lines; main() is 1746 lines (ast), the largest function in the tree; out-degree 29 (imports every module), in-degree 0; churn 69 commits / 180d, the highest. The per-mode bodies are independent questions sharing one function body, so they are extractable one mode at a time with the existing CLI tests as the safety net."
+
+  - id: C-02
+    name: Runner and scheduler
+    level: component
+    paths: [src/llocal_ci/runner.py, src/llocal_ci/schedule.py]
+    entry_points: ["run_gates (called by cli)", "execute_gate (per-gate)"]
+    depends_on: [C-03, C-05, C-06, C-07, C-04]
+    stores: [ST-01]
+    disposition: keep
+    disposition_evidence: "The execution core every job runs through: wave scheduling, resource leases, process-group kill, timeout provenance, cache selection, manifest writing. 1877 + 137 lines, in-degree 15, tests in tests/test_runner.py and tests/test_schedule.py. execute_gate is 387 lines (ast) - a note for the plan, not a reason to split the module."
+
+  - id: C-03
+    name: Config loader and schema
+    level: component
+    paths: [src/llocal_ci/config.py, src/llocal_ci/schema.py]
+    entry_points: ["config.load (every mode)"]
+    depends_on: []
+    stores: []
+    disposition: keep
+    disposition_evidence: "Shared kernel: imported by 22 modules, the highest in-degree after history. load() is 229 lines; includes and matrix expansion are recent and validated by tests/test_config.py (56 test files name the module)."
+
+  - id: C-04
+    name: History and analysis
+    level: component
+    paths: [src/llocal_ci/history.py, src/llocal_ci/coverage.py, src/llocal_ci/trend.py, src/llocal_ci/blame.py, src/llocal_ci/clusters (history), src/llocal_ci/cost.py, src/llocal_ci/metrics.py, src/llocal_ci/critical.py, src/llocal_ci/attribute.py, src/llocal_ci/mutate.py, src/llocal_ci/falsify.py, src/llocal_ci/replay.py, src/llocal_ci/order (history), src/llocal_ci/timeouts (history)]
+    entry_points: ["the question modes (--history, --health, --trend, ...)"]
+    depends_on: [C-03]
+    stores: [ST-01]
+    disposition: keep
+    disposition_evidence: "Answers the cross-run questions that are the product's differentiator (README 'Every mode'); history.py is in-degree 19. Each analyser has its own test file."
+
+  - id: C-05
+    name: Cache
+    level: component
+    paths: [src/llocal_ci/cache.py]
+    entry_points: ["lookup / store (runner)"]
+    depends_on: [C-03]
+    stores: [ST-02, ST-03]
+    disposition: keep
+    disposition_evidence: "Content-addressed key over resolved gate fields + effective env + declared/observed inputs; local and shared CAS modes; atomic writes. tests/test_cache.py covers both modes."
+
+  - id: C-06
+    name: DSN guard and trust
+    level: component
+    paths: [src/llocal_ci/guard.py, src/llocal_ci/trust.py]
+    entry_points: ["guard_dsn (before any spawn)", "trust.unacknowledged (before a run)"]
+    depends_on: [C-03]
+    stores: [ST-04]
+    disposition: keep
+    disposition_evidence: "The two refusals that stand between a repository file and the operator's machine. guard.py is 100% covered by tests/test_guard.py; trust hash covers the fully resolved config (tests/test_trust.py)."
+
+  - id: C-07
+    name: Sandbox
+    level: component
+    paths: [src/llocal_ci/sandbox.py]
+    entry_points: ["plan (runner, doctor, list --verbose)"]
+    depends_on: [C-03]
+    stores: []
+    disposition: keep
+    disposition_evidence: "denies -> kernel confinement where the platform has it (sandbox-exec / bwrap), honest reason otherwise. tests/test_sandbox.py covers every branch at 100%."
+
+  - id: C-08
+    name: Evidence and provenance
+    level: component
+    paths: [src/llocal_ci/export.py, src/llocal_ci/attest.py, src/llocal_ci/sign.py, src/llocal_ci/report.py, src/llocal_ci/requires.py, src/llocal_ci/notify.py]
+    entry_points: ["--junit/--sarif/--attest/--sign/--verify/--report/--notify", "requires.check (runner)"]
+    depends_on: [C-03, C-04]
+    stores: [ST-01]
+    disposition: keep
+    disposition_evidence: "The hand-off surface (a reviewer, a code-scanning consumer, another repository). Standards-shaped: JUnit, SARIF 2.1.0, in-toto Statement, Ed25519."
+
+  - id: C-09
+    name: Question modes
+    level: component
+    paths: [src/llocal_ci/doctor.py, src/llocal_ci/plan.py, src/llocal_ci/explain.py, src/llocal_ci/capabilities.py, src/llocal_ci/graph.py, src/llocal_ci/recheck.py, src/llocal_ci/contract.py, src/llocal_ci/coverage (path refs)]
+    entry_points: ["--doctor, --plan, --explain, --capabilities, --graph, --recheck"]
+    depends_on: [C-03, C-02]
+    stores: [ST-01]
+    disposition: keep
+    disposition_evidence: "Executes no gate command; each mode answers one question in prose and JSON. contract.py is the shared proves/command checker (100% covered)."
+
+  - id: C-10
+    name: Web and live views
+    level: component
+    paths: [src/llocal_ci/web.py, src/llocal_ci/live.py, src/llocal_ci/ui.py]
+    entry_points: ["--serve, --serve-live, --ui, --ui-interactive"]
+    depends_on: [C-02, C-04]
+    stores: [ST-01]
+    disposition: keep
+    disposition_evidence: "Loopback-only, no auth by design (documented), Host-header and path containment tested in tests/test_web.py and tests/test_serve_cli.py."
+
+  - id: C-11
+    name: Shipped gate plugins
+    level: component
+    paths: [src/llocal_ci/gates/ratchet.py, src/llocal_ci/gates/secrets.py]
+    entry_points: ["entry-point group llocal_ci.gates: ratchet, secrets"]
+    depends_on: []
+    stores: []
+    disposition: keep
+    disposition_evidence: "Discoverable plugins with their own config tables (schema 13). Ratchet 99% and secrets 96% covered after this run's tests."
+
+  - id: C-12
+    name: Watch, selection, discovery, support
+    level: component
+    paths: [src/llocal_ci/watch.py, src/llocal_ci/select.py, src/llocal_ci/discover.py, src/llocal_ci/registry.py, src/llocal_ci/globs.py, src/llocal_ci/observe.py, src/llocal_ci/blobs.py, src/llocal_ci/ledger.py, src/llocal_ci/contract.py, src/llocal_ci/capabilities.py]
+    entry_points: ["--watch, --changed/--staged/--touches, needs probes, --observe"]
+    depends_on: [C-03, C-02]
+    stores: [ST-01, ST-05]
+    disposition: keep
+    disposition_evidence: "Every module has a live caller and a naming test file (checked by reference search: no dead module in src/). select/discover are the input-truth layer."
+
+flows:
+  - id: FL-01
+    name: gate execution
+    source: "ci.toml (commands, env, DSNs) + tracked source"
+    path: [config.load, trust hash check, guard on exported DSNs, sandbox plan, subprocess in own session, exit status read directly, log written]
+    sink: ".ci-runs/<run>/<gate>.log and manifest result"
+    data_classes: [source code, credentials (env/DSN), gate output]
+    trust_boundaries_crossed: ["repository content -> operator machine", "gate process -> host filesystem/network"]
+    diagram: diagrams/03-dataflow-gate.mmd
+  - id: FL-02
+    name: cache read/write
+    source: "resolved gate fields + effective env + input file contents"
+    path: [cache.key, local or shared CAS lookup, entry JSON read, status reuse]
+    sink: "cache entry (local <run>/cache or <cache_dir>/entries)"
+    data_classes: [source digests, env values in key material (hashed)]
+    trust_boundaries_crossed: ["shared cache across checkouts"]
+    diagram: diagrams/01-containers.mmd
+  - id: FL-03
+    name: evidence export
+    source: "recorded manifest + logs"
+    path: [history load, export/attest/report, redaction, optional signing]
+    sink: "JUnit/SARIF/HTML/DSSE document, webhook payload"
+    data_classes: [gate output (redacted), tree/commit identity]
+    trust_boundaries_crossed: ["operator machine -> chat channel / code scanning / another repo"]
+    diagram: diagrams/04-sequence-run.mmd
+
+stores:
+  - id: ST-01
+    kind: files (JSON + logs + jsonl under .ci-runs/)
+    schema_source: [src/llocal_ci/runner.py (manifest), src/llocal_ci/history.py (readers)]
+    er_diagram: diagrams/05-data-model.mmd
+    entities: [run manifest, gate results, observed traces, falsify ledger]
+  - id: ST-02
+    kind: files (per-run cache entries)
+    schema_source: [src/llocal_ci/cache.py]
+    er_diagram: diagrams/05-data-model.mmd
+    entities: [cache entry]
+  - id: ST-03
+    kind: files (shared content-addressed store, optional)
+    schema_source: [src/llocal_ci/cache.py]
+    er_diagram: diagrams/05-data-model.mmd
+    entities: [cache entry, addressed by full sha256]
+  - id: ST-04
+    kind: files (trust.json)
+    schema_source: [src/llocal_ci/trust.py]
+    er_diagram: diagrams/05-data-model.mmd
+    entities: [trust record]
+  - id: ST-05
+    kind: files (observe traces under .ci-runs/)
+    schema_source: [src/llocal_ci/observe.py]
+    er_diagram: diagrams/05-data-model.mmd
+    entities: [observed trace]
+
+diagrams:
+  - id: D-01
+    kind: context
+    source: diagrams/00-context.mmd
+    svg: diagrams/00-context.svg
+    dossier_anchor: "#context"
+    explains: "Purpose: who uses the system and what it depends on outside itself. How to read: boxes are actors and external systems, arrows the direction of use. Shows: the tool's external surface is gate commands (arbitrary shell), git, gitleaks, notification targets, a browser, the optional cryptography extra, and databases reached only through gate commands. Evidence: cli.py dispatch, notify.py targets, gates/secrets.py, sign.py. Unknown: any gate command's own external dependencies are invisible by design. So what: the trust boundary to probe is repository content -> operator machine, and the guard covers the database edge."
+    evidence: ["src/llocal_ci/cli.py", "src/llocal_ci/notify.py", "src/llocal_ci/gates/secrets.py", "src/llocal_ci/sign.py"]
+  - id: D-02
+    kind: container
+    source: diagrams/01-containers.mmd
+    svg: diagrams/01-containers.svg
+    dossier_anchor: "#containers"
+    explains: "Purpose: the runtime units and where durable state lives. How to read: the outer box is one CLI process; the child box is a gate subprocess in its own session; the disk box is the file store. Shows: one process owns all logic, gates are the only child processes, and durable state is plain files - there is no database. Evidence: runner.py Popen with start_new_session, prepare_run_dir, cache.py paths. Unknown: nothing runtime-resident beyond the optional web thread. So what: backup/export is copying .ci-runs and the shared cache; there is no schema migration to manage, only additive JSON fields."
+    evidence: ["src/llocal_ci/runner.py", "src/llocal_ci/cache.py", "src/llocal_ci/web.py"]
+  - id: D-03
+    kind: component
+    source: diagrams/02-components.mmd
+    svg: diagrams/02-components.svg
+    dossier_anchor: "#components"
+    explains: "Purpose: what lives inside the CLI container and how the modules depend on each other. How to read: arrows are imports. Shows: cli.py is a god component (out-degree 29, in-degree 0, main() 1746 lines) while config.py (in-degree 22) and history.py (19) are shared kernels; runner.py is the hub between execution, cache, guard and sandbox. Evidence: ast import graph, docs/pfct/tools/dimension.py. Unknown: dynamic imports inside functions are counted by the AST walk but their runtime condition is not. So what: the one decomposition candidate is cli.py (extract per-mode handlers); the kernels are consolidation risks if duplicated, and none is."
+    evidence: ["docs/pfct/tools/dimension.py output", "src/llocal_ci/cli.py"]
+  - id: D-04
+    kind: dataflow
+    source: diagrams/03-dataflow-gate.mmd
+    svg: diagrams/03-dataflow-gate.svg
+    dossier_anchor: "#dataflow"
+    explains: "Purpose: what data crosses the trust boundary during one gate. How to read: the untrusted box is repository content; the boundary is the acknowledged config hash; the gate process is where commands and env meet the host. Shows: commands and env cross from the repository into execution after the trust check, DSNs are refused by the guard before spawn, and gate output (which may hold credentials) leaves as a log plus a status. Evidence: trust.py, guard.py, gate_environment, redact_log. Unknown: what a gate itself writes outside the tree (the sandbox's confines are declared, not comprehensive). So what: the security probes belong at the guard and the sandbox, and log redaction is the only control on the output edge."
+    evidence: ["src/llocal_ci/trust.py", "src/llocal_ci/guard.py", "src/llocal_ci/runner.py"]
+  - id: D-05
+    kind: flow
+    source: diagrams/04-sequence-run.mmd
+    svg: diagrams/04-sequence-run.svg
+    dossier_anchor: "#sequence"
+    explains: "Purpose: the order of decisions in one ordinary run. How to read: time flows down; alt blocks are the refusal branches. Shows: trust is checked before selection, the guard before every spawn, and a cache hit is recorded CACHED rather than PASS; a guard refusal is a recorded FAIL, not a crash. Evidence: cli.py run path, runner.run_gates/execute_gate. Unknown: the live view's interleaving with the run (it is a sink, not a participant). So what: the order is the safety property - reversing trust and selection would run unacknowledged commands."
+    evidence: ["src/llocal_ci/cli.py", "src/llocal_ci/runner.py"]
+  - id: D-06
+    kind: er
+    source: diagrams/05-data-model.mmd
+    svg: diagrams/05-data-model.svg
+    dossier_anchor: "#data-model"
+    explains: "Purpose: the records on disk and how they join. How to read: entities are JSON documents/files, relationships by run id, gate name or cache key. Shows: the run manifest is the anchor; cache entries join by key not by run; trust is one record per run dir; traces and falsify proofs are per gate. Evidence: runner.write_manifest, cache.store, trust.acknowledge, observe.record. Unknown: no retention policy exists - nothing prunes old runs, which is a gap for long-lived checkouts. So what: exports read these records; any new field must be additive and defaulted so old manifests stay readable."
+    evidence: ["src/llocal_ci/runner.py", "src/llocal_ci/history.py", "src/llocal_ci/cache.py", "src/llocal_ci/trust.py"]
+
+dimensioning:
+  - component: C-01
+    sloc: 2950
+    files: 1
+    largest_files: ["src/llocal_ci/cli.py (2950 lines)"]
+    largest_functions: ["cli.py:main (1746 lines, ast)", "cli.py:_parser (approx. 600 lines)"]
+    complexity: "no complexity tool installed for Python; function spans from ast are the proxy (recorded, not remedied by installation)"
+    coupling: {in: 0, out: 29}
+    churn_hotspot: "src/llocal_ci/cli.py - 69 commits / 180d at 2950 lines"
+    test_adjacency: "45 test files name cli"
+    dead_candidates: []
+  - component: C-02
+    sloc: 2014
+    files: 2
+    largest_files: ["src/llocal_ci/runner.py (1877 lines)"]
+    largest_functions: ["runner.py:execute_gate (387 lines, ast)", "runner.py:run_gates (approx. 180 lines)"]
+    complexity: "ast spans only"
+    coupling: {in: 15, out: 7}
+    churn_hotspot: "src/llocal_ci/runner.py - 40 commits / 180d"
+    test_adjacency: "30 test files name runner"
+    dead_candidates: []
+  - component: C-03
+    sloc: 1285
+    files: 2
+    largest_files: ["src/llocal_ci/config.py (1158 lines)"]
+    largest_functions: ["config.py:load (229 lines, ast)"]
+    complexity: "ast spans only"
+    coupling: {in: 22, out: 3}
+    churn_hotspot: "src/llocal_ci/config.py - 25 commits / 180d"
+    test_adjacency: "56 test files name config"
+    dead_candidates: []
+  - component: C-04
+    sloc: 3500
+    files: 12
+    largest_files: ["src/llocal_ci/history.py (1124 lines)"]
+    largest_functions: ["history.py:score (119 lines, ast)"]
+    complexity: "ast spans only"
+    coupling: {in: 19, out: 2}
+    churn_hotspot: "src/llocal_ci/history.py - 22 commits / 180d"
+    test_adjacency: "16 test files name history; each analyser has a test file"
+    dead_candidates: []
+  - component: C-05
+    sloc: 397
+    files: 1
+    largest_files: ["src/llocal_ci/cache.py (397 lines)"]
+    largest_functions: ["cache.py:lookup (53 lines, ast)"]
+    complexity: "ast spans only"
+    coupling: {in: 1, out: 1}
+    churn_hotspot: "src/llocal_ci/cache.py - 10 commits / 180d"
+    test_adjacency: "24 test files name cache"
+    dead_candidates: []
+  - component: C-11
+    sloc: 613
+    files: 2
+    largest_files: ["src/llocal_ci/gates/secrets.py (318 lines)"]
+    largest_functions: ["gates/ratchet.py:measure (117 lines, ast)", "gates/secrets.py:scan (76 lines, ast)"]
+    complexity: "ast spans only"
+    coupling: {in: 0, out: 0}
+    churn_hotspot: "seldom changed; plugin surface"
+    test_adjacency: "tests/test_gates_secrets.py, tests/test_gates_ratchet.py"
+    dead_candidates: []
+
+dispositions_summary:
+  keep: [C-02, C-03, C-04, C-05, C-06, C-07, C-08, C-09, C-10, C-11, C-12]
+  extract: [C-01]
+  remove: []
+  merge: []
+  replace: []
