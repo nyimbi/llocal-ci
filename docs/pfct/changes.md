@@ -1,6 +1,6 @@
 # Changes: what this run does for you
 
-*Written for people. Kept current as milestones land. Latest revision: 2026-12-15.*
+*Written for people. Kept current as milestones land. Latest revision: 2026-12-15, after the evidence-bundle and expiry build.*
 
 ## Shipped in this run
 
