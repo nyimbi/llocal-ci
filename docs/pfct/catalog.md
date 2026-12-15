@@ -1,7 +1,7 @@
 # Catalog: what llocal-ci does, job by job
 
 For people, not agents. Generated from `target.yaml` and `invariants.yaml` by
-`docs/pfct/tools/build_catalog.py`, so it cannot list a job the run does not have.
+`docs/pfct/tools/build_catalog.py` at 2026-12-15T23:24:54Z, so it cannot list a job the run does not have.
 62 jobs, 79 job checks, 80 invariants in all. Every check is a
 real test of this repository, has been observed failing once, and passes now.
 

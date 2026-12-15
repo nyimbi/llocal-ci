@@ -9,6 +9,7 @@ Usage: python3 docs/pfct/tools/build_catalog.py
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml  # pyright: ignore[reportMissingModuleSource]
@@ -46,9 +47,10 @@ def main() -> int:
     refs = [c for j in jobs for c in j["checks"]]
 
     out = ["# Catalog: what llocal-ci does, job by job\n"]
+    generated = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     out.append(
         "For people, not agents. Generated from `target.yaml` and `invariants.yaml` by\n"
-        "`docs/pfct/tools/build_catalog.py`, so it cannot list a job the run does not have.\n"
+        f"`docs/pfct/tools/build_catalog.py` at {generated}, so it cannot list a job the run does not have.\n"
         f"{len(jobs)} jobs, {len(refs)} job checks, {len(invariants)} invariants in all. Every check is a\n"
         "real test of this repository, has been observed failing once, and passes now.\n"
     )
