@@ -1,7 +1,7 @@
 # Catalog: what llocal-ci does, job by job
 
 For people, not agents. Generated from `target.yaml` and `invariants.yaml` by
-`docs/pfct/tools/build_catalog.py` at 2026-12-15T23:39:45Z, so it cannot list a job the run does not have.
+`docs/pfct/tools/build_catalog.py` at 2026-12-15T23:53:20Z, so it cannot list a job the run does not have.
 62 jobs, 79 job checks, 80 invariants in all. Every check is a
 real test of this repository, has been observed failing once, and passes now.
 
@@ -523,7 +523,7 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Acceptance and technical notes:**
   - `C-EX-21` (P1, coverage): the worktree change set selects the gates it touches, through the one matcher
-    `uv run pytest -q tests/test_changed_staged.py::test_changed_selects_only_the_affected_gates`
+    `uv run pytest -q tests/test_changed_staged.py::test_changed_selects_only_the_affected_gates tests/test_changed_staged.py::test_staged_files_reads_the_index`
 
 - **Non-goals:** does not emulate GitHub Actions workflows; does not orchestrate containers or services; does not manage accounts or a hosted runner.
 
@@ -668,7 +668,7 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Acceptance and technical notes:**
   - `C-EV-02` (P2, coverage): an old manifest without newer fields stays readable
-    `uv run pytest -q tests/test_history.py -k "missing or old or readable"`
+    `uv run pytest -q tests/test_history.py::test_a_manifest_from_an_old_build_stays_readable`
 
 - **Non-goals:** does not store evidence in a database; does not invent SLSA provenance; does not send a notification unless asked.
 
@@ -714,7 +714,7 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Acceptance and technical notes:**
   - `C-EV-04` (P1, coverage): the HTML report is self-contained, escaped and redacted
-    `uv run pytest -q tests/test_report.py -k "self or escape or redact"`
+    `uv run pytest -q tests/test_report.py`
 
 - **Non-goals:** does not store evidence in a database; does not invent SLSA provenance; does not send a notification unless asked.
 
@@ -754,7 +754,7 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Kind and domain:** new in `evidence`. **Status today:** works.
 
-- **Benchmark:** sha256sum in a README - a digest nobody checks against a key (archived: `docs/research/sources/S09-slsa-provenance.md`).
+- **Benchmark:** TUF - signed metadata verified against keys, with an explicit trust root (archived: `docs/research/sources/S19-tuf-spec.md`).
 
 - **Edge over it:** UNSIGNED is exit 3, because an unconfigured machine is not a tampered one.
 
@@ -1258,7 +1258,7 @@ Non-goals of this domain: .
 
 - **Kind and domain:** new in `answers`. **Status today:** works.
 
-- **Benchmark:** git blame by hand, per line - four commands and an interruption for every failure (archived: `docs/research/sources/S02-just.md`).
+- **Benchmark:** git blame (manual) - annotates each line with its last commit, but you must first find the lines in the log and run it per path (archived: `docs/research/sources/S27-git-blame.md`).
 
 - **Edge over it:** only paths the log names are blamed, never the touches set.
 

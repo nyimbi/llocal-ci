@@ -92,7 +92,7 @@ no acknowledgement step), a dark-mode toggle (the page follows
 Current state: one CLI process, a file-based evidence store, no database, no
 services. The model, the diagrams and the dispositions are in
 `architecture-inventory.yaml` and `architecture.html`; the one decomposition
-candidate is `cli.py` (`main` is 1746 lines), and the plan carries it.
+candidate is `cli.py` (`main` is 1767 lines), and the plan carries it.
 
 ## What `new` means here
 
@@ -125,8 +125,10 @@ afterwards. Two placements need their reason stated:
 
 Three domains: **execution** (running gates honestly), **evidence** (what a
 run records and hands over), **answers** (what the history answers). The
-owner's floor is 20 new capabilities per domain; this run's target meets it
-(20/20/20), each with a check that has been observed to fail once and pass now.
+owner's floor is 20 new capabilities per domain. Evidence and answers meet it
+(20 each). Execution stands at 15 after five jobs were honestly relabelled
+`improve` (lefthook/Nx/Bazel/tox do those jobs too); the plan backfills it by
+building capabilities, and until it does the catalog reports 15, not 20.
 
 ## What is deliberately not aimed at
 

@@ -139,7 +139,7 @@
   },
   "C-EV-02": {
     "baseline": "pass",
-    "run": "uv run pytest -q tests/test_history.py -k \"missing or old or readable\"",
+    "run": "uv run pytest -q tests/test_history.py::test_a_manifest_from_an_old_build_stays_readable",
     "seen_fail": true,
     "seen_pass": true
   },
@@ -151,7 +151,7 @@
   },
   "C-EV-04": {
     "baseline": "pass",
-    "run": "uv run pytest -q tests/test_report.py -k \"self or escape or redact\"",
+    "run": "uv run pytest -q tests/test_report.py",
     "seen_fail": true,
     "seen_pass": true
   },
@@ -421,7 +421,7 @@
   },
   "C-EX-21": {
     "baseline": "pass",
-    "run": "uv run pytest -q tests/test_changed_staged.py::test_changed_selects_only_the_affected_gates",
+    "run": "uv run pytest -q tests/test_changed_staged.py::test_changed_selects_only_the_affected_gates tests/test_changed_staged.py::test_staged_files_reads_the_index",
     "seen_fail": true,
     "seen_pass": true
   },

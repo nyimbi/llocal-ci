@@ -24,9 +24,10 @@ pain:
     "skipped", or "passed on a retry"
   cost: an afternoon chasing a failure that was a cache hit, or a shipped defect behind a gate that checked
     nothing
-  in_their_words: a check you cannot watch run is not a check (the maintainer's words, not a user's)
+  in_their_words: I would like to be able to validate the workflows (for syntax errors) in CI/CD. (a user,
+    act#2716; the maintainer's summary is "a check you cannot watch run is not a check")
   provisional: true
-  evidence: docs/research/users/README.md
+  evidence: docs/research/users/README.md; docs/research/sources/S33-act-2716.md
 jobs:
 - id: J-EX-01
   domain: execution
@@ -344,9 +345,9 @@ jobs:
   trigger: --sign or --verify
   done: SIGNED (0), INVALID (1) or UNSIGNED (3), each with its own meaning
   benchmark:
-    product: sha256sum in a README
-    does: a digest nobody checks against a key
-    source: docs/research/sources/S09-slsa-provenance.md
+    product: TUF
+    does: signed metadata verified against keys, with an explicit trust root
+    source: docs/research/sources/S19-tuf-spec.md
   edge: UNSIGNED is exit 3, because an unconfigured machine is not a tampered one
   sota:
     method: Ed25519 (RFC 8032) signature over canonical JSON, verified against an explicit or embedded
@@ -556,9 +557,10 @@ jobs:
   done: each path:line in the failing log maps to commits, newest first, and uncommitted lines get their
     own row
   benchmark:
-    product: git blame by hand, per line
-    does: four commands and an interruption for every failure
-    source: docs/research/sources/S02-just.md
+    product: git blame (manual)
+    does: annotates each line with its last commit, but you must first find the lines in the log and run
+      it per path
+    source: docs/research/sources/S27-git-blame.md
   edge: only paths the log names are blamed, never the touches set
   sota:
     method: parse the log locations, resolve each path, and annotate its lines with git blame
@@ -1213,7 +1215,7 @@ architecture:
       replay, recheck, coverage, contract, ledger, blobs, watch
     plugins: gates/
   rules:
-  - no dependency cycles among module-level imports (47 modules, checked 2026-12-13)
+  - no dependency cycles among module-level imports (48 modules, checked 2026-12-13)
   - cli.py is the only entry module; no module imports it
   - a JSON document carries kind and exit_code that agree with the process exit
   - every new manifest field is additive and defaulted, so old manifests stay readable

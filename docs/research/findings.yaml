@@ -58,6 +58,6 @@ findings:
     status: supported
     sources: [S34-tox-1578]
   - id: F-15
-    claim: Users feel the cost of history walks in large repositories (pre-commit#3604), so a tool that reads every manifest must be measured at real cardinality.
+    claim: Users hit cache failures they cannot diagnose (act#1866, sixteen comments), so a cache must report where a hit came from and why it missed.
     status: supported
     sources: [S36-act-1866]

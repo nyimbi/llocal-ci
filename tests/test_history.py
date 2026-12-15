@@ -1691,3 +1691,34 @@ def test_a_one_line_log_still_names_its_file_as_the_cause(tmp_path):
     _failing(run_dir, "r1", "ruff-format", "exit 1", "Would reformat: tests/x.py\n")
     found = clusters(run_dir)
     assert found[0].causes[0] == "Would reformat: tests/x.py"
+
+
+def test_a_manifest_from_an_old_build_stays_readable(tmp_path):
+    """New fields are additive and defaulted: a manifest written before them
+    must read exactly as it did, and the reader must not require them."""
+    run_dir = tmp_path / "runs"
+    _manifest(
+        run_dir,
+        "20260101T000000-abc",
+        [{"name": "unit", "status": "PASS", "seconds": 1.0, "detail": ""}],
+    )
+    path = run_dir / "20260101T000000-abc" / "manifest.json"
+    document = json.loads(path.read_text())
+    for field in (
+        "cache_source",
+        "timeout_source",
+        "timeout_seconds",
+        "observed_reads_count",
+        "observed_reads_digest",
+        "expires",
+        "commit",
+    ):
+        document.pop(field, None)
+    for gate in document["gates"]:
+        for field in ("cache_source", "timeout_source", "timeout_seconds", "observed_reads_count"):
+            gate.pop(field, None)
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    loaded = load(run_dir)
+    assert "unit" in loaded
+    assert loaded["unit"].runs == 1

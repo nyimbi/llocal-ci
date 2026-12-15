@@ -14,7 +14,7 @@ components:
     depends_on: [C-02, C-03, C-04, C-05, C-06, C-07, C-08, C-09, C-10, C-11, C-12, C-13]
     stores: [ST-01, ST-02]
     disposition: extract
-    disposition_evidence: "2950 physical lines; main() is 1746 lines (ast), the largest function in the tree; out-degree 29 (imports every module), in-degree 0; churn 69 commits / 180d, the highest. The per-mode bodies are independent questions sharing one function body, so they are extractable one mode at a time with the existing CLI tests as the safety net."
+    disposition_evidence: "2995 physical lines; main() is 1767 lines (2026-12-13, after this run's additions) (ast), the largest function in the tree; out-degree 29 (imports every module), in-degree 0; churn 70 commits / 180d, the highest. The per-mode bodies are independent questions sharing one function body, so they are extractable one mode at a time with the existing CLI tests as the safety net."
 
   - id: C-02
     name: Runner and scheduler
@@ -199,7 +199,7 @@ diagrams:
     source: diagrams/02-components.mmd
     svg: diagrams/02-components.svg
     dossier_anchor: "#components"
-    explains: "Purpose: what lives inside the CLI container and how the modules depend on each other. How to read: arrows are imports. Shows: cli.py is a god component (out-degree 29, in-degree 0, main() 1746 lines) while config.py (in-degree 22) and history.py (19) are shared kernels; runner.py is the hub between execution, cache, guard and sandbox. Evidence: ast import graph, docs/pfct/tools/dimension.py. Unknown: dynamic imports inside functions are counted by the AST walk but their runtime condition is not. So what: the one decomposition candidate is cli.py (extract per-mode handlers); the kernels are consolidation risks if duplicated, and none is."
+    explains: "Purpose: what lives inside the CLI container and how the modules depend on each other. How to read: arrows are imports. Shows: cli.py is a god component (out-degree 29, in-degree 0, main() 1767 lines) while config.py (in-degree 22) and history.py (19) are shared kernels; runner.py is the hub between execution, cache, guard and sandbox. Evidence: ast import graph, docs/pfct/tools/dimension.py. Unknown: dynamic imports inside functions are counted by the AST walk but their runtime condition is not. So what: the one decomposition candidate is cli.py (extract per-mode handlers); the kernels are consolidation risks if duplicated, and none is."
     evidence: ["docs/pfct/tools/dimension.py output", "src/llocal_ci/cli.py"]
   - id: D-04
     kind: dataflow
@@ -227,11 +227,11 @@ dimensioning:
   - component: C-01
     sloc: 2950
     files: 1
-    largest_files: ["src/llocal_ci/cli.py (2950 lines)"]
-    largest_functions: ["cli.py:main (1746 lines, ast)", "cli.py:_parser (approx. 600 lines)"]
+    largest_files: ["src/llocal_ci/cli.py (2995 lines)"]
+    largest_functions: ["cli.py:main (1767 lines, ast)", "cli.py:_parser (approx. 600 lines)"]
     complexity: "no complexity tool installed for Python; function spans from ast are the proxy (recorded, not remedied by installation)"
     coupling: {in: 0, out: 29}
-    churn_hotspot: "src/llocal_ci/cli.py - 69 commits / 180d at 2950 lines"
+    churn_hotspot: "src/llocal_ci/cli.py - 70 commits / 180d at 2995 lines"
     test_adjacency: "45 test files name cli"
     dead_candidates: []
   - component: C-02

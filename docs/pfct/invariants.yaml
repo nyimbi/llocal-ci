@@ -76,7 +76,7 @@ invariants:
     dimension: coverage
     severity: P2
     statement: an old manifest without newer fields stays readable
-    run: uv run pytest -q tests/test_history.py -k "missing or old or readable"
+    run: uv run pytest -q tests/test_history.py::test_a_manifest_from_an_old_build_stays_readable
   - id: C-EV-03
     dimension: coverage
     severity: P1
@@ -86,7 +86,7 @@ invariants:
     dimension: coverage
     severity: P1
     statement: the HTML report is self-contained, escaped and redacted
-    run: uv run pytest -q tests/test_report.py -k "self or escape or redact"
+    run: uv run pytest -q tests/test_report.py
   - id: C-EV-05
     dimension: coverage
     severity: P2
@@ -343,7 +343,7 @@ invariants:
     dimension: coverage
     severity: P1
     statement: the worktree change set selects the gates it touches, through the one matcher
-    run: uv run pytest -q tests/test_changed_staged.py::test_changed_selects_only_the_affected_gates
+    run: uv run pytest -q tests/test_changed_staged.py::test_changed_selects_only_the_affected_gates tests/test_changed_staged.py::test_staged_files_reads_the_index
   - id: C-EX-22
     dimension: coverage
     severity: P1

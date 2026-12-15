@@ -14,9 +14,9 @@ probe green.
 
 - Research archived (`docs/research/`), architecture modelled
   (`architecture-inventory.yaml`, `diagrams/`, `architecture.html`).
-- 60 jobs, 75 job checks (77 invariants in all); every check passing; each proven by one deliberate
+- 62 jobs, 79 job checks (80 invariants in all); every check passing; each proven by one deliberate
   break and restore (ledger in `docs/pfct/probe-ledger.json`).
-- Baseline: 59/60 jobs working before the run (one check was mis-wired and was
+- Baseline: 59/62 jobs working before the run (one check was mis-wired and was
   fixed here), 60/60 now.
 
 ## M2 - Evidence you can hand over (small, user-visible) - started
@@ -31,7 +31,7 @@ Items, each with its check added to `invariants.yaml` in the same commit:
 
 ## M3 - Decompose `cli.py` (architecture debt)
 
-`main` is 1746 lines; every mode is a `if` branch inside it. Extract one mode
+`main` is 1767 lines; every mode is a `if` branch inside it. Extract one mode
 per commit into a named handler (`_run_doctor(args, ...)` and so on), starting
 with the read-only question modes (lowest risk), and finish with the run path.
 The CLI test suite (45 files name `cli`) is the safety net; the probe and the
