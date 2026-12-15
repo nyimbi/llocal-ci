@@ -1,7 +1,7 @@
 # Catalog: what llocal-ci does, job by job
 
 For people, not agents. Generated from `target.yaml` and `invariants.yaml` by
-`docs/pfct/tools/build_catalog.py` at 2026-12-15T23:25:45Z, so it cannot list a job the run does not have.
+`docs/pfct/tools/build_catalog.py` at 2026-12-15T23:39:45Z, so it cannot list a job the run does not have.
 62 jobs, 79 job checks, 80 invariants in all. Every check is a
 real test of this repository, has been observed failing once, and passes now.
 
@@ -513,7 +513,7 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Trigger and done:** --changed or --staged; done when the worktree change set selects exactly the gates it touches, through the same matcher as --touches.
 
-- **Kind and domain:** new in `execution`. **Status today:** works.
+- **Kind and domain:** improve in `execution`. **Status today:** works.
 
 - **Benchmark:** lefthook - filters hook jobs by glob over the staged file list (archived: `docs/research/sources/S32-lefthook.md`).
 
@@ -536,7 +536,7 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Trigger and done:** --affected deps with a diff-based selection; done when the transitive dependents run too, and prerequisites are always included.
 
-- **Kind and domain:** new in `execution`. **Status today:** works.
+- **Kind and domain:** improve in `execution`. **Status today:** works.
 
 - **Benchmark:** Nx - caches what did not change and runs only what is affected, from a project graph (archived: `docs/research/sources/S30-nx.md`).
 
@@ -559,7 +559,7 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Trigger and done:** --no-cache; done when every selected gate executes; nothing is served from the cache.
 
-- **Kind and domain:** new in `execution`. **Status today:** works.
+- **Kind and domain:** improve in `execution`. **Status today:** works.
 
 - **Benchmark:** Bazel - cache hits are the default; --disk_cache or a clean build forces work (archived: `docs/research/sources/S13-bazel-cache.md`).
 
@@ -582,7 +582,7 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Trigger and done:** --only NAME; done when the named gate runs and the tier selection is replaced, not filtered.
 
-- **Kind and domain:** new in `execution`. **Status today:** works.
+- **Kind and domain:** improve in `execution`. **Status today:** works.
 
 - **Benchmark:** tox - selects environments by name from the declared list (archived: `docs/research/sources/S07-tox.md`).
 
@@ -605,7 +605,7 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Trigger and done:** --tier fast,security; done when both tiers run, once each, and default expands to fast+default.
 
-- **Kind and domain:** new in `execution`. **Status today:** works.
+- **Kind and domain:** improve in `execution`. **Status today:** works.
 
 - **Benchmark:** tox - composes environments with -e a,b and runs each in its own environment (archived: `docs/research/sources/S07-tox.md`).
 

@@ -179,3 +179,20 @@
   - raw: S32-lefthook.md (8582 bytes, sha256 d766ea932cd1cf22...)
   - markdown: S32-lefthook.md
   - extract: S32-lefthook.md
+
+- **S33-act-2716** - User asks act to validate workflows without running them (issue thread)
+  - url: https://github.com/nektos/act/issues/2716
+  - raw: S33-act-2716.json (17002 bytes, sha256 464f9fac20d2ef7c...)
+  - markdown: S33-act-2716.md
+  - extract: S33-act-2716.md
+
+- **S34-tox-1578** - User asks tox for retries of failed environments (issue thread)
+  - url: https://github.com/tox-dev/tox/issues/1578
+  - raw: S34-tox-1578.json (15629 bytes, sha256 4eab42821f3da508...)
+  - markdown: S34-tox-1578.md
+  - extract: S34-tox-1578.md
+- **S36-act-1866** - Cache server unreachable: a 16-comment user thread (issue)
+  - url: https://github.com/nektos/act/issues/1866
+  - raw: S36-act-1866.json (55095 bytes, sha256 e5093a83264b267b...)
+  - markdown: S36-act-1866.md
+  - extract: S36-act-1866.md

@@ -1,6 +1,7 @@
 # docs/pfct/target.yaml: what "much better" means for llocal-ci.
 #
-# Scope of this run: 3 domains, 20 jobs each (the owner's floor). The
+# Scope of this run: 3 domains, 20 new jobs each (the owner's floor); the
+# evidence domain also carries 2 improve jobs (cross-repo requires, unproven for users). The
 # foundation review of 2026-12-13 returned `not yet`: several families were
 # split into near-duplicate jobs and the strongest prior art was not surveyed.
 # The revision merges those families, adds the capabilities it named as
@@ -190,8 +191,9 @@ jobs:
     source: docs/research/sources/S20-watchexec.md
   edge: a change seen in flight and settled next scan is still run (the debounce remembers it moved)
   sota:
-    method: filesystem watch plus a settle window before re-running (our settle rule is two agreeing snapshots;
-      watchexec documents the watch-and-rerun pattern)
+    method: 'unverified-provisional (components named in the method text; findings F-10, F-11): filesystem
+      watch plus a settle window before re-running (our settle rule is two agreeing snapshots; watchexec
+      documents the watch-and-rerun pattern)'
     source: docs/research/sources/S20-watchexec.md
   checks:
   - C-EX-10
@@ -209,8 +211,8 @@ jobs:
     source: docs/research/sources/S02-just.md
   edge: the database name is percent-decoded the way the driver resolves it
   sota:
-    method: parse with urlsplit, unquote the path, compare against a denylist that fails closed, refuse
-      before spawn
+    method: 'unverified-provisional (components named in the method text; findings F-10, F-11): parse
+      with urlsplit, unquote the path, compare against a denylist that fails closed, refuse before spawn'
     source: docs/research/sources/S11-sysexits.md
   checks:
   - C-EX-11
@@ -288,8 +290,9 @@ jobs:
     source: docs/research/sources/S28-junit-xsd.md
   edge: CACHED and FLAKY are never represented as plain PASS without a property
   sota:
-    method: JUnit XML properties for non-standard states, and a SARIF 2.1.0 document for code scanning
-    source: docs/research/sources/S28-junit-xsd.md
+    method: SARIF 2.1.0 JSON (a log with runs, each with results), and JUnit XML properties for states
+      the format lacks
+    source: docs/research/sources/S29-sarif-schema.md
   checks:
   - C-EV-03
 - id: J-EV-04
@@ -305,7 +308,8 @@ jobs:
     source: docs/research/sources/S01-act.md
   edge: CACHED, FLAKY, UNSTABLE and QUARANTINED render as themselves
   sota:
-    method: single-file HTML, inline CSS, html-escaped and redact_log-ed log tails
+    method: 'unverified-provisional (components named in the method text; findings F-10, F-11): single-file
+      HTML, inline CSS, html-escaped and redact_log-ed log tails'
     source: docs/research/sources/S01-act.md
   checks:
   - C-EV-04
@@ -796,8 +800,9 @@ jobs:
     source: docs/research/sources/S10-intoto-statement.md
   edge: a multi-byte character would break a character-counted PAE
   sota:
-    method: the DSSE PAE construction, verified against the specification's own example
-    source: docs/research/sources/S10-intoto-statement.md
+    method: 'DSSE PAE(type, body): length-prefixed pre-authentication encoding, as the protocol defines
+      it'
+    source: docs/research/sources/S24-dsse-protocol.md
   checks:
   - C-EV-15
 - id: J-EV-20
@@ -830,7 +835,8 @@ jobs:
     source: docs/research/sources/S06-dagger.md
   edge: a quote in a gate name must not break the document
   sota:
-    method: declaration-order nodes and edges, escaped labels
+    method: 'unverified-provisional (components named in the method text; findings F-10, F-11): declaration-order
+      nodes and edges, escaped labels'
     source: docs/research/sources/S06-dagger.md
   checks:
   - C-DX-14
@@ -932,7 +938,7 @@ jobs:
   - C-DX-20
 - id: J-EX-21
   domain: execution
-  kind: new
+  kind: improve
   who: developer
   job: select gates by the worktree or index change set without a base ref
   trigger: --changed or --staged
@@ -950,7 +956,7 @@ jobs:
   - C-EX-21
 - id: J-EX-22
   domain: execution
-  kind: new
+  kind: improve
   who: developer
   job: propagate a change to every gate that depends on what it touched
   trigger: --affected deps with a diff-based selection
@@ -967,7 +973,7 @@ jobs:
   - C-EX-22
 - id: J-EX-23
   domain: execution
-  kind: new
+  kind: improve
   who: developer
   job: force a fresh run when I doubt the inputs
   trigger: --no-cache
@@ -987,7 +993,7 @@ jobs:
     why: J-EX-01 is key correctness; this is the operator's explicit bypass when the inputs are doubted
 - id: J-EX-24
   domain: execution
-  kind: new
+  kind: improve
   who: developer
   job: run exactly one gate whatever its tier
   trigger: --only NAME
@@ -998,13 +1004,14 @@ jobs:
     source: docs/research/sources/S07-tox.md
   edge: it replaces the tier selection entirely, which is what makes it useful in the inner loop
   sota:
-    method: select named environments explicitly (tox -e name)
+    method: 'unverified-provisional (components named in the method text; findings F-10, F-11): select
+      named environments explicitly (tox -e name)'
     source: docs/research/sources/S07-tox.md
   checks:
   - C-EX-24
 - id: J-EX-25
   domain: execution
-  kind: new
+  kind: improve
   who: developer
   job: compose tiers in one expression
   trigger: --tier fast,security
@@ -1015,7 +1022,8 @@ jobs:
     source: docs/research/sources/S07-tox.md
   edge: default expands wherever it appears, so it is never run twice
   sota:
-    method: compose named environments in one expression (tox -e a,b)
+    method: 'unverified-provisional (components named in the method text; findings F-10, F-11): compose
+      named environments in one expression (tox -e a,b)'
     source: docs/research/sources/S07-tox.md
   checks:
   - C-EX-25

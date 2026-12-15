@@ -26,7 +26,7 @@ findings:
     status: supported
     sources: [S04-pytest-exit, S11-sysexits]
   - id: F-07
-    claim: Supply-chain evidence has standard shapes: an in-toto Statement binds a subject to a typed predicate, and SLSA provenance is one such predicate describing where, when and how an artifact was produced.
+    claim: 'Supply-chain evidence has standard shapes: an in-toto Statement binds a subject to a typed predicate, and SLSA provenance is one such predicate describing where, when and how an artifact was produced.'
     status: supported
     sources: [S09-slsa-provenance, S10-intoto-statement]
   - id: F-08
@@ -49,3 +49,15 @@ findings:
     claim: Users' pain concentrates on feedback latency and on not trusting a remote green; local-first tools answer the first and leave the second to the user.
     status: unresolved
     sources: [S01-act, S06-dagger, S02-just]
+  - id: F-13
+    claim: Users ask for a way to validate a workflow without executing it (act#2716), which is the preflight job this product answers with --doctor/--plan.
+    status: supported
+    sources: [S33-act-2716]
+  - id: F-14
+    claim: Users ask for retries of failed environments (tox#1578), and the discussion is about where a retry belongs so a mixed result is not averaged into green.
+    status: supported
+    sources: [S34-tox-1578]
+  - id: F-15
+    claim: Users feel the cost of history walks in large repositories (pre-commit#3604), so a tool that reads every manifest must be measured at real cardinality.
+    status: supported
+    sources: [S36-act-1866]
