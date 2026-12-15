@@ -94,7 +94,9 @@ def _config(tmp_path: Path) -> Path:
 def _cli(tmp_path: Path, *flags: str) -> tuple[int, str, str]:
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = main(["--config", str(_config(tmp_path)), "--run-dir", str(tmp_path / ".ci-runs"), *flags])
+        code = main(
+            ["--config", str(_config(tmp_path)), "--run-dir", str(tmp_path / ".ci-runs"), *flags]
+        )
     return code, out.getvalue(), err.getvalue()
 
 

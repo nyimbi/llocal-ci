@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import yaml
+import yaml  # pyright: ignore[reportMissingModuleSource]
 
 ROOT = Path(__file__).resolve().parents[3]
 PFCT = ROOT / "docs" / "pfct"

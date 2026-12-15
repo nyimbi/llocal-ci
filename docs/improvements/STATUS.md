@@ -27,7 +27,7 @@ cross-checked against each other and against the tree:
 | Construct citations in the rows | 72 distinct | every `module.py` `symbol` resolves, skipping rows marked `(deleted)` |
 | Test citations in the rows | 88 distinct | every `file.py::test_name` resolves to a function of that name |
 | Phase exit criteria | 7 | all seven `met` |
-| Phase 0 tests | 45 | collected from `test_phase0.py`, including the parametrised counter shapes |
+| Phase 0 tests | 46 | collected from `test_phase0.py`, including the parametrised counter shapes |
 
 These seven numbers are recounted by `scripts/ci_register.py`, not trusted: the
 table's labels are the checker's own keys, and a row it cannot recount is a
@@ -276,8 +276,8 @@ can be wrong about were checked directly rather than trusted.
 | Claim | Count | Check |
 |---|---|---|
 | test files cited | 42 | each exists; pytest collects from it |
-| cited tests | 1118 | collected from exactly those files, parametrisation included |
-| whole suite | 1329 | `pytest --collect-only` over `tests/` |
+| cited tests | 1121 | collected from exactly those files, parametrisation included |
+| whole suite | 1339 | `pytest --collect-only` over `tests/` |
 | Construct citations in the rows | 72 distinct | the same counter the backlog table asserts |
 | Test citations in the rows | 88 distinct | likewise, a figure stated twice must agree |
 

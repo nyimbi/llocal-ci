@@ -628,7 +628,12 @@ def test_tampered_signed_evidence_fails(tmp_path, monkeypatch):
 def test_expired_evidence_fails_even_when_the_gate_passed(tmp_path):
     lib = _repo(tmp_path / "lib", {"x.txt": "1"})
     sha = _head(lib)
-    _manifest(lib, gates=[{"name": "types", "status": "PASS"}], commit=sha, run_id="20260101-000000-aabbccdd")
+    _manifest(
+        lib,
+        gates=[{"name": "types", "status": "PASS"}],
+        commit=sha,
+        run_id="20260101-000000-aabbccdd",
+    )
     mf = lib / ".ci-runs" / "20260101-000000-aabbccdd" / "manifest.json"
     doc = json.loads(mf.read_text())
     doc["expires"] = "2020-01-01"
@@ -643,7 +648,12 @@ def test_expired_evidence_fails_even_when_the_gate_passed(tmp_path):
 def test_an_unreadable_expiry_cannot_prove_the_evidence_is_usable(tmp_path):
     lib = _repo(tmp_path / "lib", {"x.txt": "1"})
     sha = _head(lib)
-    _manifest(lib, gates=[{"name": "types", "status": "PASS"}], commit=sha, run_id="20260101-000000-aabbccdd")
+    _manifest(
+        lib,
+        gates=[{"name": "types", "status": "PASS"}],
+        commit=sha,
+        run_id="20260101-000000-aabbccdd",
+    )
     mf = lib / ".ci-runs" / "20260101-000000-aabbccdd" / "manifest.json"
     doc = json.loads(mf.read_text())
     doc["expires"] = "soon"
