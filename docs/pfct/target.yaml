@@ -5,8 +5,8 @@
 # split into near-duplicate jobs and the strongest prior art was not surveyed.
 # The revision merges those families, adds the capabilities it named as
 # missing (falsification, canary, change-set selection, the web view,
-# scanner integration) and re-cites methods against stronger sources. The
-# open items are carried in docs/pfct/plan.md.
+# scanner integration) and re-cites some methods against stronger sources;
+# the rest are marked unverified-provisional. The open items are in plan.md.
 product: llocal-ci
 ui: true
 landing: false
@@ -36,14 +36,15 @@ jobs:
   done: a hit is reported CACHED (not PASS), a gate with unknown inputs is never cached, the key covers
     effective env, confinement, exits and observed reads, and the DSN guard runs before any lookup
   benchmark:
-    product: Dagger
-    does: content-addressed incremental execution; a changed input re-runs the affected operations
-    source: docs/research/sources/S06-dagger.md
+    product: Bazel remote cache
+    does: an action cache mapping action hashes to results, plus a content-addressable store of outputs
+    source: docs/research/sources/S13-bazel-cache.md
   edge: the key covers the effective environment and input contents, not the gate's declaration
   sota:
-    method: sha256 over resolved gate fields, effective env and content digests of declared inputs; entries
-      written atomically (temp + fsync + rename)
-    source: docs/research/sources/S06-dagger.md
+    method: action key = hash of the action's inputs and environment; results stored in an action cache,
+      outputs in a CAS (Bazel) - our key adds the resolved gate fields and effective env, and reports
+      a hit as CACHED
+    source: docs/research/sources/S13-bazel-cache.md
   checks:
   - C-EX-01
   - C-EX-02
@@ -97,8 +98,8 @@ jobs:
     source: docs/research/sources/S08-gh-actions.md
   edge: a derived bound is never used below ten samples, where the p99 is the max
   sota:
-    method: p99 plus headroom from recorded durations, bounded above by the default; provenance recorded
-      per result
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): p99 plus
+      headroom from recorded durations, bounded above by the default; provenance recorded per result'
     source: docs/research/sources/S08-gh-actions.md
   checks:
   - C-EX-05
@@ -110,13 +111,14 @@ jobs:
   trigger: two gates declare the same resource
   done: gates sharing a lease never overlap, gates with distinct leases may run together, deterministically
   benchmark:
-    product: GitHub Actions
-    does: separate runners per job; nothing models a shared local database
-    source: docs/research/sources/S08-gh-actions.md
+    product: Ninja pools
+    does: named pools with a depth limit bound how many edges of a class run at once
+    source: docs/research/sources/S23-ninja-pools.md
   edge: gates with different leases share a sub-wave; only the same lease serializes
   sota:
-    method: greedy packing of a dependency wave into sub-waves with a per-lease set
-    source: docs/research/sources/S08-gh-actions.md
+    method: a pool is a named resource with a depth limit; edges in it wait for a slot (Ninja) - our lease
+      is a pool of depth one keyed by the declared resource
+    source: docs/research/sources/S23-ninja-pools.md
   checks:
   - C-EX-06
   - C-EX-18
@@ -162,13 +164,14 @@ jobs:
   trigger: a gate declares exits = [0, 1] and exits 2
   done: the result is a CONTRACT breach, a different finding from a tree failure
   benchmark:
-    product: GitHub Actions
-    does: any non-zero step exit is one failure
-    source: docs/research/sources/S08-gh-actions.md
+    product: systemd
+    does: SuccessExitStatus= declares exit codes that indicate clean termination
+    source: docs/research/sources/S15-systemd-exec.md
   edge: a code outside the declared alphabet is reported as a breach, not as a pass
   sota:
-    method: declared exit alphabet per gate; out-of-alphabet exits are a separate result class
-    source: docs/research/sources/S04-pytest-exit.md
+    method: declare the exit alphabet that means "the gate reported", and classify anything else as a
+      contract breach (systemd's SuccessExitStatus= is the prior art for declaring extra clean codes)
+    source: docs/research/sources/S15-systemd-exec.md
   checks:
   - C-EX-09
 - id: J-EX-10
@@ -179,13 +182,14 @@ jobs:
   trigger: files change while --watch is running
   done: two consecutive scans agree, then the run repeats; a config change stops the watch at exit 2
   benchmark:
-    product: watchexec / nodemon
-    does: re-runs on every filesystem event, often mid-write
-    source: docs/research/sources/S02-just.md
+    product: watchexec
+    does: watch a tree and re-run a command as files change
+    source: docs/research/sources/S20-watchexec.md
   edge: a change seen in flight and settled next scan is still run (the debounce remembers it moved)
   sota:
-    method: snapshot (path, mtime_ns, size) polling with a two-scan debounce and a config hash stop
-    source: docs/research/sources/S02-just.md
+    method: filesystem watch plus a settle window before re-running (our settle rule is two agreeing snapshots;
+      watchexec documents the watch-and-rerun pattern)
+    source: docs/research/sources/S20-watchexec.md
   checks:
   - C-EX-10
 - id: J-EX-11
@@ -220,8 +224,8 @@ jobs:
     source: docs/research/sources/S08-gh-actions.md
   edge: an unenforceable denial is refused at config load rather than reported as applied
   sota:
-    method: kernel mechanism per platform (sandbox-exec profile, bwrap --unshare-net) with an explicit
-      unconfined reason
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): kernel
+      mechanism per platform (sandbox-exec profile, bwrap --unshare-net) with an explicit unconfined reason'
     source: docs/research/sources/S08-gh-actions.md
   checks:
   - C-EX-12
@@ -232,14 +236,16 @@ jobs:
   job: hand over a run record that says what was verified, what was not, and where a reused verdict came
     from
   trigger: a run finishes
-  done: a manifest records the tree the run verified, every gate's status, and where a reused verdict came from
+  done: a manifest records the tree a run verified and every gate's exit_code, so a reader can tell a
+    pass from a skip
   benchmark:
     product: GitHub Actions
     does: a log and a check run status; the detail is the scrollback
     source: docs/research/sources/S08-gh-actions.md
   edge: tree hash and commit are recorded apart, because a dirty tree verifies something no commit describes
   sota:
-    method: one JSON manifest per run, written by the runner, read by every analysis mode
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): one JSON
+      manifest per run, written by the runner, read by every analysis mode'
     source: docs/research/sources/S08-gh-actions.md
   checks:
   - C-EV-01
@@ -255,7 +261,7 @@ jobs:
     product: ad-hoc CI logs
     does: no stable document at all
     source: docs/research/sources/S08-gh-actions.md
-  edge: the JSON document and $? agree, including an escalated code
+  edge: readers tolerate absent fields, so an older manifest is still usable
   sota:
     method: additive, defaulted JSON fields; readers tolerate absence
     source: docs/research/sources/S10-intoto-statement.md
@@ -346,8 +352,9 @@ jobs:
     source: docs/research/sources/S01-act.md
   edge: an unmet requirement is a FAIL, not a skip, and it is checked before the cache
   sota:
-    method: resolve the pinned commit prefix against recorded manifests; check before cache; signer and
-      freshness on demand
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): resolve
+      the pinned commit prefix against recorded manifests; check before cache; signer and freshness on
+      demand'
     source: docs/research/sources/S08-gh-actions.md
   checks:
   - C-EV-07
@@ -360,13 +367,14 @@ jobs:
   trigger: a requirement sets max_age_days
   done: evidence older than the bound, or with no readable timestamp, fails with the age and the bound
   benchmark:
-    product: no product does this
-    does: a passing record is accepted forever
-    source: docs/research/sources/S09-slsa-provenance.md
+    product: TUF
+    does: signed metadata with expiry, and clients refuse expired metadata
+    source: docs/research/sources/S19-tuf-spec.md
   edge: a timestamp with no offset is read as UTC, not local time
   sota:
-    method: compare the manifest stamp age to the declared bound; no override in v1
-    source: docs/research/sources/S09-slsa-provenance.md
+    method: signed metadata with an expiry checked before use (TUF timestamp role) - our requires stamp
+      age is the same idea over a manifest stamp
+    source: docs/research/sources/S19-tuf-spec.md
   checks:
   - C-EV-08
 - id: J-EV-09
@@ -416,7 +424,8 @@ jobs:
     source: docs/research/sources/S01-act.md
   edge: a failed notification never changes the run's exit code
   sota:
-    method: token by env var name only, payload redacted through redact_log, artifact refs as paths
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): token
+      by env var name only, payload redacted through redact_log, artifact refs as paths'
     source: docs/research/sources/S08-gh-actions.md
   checks:
   - C-EV-11
@@ -427,14 +436,15 @@ jobs:
   who: operator
   job: keep gate logs from being committed or read by another local account
   trigger: a run directory is created
-  done: it carries its own ignore rule, and a tracked run dir is warned about
+  done: the run directory carries its own ignore rule so gate logs are not committed by accident
   benchmark:
     product: CI logs in a hosted service
     does: shipped off the machine, with no local hygiene question
     source: docs/research/sources/S08-gh-actions.md
   edge: a filesystem without modes is not a failure
   sota:
-    method: chmod 0700 + a .gitignore in the run dir + a tracked-dir warning
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): chmod
+      0700 + a .gitignore in the run dir + a tracked-dir warning'
     source: docs/research/sources/S08-gh-actions.md
   checks:
   - C-EV-12
@@ -451,7 +461,8 @@ jobs:
     source: docs/research/sources/S08-gh-actions.md
   edge: a gate that passed forty runs and never failed is reported as suspect, not healthy
   sota:
-    method: score from executed runs only (cached results excluded) with a printed reason
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): score
+      from executed runs only (cached results excluded) with a printed reason'
     source: docs/research/sources/S08-gh-actions.md
   checks:
   - C-DX-01
@@ -463,13 +474,14 @@ jobs:
   trigger: --clusters over history
   done: failures are grouped by normalized signature, with count and run count per cause
   benchmark:
-    product: grep over logs
-    does: every occurrence looks new; timestamps and pids hide the sameness
-    source: docs/research/sources/S04-pytest-exit.md
+    product: Drain3
+    does: online log template mining that clusters messages into templates
+    source: docs/research/sources/S17-drain3.md
   edge: a cause seen once is never called chronic
   sota:
-    method: normalize volatile fields (timestamps, temp paths, pids, durations) before grouping
-    source: docs/research/sources/S04-pytest-exit.md
+    method: 'log template mining: normalise messages into templates and group by template (Drain3) - we
+      normalise volatile fields and group by signature'
+    source: docs/research/sources/S17-drain3.md
   checks:
   - C-DX-02
 - id: J-DX-03
@@ -500,14 +512,14 @@ jobs:
   done: two windows (since last green, N runs, or a run id) compared for new failures, flake rises and
     p95 slowdowns
   benchmark:
-    product: eyeballing a dashboard
-    does: a single current number with no window and no baseline
-    source: docs/research/sources/S08-gh-actions.md
+    product: ruptures (PELT)
+    does: off-line change point detection over non-stationary series
+    source: docs/research/sources/S18-ruptures.md
   edge: no history is exit 3, not a clean trend
   sota:
-    method: fixed windowing (A since the boundary, B the previous same-size window) with explicit regression
-      rules
-    source: docs/research/sources/S08-gh-actions.md
+    method: fixed two-window comparison for the shipped report; PELT (ruptures) is the state of the art
+      for change-point detection and is planned, not shipped
+    source: docs/research/sources/S18-ruptures.md
   checks:
   - C-DX-04
   - C-DX-13
@@ -537,13 +549,14 @@ jobs:
   trigger: --attribute BASE
   done: a bisection over subsets of the diff, every probe a real run, names the file or refuses
   benchmark:
-    product: commenting out changes one by one
-    does: hours of manual edits and reruns
-    source: docs/research/sources/S01-act.md
+    product: git bisect run
+    does: binary search over commits with a script that exits non-zero on the bad state
+    source: docs/research/sources/S16-git-bisect.md
   edge: both endpoints are confirmed first; neither reproducing is reported as a span, not a guess
   sota:
-    method: delta debugging (halving) over the changed files with real gate runs
-    source: docs/research/sources/S01-act.md
+    method: binary search over the candidate set, each probe a real execution (git bisect run is the prior
+      art; ours bisects files of a diff, not commits)
+    source: docs/research/sources/S16-git-bisect.md
   checks:
   - C-DX-06
 - id: J-DX-07
@@ -559,7 +572,8 @@ jobs:
     source: docs/research/sources/S08-gh-actions.md
   edge: a class with no declared weight is marked unweighted, not silently priced 1.0
   sota:
-    method: weighted duration from config-declared lease weights, with the total printed beside the shares
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): weighted
+      duration from config-declared lease weights, with the total printed beside the shares'
     source: docs/research/sources/S08-gh-actions.md
   checks:
   - C-DX-07
@@ -576,7 +590,8 @@ jobs:
     source: docs/research/sources/S08-gh-actions.md
   edge: a rate is the query's business; only counts are exported
   sota:
-    method: Prometheus text exposition, counts not rates, gate names escaped
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): Prometheus
+      text exposition, counts not rates, gate names escaped'
     source: docs/research/sources/S08-gh-actions.md
   checks:
   - C-DX-08
@@ -664,7 +679,8 @@ jobs:
     source: docs/research/sources/S08-gh-actions.md
   edge: the wave already in flight finishes, which is the honest boundary of the promise
   sota:
-    method: stop starting new waves after the first failure, report every gate not run
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): stop starting
+      new waves after the first failure, report every gate not run'
     source: docs/research/sources/S08-gh-actions.md
   checks:
   - C-EX-13
@@ -681,7 +697,8 @@ jobs:
     source: docs/research/sources/S08-gh-actions.md
   edge: the document and $? agree on the code
   sota:
-    method: a total exit contract where 3 means nothing failed and nothing was verified
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): a total
+      exit contract where 3 means nothing failed and nothing was verified'
     source: docs/research/sources/S08-gh-actions.md
   checks:
   - C-EX-14
@@ -801,7 +818,8 @@ jobs:
     source: docs/research/sources/S08-gh-actions.md
   edge: the values come from the code constants, so they cannot drift
   sota:
-    method: one document built from constants, answered before config load
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): one document
+      built from constants, answered before config load'
     source: docs/research/sources/S08-gh-actions.md
   checks:
   - C-DX-15
@@ -813,13 +831,14 @@ jobs:
   trigger: --mutate on a gate
   done: a mutant that does not parse is discarded, never counted as a kill
   benchmark:
-    product: Stryker/mutmut
-    does: mutation scores that can count parse failures as kills
-    source: docs/research/sources/S04-pytest-exit.md
+    product: PIT (mutation testing)
+    does: generates many mutants and scores the suite by kills
+    source: docs/research/sources/S21-pitest.md
   edge: a score of 100% on a gate that runs true is the failure this prevents
   sota:
-    method: parse-check each mutant, count only gate-caused failures
-    source: docs/research/sources/S04-pytest-exit.md
+    method: mutant generation over the gate's jurisdiction, killed only when the gate fails and the mutant
+      parses (PIT is the reference for mutation testing)
+    source: docs/research/sources/S21-pitest.md
   checks:
   - C-DX-16
 - id: J-DX-17
@@ -852,7 +871,8 @@ jobs:
     source: docs/research/sources/S08-gh-actions.md
   edge: correlation over a handful of runs is not causation
   sota:
-    method: conditional co-failure counts, printed, proposal only
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): conditional
+      co-failure counts, printed, proposal only'
     source: docs/research/sources/S08-gh-actions.md
   checks:
   - C-DX-18
@@ -869,7 +889,8 @@ jobs:
     source: docs/research/sources/S08-gh-actions.md
   edge: a wrapper parsing prose as JSON reports success for a table
   sota:
-    method: one document per mode, shape tested against docs/schema/output-schemas.md
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): one document
+      per mode, shape tested against docs/schema/output-schemas.md'
     source: docs/research/sources/S08-gh-actions.md
   checks:
   - C-DX-20
@@ -916,13 +937,13 @@ jobs:
   trigger: --no-cache
   done: every selected gate executes; nothing is served from the cache
   benchmark:
-    product: Dagger
-    does: cache invalidation by changing the inputs, not by a flag
-    source: docs/research/sources/S06-dagger.md
+    product: Bazel
+    does: cache hits are the default; --disk_cache or a clean build forces work
+    source: docs/research/sources/S13-bazel-cache.md
   edge: a cached result is a claim about an earlier run, and this is the flag for doubting it
   sota:
-    method: bypass the cache lookup entirely for the run, keeping the manifest record
-    source: docs/research/sources/S06-dagger.md
+    method: bypass the action cache for the invocation while keeping the record
+    source: docs/research/sources/S13-bazel-cache.md
   checks:
   - C-EX-23
 - id: J-EX-24
@@ -1012,6 +1033,9 @@ jobs:
     source: docs/research/sources/S01-act.md
   checks:
   - C-EV-23
+  - SEC-01
+  - SEC-02
+  - SEC-04
 - id: J-EV-24
   domain: evidence
   kind: new
@@ -1056,14 +1080,14 @@ jobs:
   done: each gate runs its declared mutation and is PROVEN or UNPROVEN, and an unproven gate exits 2 when
     required
   benchmark:
-    product: pytest
-    does: a passing test is a passing test; nothing asks whether it could fail
-    source: docs/research/sources/S04-pytest-exit.md
+    product: PIT (mutation testing)
+    does: generate mutants and score the suite by how many it kills
+    source: docs/research/sources/S21-pitest.md
   edge: a real gate failure is still exit 1; only the proof refusal is 2
   sota:
-    method: apply one declared mutation in a scratch worktree, run the gate, require it to fail; record
-      the proof
-    source: docs/research/sources/S04-pytest-exit.md
+    method: 'mutation testing: apply one mutant, run the suite, and require it to fail; a gate proven
+      only if it kills its declared mutant'
+    source: docs/research/sources/S21-pitest.md
   checks:
   - C-DX-21
 - id: J-DX-22

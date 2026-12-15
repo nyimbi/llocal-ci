@@ -71,3 +71,63 @@
   - raw: S12-earthly.md (16838 bytes, sha256 11d0863c70d96e69...)
   - markdown: S12-earthly.md
   - extract: S12-earthly.md
+
+- **S13-bazel-cache** - Bazel remote caching: action cache and CAS
+  - url: https://bazel.build/remote/caching
+  - raw: S13-bazel-cache.html (261107 bytes, sha256 467e9492cc66a79a...)
+  - markdown: S13-bazel-cache.md
+  - extract: S13-bazel-cache.md
+
+- **S14-nix-store** - Nix store objects, references and content addressing
+  - url: https://nixos.org/manual/nix/stable/store/store-object.html
+  - raw: S14-nix-store.html (29276 bytes, sha256 1a36a209c1a2b845...)
+  - markdown: S14-nix-store.md
+  - extract: S14-nix-store.md
+
+- **S15-systemd-exec** - systemd.exec: SuccessExitStatus, KillMode
+  - url: https://github.com/systemd/systemd/blob/main/man/systemd.exec.xml
+  - raw: S15-systemd-exec.md (358412 bytes, sha256 20dceb3b27c05f54...)
+  - markdown: S15-systemd-exec.md
+  - extract: S15-systemd-exec.md
+
+- **S16-git-bisect** - git bisect: binary search over commits
+  - url: https://git-scm.com/docs/git-bisect
+  - raw: S16-git-bisect.html (73078 bytes, sha256 54264ebbb215126d...)
+  - markdown: S16-git-bisect.md
+  - extract: S16-git-bisect.md
+
+- **S17-drain3** - Drain3: online log template mining
+  - url: https://github.com/logpai/Drain3
+  - raw: S17-drain3.md (19325 bytes, sha256 1acb092983927c17...)
+  - markdown: S17-drain3.md
+  - extract: S17-drain3.md
+
+- **S18-ruptures** - ruptures: change point detection (PELT etc.)
+  - url: https://github.com/deepcharles/ruptures
+  - raw: S18-ruptures.md (7416 bytes, sha256 a7762a55fb955569...)
+  - markdown: S18-ruptures.md
+  - extract: S18-ruptures.md
+
+- **S19-tuf-spec** - The Update Framework specification (metadata expiry)
+  - url: https://theupdateframework.github.io/specification/latest/
+  - raw: S19-tuf-spec.html (248698 bytes, sha256 f20fda0dda7128f3...)
+  - markdown: S19-tuf-spec.md
+  - extract: S19-tuf-spec.md
+
+- **S20-watchexec** - watchexec: watch and rerun
+  - url: https://github.com/watchexec/watchexec
+  - raw: S20-watchexec.md (4377 bytes, sha256 34fc44aae4df6e9c...)
+  - markdown: S20-watchexec.md
+  - extract: S20-watchexec.md
+
+- **S21-pitest** - PIT mutation testing
+  - url: https://pitest.org/
+  - raw: S21-pitest.html (12023 bytes, sha256 b0c7e0505c51c95b...)
+  - markdown: S21-pitest.md
+  - extract: S21-pitest.md
+
+- **S23-ninja-pools** - Ninja manual: pools and depth
+  - url: https://ninja-build.org/manual.html
+  - raw: S23-ninja-pools.html (81997 bytes, sha256 2aa91809648be54d...)
+  - markdown: S23-ninja-pools.md
+  - extract: S23-ninja-pools.md

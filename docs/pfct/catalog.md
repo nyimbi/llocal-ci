@@ -1,141 +1,141 @@
 # Catalog: what llocal-ci does, job by job
 
-For people, not agents. Generated from `target.yaml` and `invariants.yaml` in the same commit
-as the target (2026-12-13), so it cannot list a job the run does not have. 60 jobs,
-72 checks. Every check is a real test of this repository, has been observed failing
-once, and passes now (probe ledger: 77 invariants, all passing).
+For people, not agents. Generated from `target.yaml` and `invariants.yaml` by
+`docs/pfct/tools/build_catalog.py`, so it cannot list a job the run does not have.
+60 jobs, 75 job checks, 77 invariants in all. Every check is a
+real test of this repository, has been observed failing once, and passes now.
 
 
-The owner's floor is **20 new capabilities per domain**; this target has 20 in each of
-execution, evidence and diagnosis. `new` is market-relative (see `aim.md`): no surveyed
-product offers it, checked against the archived documentation sample, and marked provisional
-where absence could not be established.
+The owner's floor is **20 new capabilities per domain**, and this target has 20 in each
+of execution, evidence and diagnosis. `new` is market-relative (see `aim.md`): no surveyed
+product offers it, checked against the archived documentation sample, and marked
+provisional where absence could not be established.
 
 
 ## Jobs table
 
-| id | domain | actor | job | trigger | done | status today | screens and affordances | check | priority |
-|---|---|---|---|---|---|---|---|---|---|
+| id | domain | actor | job | trigger | done | status today | check | priority |
+|---|---|---|---|---|---|---|---|---|
 
-| J-EX-01 | execution | developer | never be lied to by the cache: a hit is CACHED, keyed on everything verdict-bearing | an unchanged gate is selected again | a hit is reported CACHED (not PASS), a gate with unknown inputs is never cached, the key covers effective env, confinement, exits and observed reads, and the DSN guard runs before any lookup | works | CLI modes of `execution`; `--json` document | C-EX-01, C-EX-02, C-EX-15, C-EX-16, C-EX-17 | P0, P1, P2 |
+| J-EX-01 | execution | developer | never be lied to by the cache: a hit is CACHED, keyed on everything verdict-bearing | an unchanged gate is selected again | a hit is reported CACHED (not PASS), a gate with unknown inputs is never cached, the key covers effective env, confinement, exits and observed reads, and the DSN guard runs before any lookup | works | C-EX-01, C-EX-02, C-EX-15, C-EX-16, C-EX-17 | P0, P1, P2 |
 
-| J-EX-03 | execution | developer | stop a hung gate without leaving its grandchildren running | a gate exceeds its timeout | the whole process group is killed and the result reports a timeout with its bound | works | CLI modes of `execution`; `--json` document | C-EX-03 | P0 |
+| J-EX-03 | execution | developer | stop a hung gate without leaving its grandchildren running | a gate exceeds its timeout | the whole process group is killed and the result reports a timeout with its bound | works | C-EX-03 | P0 |
 
-| J-EX-04 | execution | developer | stop a run from the live view and know that nothing was verified | the operator cancels from --ui-interactive | the gate's process group is killed and the result is CANCELLED, which fails the run | works | CLI modes of `execution`; `--json` document | C-EX-04 | P1 |
+| J-EX-04 | execution | developer | stop a run from the live view and know that nothing was verified | the operator cancels from --ui-interactive | the gate's process group is killed and the result is CANCELLED, which fails the run | works | C-EX-04 | P1 |
 
-| J-EX-05 | execution | developer | know which timeout bound applied and where it came from | a gate has a declared timeout, a history, or neither | each result records timeout_source and timeout_seconds (declared, default or derived) | works | CLI modes of `execution`; `--json` document | C-EX-05 | P2 |
+| J-EX-05 | execution | developer | know which timeout bound applied and where it came from | a gate has a declared timeout, a history, or neither | each result records timeout_source and timeout_seconds (declared, default or derived) | works | C-EX-05 | P2 |
 
-| J-EX-06 | execution | developer running --jobs | schedule gates around shared machine resources without over-serialising | two gates declare the same resource | gates sharing a lease never overlap, gates with distinct leases may run together, deterministically | works | CLI modes of `execution`; `--json` document | C-EX-06, C-EX-18 | P1, P2 |
+| J-EX-06 | execution | developer running --jobs | schedule gates around shared machine resources without over-serialising | two gates declare the same resource | gates sharing a lease never overlap, gates with distinct leases may run together, deterministically | works | C-EX-06, C-EX-18 | P1, P2 |
 
-| J-EX-07 | execution | developer | see a gate that disagrees with itself instead of a coin-flip green | --repeat N runs each gate N times | the stability fraction is reported, and below 1.0 the gate is UNSTABLE and the run fails | works | CLI modes of `execution`; `--json` document | C-EX-07 | P1 |
+| J-EX-07 | execution | developer | see a gate that disagrees with itself instead of a coin-flip green | --repeat N runs each gate N times | the stability fraction is reported, and below 1.0 the gate is UNSTABLE and the run fails | works | C-EX-07 | P1 |
 
-| J-EX-08 | execution | developer | defer a known-failing gate with an expiry instead of deleting it | a gate fails while quarantine_until is in the future | it still runs and still reports QUARANTINED, and stops being excused after the date | works | CLI modes of `execution`; `--json` document | C-EX-08 | P2 |
+| J-EX-08 | execution | developer | defer a known-failing gate with an expiry instead of deleting it | a gate fails while quarantine_until is in the future | it still runs and still reports QUARANTINED, and stops being excused after the date | works | C-EX-08 | P2 |
 
-| J-EX-09 | execution | developer | tell a gate that failed from a gate that returned a code it said it never would | a gate declares exits = [0, 1] and exits 2 | the result is a CONTRACT breach, a different finding from a tree failure | works | CLI modes of `execution`; `--json` document | C-EX-09 | P1 |
+| J-EX-09 | execution | developer | tell a gate that failed from a gate that returned a code it said it never would | a gate declares exits = [0, 1] and exits 2 | the result is a CONTRACT breach, a different finding from a tree failure | works | C-EX-09 | P1 |
 
-| J-EX-10 | execution | developer | watch a tree and re-run the selection only once a change settles | files change while --watch is running | two consecutive scans agree, then the run repeats; a config change stops the watch at exit 2 | works | CLI modes of `execution`; `--json` document | C-EX-10 | P2 |
+| J-EX-10 | execution | developer | watch a tree and re-run the selection only once a change settles | files change while --watch is running | two consecutive scans agree, then the run repeats; a config change stops the watch at exit 2 | works | C-EX-10 | P2 |
 
-| J-EX-11 | execution | developer | refuse to run a gate against a database that is not a scratch one | any DSN is exported to a gate's environment | protected names, the maintenance database, an empty DSN and a DSN naming no database are refused before any command runs | works | CLI modes of `execution`; `--json` document | C-EX-11 | P0 |
+| J-EX-11 | execution | developer | refuse to run a gate against a database that is not a scratch one | any DSN is exported to a gate's environment | protected names, the maintenance database, an empty DSN and a DSN naming no database are refused before any command runs | works | C-EX-11 | P0 |
 
-| J-EX-12 | execution | developer | know when a declared confinement was actually applied | a gate declares denies = ["network"] | the run reports the sandbox backend that confined it, or why it did not | works | CLI modes of `execution`; `--json` document | C-EX-12 | P1 |
+| J-EX-12 | execution | developer | know when a declared confinement was actually applied | a gate declares denies = ["network"] | the run reports the sandbox backend that confined it, or why it did not | works | C-EX-12 | P1 |
 
-| J-EV-01 | evidence | developer handing a run to a reviewer | hand over a run record that says what was verified, what was not, and where a reused verdict came from | a run finishes | a manifest records the tree the run verified, every gate's status, and where a reused verdict came from | works | CLI modes of `evidence`; `--json` document | C-EV-01, C-EV-19 | P1, P2 |
+| J-EV-01 | evidence | developer handing a run to a reviewer | hand over a run record that says what was verified, what was not, and where a reused verdict came from | a run finishes | a manifest records the tree a run verified and every gate's exit_code, so a reader can tell a pass from a skip | works | C-EV-01, C-EV-19 | P1, P2 |
 
-| J-EV-02 | evidence | consumer of a run record | read a manifest written by an older build without breaking | the tool is upgraded and reads an old run directory | older manifests stay readable, because new fields are additive with defaults | works | CLI modes of `evidence`; `--json` document | C-EV-02 | P2 |
+| J-EV-02 | evidence | consumer of a run record | read a manifest written by an older build without breaking | the tool is upgraded and reads an old run directory | older manifests stay readable, because new fields are additive with defaults | works | C-EV-02 | P2 |
 
-| J-EV-03 | evidence | code-scanning consumer | get a failing run in a format my tooling already understands | --junit or --sarif is asked for | JUnit maps CACHED/FLAKY through properties and SARIF is 2.1.0 with rule ids and no invented locations | works | CLI modes of `evidence`; `--json` document | C-EV-03 | P1 |
+| J-EV-03 | evidence | code-scanning consumer | get a failing run in a format my tooling already understands | --junit or --sarif is asked for | JUnit maps CACHED/FLAKY through properties and SARIF is 2.1.0 with rule ids and no invented locations | works | C-EV-03 | P1 |
 
-| J-EV-04 | evidence | developer attaching evidence to a PR | read a recorded run as one self-contained page | --report is asked for | one HTML file with no external fetch, escaped and redacted, honest about being a tail | works | CLI modes of `evidence`; `--json` document | C-EV-04 | P1 |
+| J-EV-04 | evidence | developer attaching evidence to a PR | read a recorded run as one self-contained page | --report is asked for | one HTML file with no external fetch, escaped and redacted, honest about being a tail | works | C-EV-04 | P1 |
 
-| J-EV-05 | evidence | supply-chain consumer | export a run as a typed attestation that cannot be mistaken for a build provenance | --attest is asked for | a DSSE envelope carries a Statement whose subject is the tree digest and whose predicate lists verified and notVerified gates | works | CLI modes of `evidence`; `--json` document | C-EV-05, C-EV-14 | P1, P2 |
+| J-EV-05 | evidence | supply-chain consumer | export a run as a typed attestation that cannot be mistaken for a build provenance | --attest is asked for | a DSSE envelope carries a Statement whose subject is the tree digest and whose predicate lists verified and notVerified gates | works | C-EV-05, C-EV-14 | P1, P2 |
 
-| J-EV-06 | evidence | developer | know whether a manifest is mine and unchanged, independent of its formatting | --sign or --verify | SIGNED (0), INVALID (1) or UNSIGNED (3), each with its own meaning | works | CLI modes of `evidence`; `--json` document | C-EV-06, C-EV-16 | P1, P2 |
+| J-EV-06 | evidence | developer | know whether a manifest is mine and unchanged, independent of its formatting | --sign or --verify | SIGNED (0), INVALID (1) or UNSIGNED (3), each with its own meaning | works | C-EV-06, C-EV-16 | P1, P2 |
 
-| J-EV-07 | evidence | developer in an interdependent workspace | make a gate depend on another repository's gate at a commit, with provenance labelled | a gate declares requires | the requirement resolves against that repository's recorded manifests, pinned by commit prefix, or fails the run | works | CLI modes of `evidence`; `--json` document | C-EV-07, C-EV-17 | P1, P2 |
+| J-EV-07 | evidence | developer in an interdependent workspace | make a gate depend on another repository's gate at a commit, with provenance labelled | a gate declares requires | the requirement resolves against that repository's recorded manifests, pinned by commit prefix, or fails the run | works | C-EV-07, C-EV-17 | P1, P2 |
 
-| J-EV-08 | evidence | developer | refuse stale cross-repository evidence | a requirement sets max_age_days | evidence older than the bound, or with no readable timestamp, fails with the age and the bound | works | CLI modes of `evidence`; `--json` document | C-EV-08 | P1 |
+| J-EV-08 | evidence | developer | refuse stale cross-repository evidence | a requirement sets max_age_days | evidence older than the bound, or with no readable timestamp, fails with the age and the bound | works | C-EV-08 | P1 |
 
-| J-EV-09 | evidence | developer | know exactly which commands a config will execute before I agree to them | a config changed since it was acknowledged | the run stops and names the gates added, removed or rewritten | works | CLI modes of `evidence`; `--json` document | C-EV-09 | P0 |
+| J-EV-09 | evidence | developer | know exactly which commands a config will execute before I agree to them | a config changed since it was acknowledged | the run stops and names the gates added, removed or rewritten | works | C-EV-09 | P0 |
 
-| J-EV-10 | evidence | developer | not have a corrupt trust record silently excuse an unreviewed command | trust.json exists but cannot be parsed | the run refuses, because "no record" and "record destroyed" must not share an answer | works | CLI modes of `evidence`; `--json` document | C-EV-10 | P0 |
+| J-EV-10 | evidence | developer | not have a corrupt trust record silently excuse an unreviewed command | trust.json exists but cannot be parsed | the run refuses, because "no record" and "record destroyed" must not share an answer | works | C-EV-10 | P0 |
 
-| J-EV-11 | evidence | developer on a chat channel | be told a long run finished, with links, and have a broken webhook never fail the run | --notify after a run | the declared targets receive a redacted payload with paths/URLs only, never secrets | works | CLI modes of `evidence`; `--json` document | C-EV-11, C-EV-18 | P2 |
+| J-EV-11 | evidence | developer on a chat channel | be told a long run finished, with links, and have a broken webhook never fail the run | --notify after a run | the declared targets receive a redacted payload with paths/URLs only, never secrets | works | C-EV-11, C-EV-18 | P2 |
 
-| J-EV-12 | evidence | operator | keep gate logs from being committed or read by another local account | a run directory is created | it carries its own ignore rule, and a tracked run dir is warned about | works | CLI modes of `evidence`; `--json` document | C-EV-12 | P2 |
+| J-EV-12 | evidence | operator | keep gate logs from being committed or read by another local account | a run directory is created | the run directory carries its own ignore rule so gate logs are not committed by accident | works | C-EV-12 | P2 |
 
-| J-DX-01 | diagnosis | developer | know which gate is worth its runtime | --health | each gate has a score and the reason for it, including "passes but was never shown to fail" | works | CLI modes of `diagnosis`; `--json` document | C-DX-01 | P1 |
+| J-DX-01 | diagnosis | developer | know which gate is worth its runtime | --health | each gate has a score and the reason for it, including "passes but was never shown to fail" | works | C-DX-01 | P1 |
 
-| J-DX-02 | diagnosis | developer | tell whether a failure is one returning defect or forty different ones | --clusters over history | failures are grouped by normalized signature, with count and run count per cause | works | CLI modes of `diagnosis`; `--json` document | C-DX-02 | P2 |
+| J-DX-02 | diagnosis | developer | tell whether a failure is one returning defect or forty different ones | --clusters over history | failures are grouped by normalized signature, with count and run count per cause | works | C-DX-02 | P2 |
 
-| J-DX-03 | diagnosis | developer | find two gates that claim the same thing but watch different inputs | --coverage | pairs with one `proves` and never-co-moving inputs are reported with the run count | works | CLI modes of `diagnosis`; `--json` document | C-DX-03 | P2 |
+| J-DX-03 | diagnosis | developer | find two gates that claim the same thing but watch different inputs | --coverage | pairs with one `proves` and never-co-moving inputs are reported with the run count | works | C-DX-03 | P2 |
 
-| J-DX-04 | diagnosis | developer | know whether the suite got worse since it was last green, and never mistake no history for a clean trend | --trend | two windows (since last green, N runs, or a run id) compared for new failures, flake rises and p95 slowdowns | works | CLI modes of `diagnosis`; `--json` document | C-DX-04, C-DX-13 | P1 |
+| J-DX-04 | diagnosis | developer | know whether the suite got worse since it was last green, and never mistake no history for a clean trend | --trend | two windows (since last green, N runs, or a run id) compared for new failures, flake rises and p95 slowdowns | works | C-DX-04, C-DX-13 | P1 |
 
-| J-DX-05 | diagnosis | developer | know who last touched the lines a failure names | --blame | each path:line in the failing log maps to commits, newest first, and uncommitted lines get their own row | works | CLI modes of `diagnosis`; `--json` document | C-DX-05 | P2 |
+| J-DX-05 | diagnosis | developer | know who last touched the lines a failure names | --blame | each path:line in the failing log maps to commits, newest first, and uncommitted lines get their own row | works | C-DX-05 | P2 |
 
-| J-DX-06 | diagnosis | developer | know which changed file a failure is actually reacting to | --attribute BASE | a bisection over subsets of the diff, every probe a real run, names the file or refuses | works | CLI modes of `diagnosis`; `--json` document | C-DX-06 | P2 |
+| J-DX-06 | diagnosis | developer | know which changed file a failure is actually reacting to | --attribute BASE | a bisection over subsets of the diff, every probe a real run, names the file or refuses | works | C-DX-06 | P2 |
 
-| J-DX-07 | diagnosis | developer | know what a gate costs, not just how long it takes | --cost | each gate is priced by duration times the lease it holds, cached and skipped runs priced at zero | works | CLI modes of `diagnosis`; `--json` document | C-DX-07 | P2 |
+| J-DX-07 | diagnosis | developer | know what a gate costs, not just how long it takes | --cost | each gate is priced by duration times the lease it holds, cached and skipped runs priced at zero | works | C-DX-07 | P2 |
 
-| J-DX-08 | diagnosis | operator with a dashboard | scrape the history as metrics | --metrics | Prometheus text with escaped names and no absent series exported as zero | works | CLI modes of `diagnosis`; `--json` document | C-DX-08 | P2 |
+| J-DX-08 | diagnosis | operator with a dashboard | scrape the history as metrics | --metrics | Prometheus text with escaped names and no absent series exported as zero | works | C-DX-08 | P2 |
 
-| J-DX-09 | diagnosis | developer | know whether a recorded run reproduces | --replay | the same tree's gates re-run with the cache off, verdicts compared, exclusions named | works | CLI modes of `diagnosis`; `--json` document | C-DX-09 | P1 |
+| J-DX-09 | diagnosis | developer | know whether a recorded run reproduces | --replay | the same tree's gates re-run with the cache off, verdicts compared, exclusions named | works | C-DX-09 | P1 |
 
-| J-DX-10 | diagnosis | developer before a run | know whether a run will work before paying for it, with warnings I can choose to make fatal | --doctor | findings with stable codes for config, touches, proofs, guards, capabilities and sandbox, executing no gate | works | CLI modes of `diagnosis`; `--json` document | C-DX-10, C-DX-19 | P1, P2 |
+| J-DX-10 | diagnosis | developer before a run | know whether a run will work before paying for it, with warnings I can choose to make fatal | --doctor | findings with stable codes for config, touches, proofs, guards, capabilities and sandbox, executing no gate | works | C-DX-10, C-DX-19 | P1, P2 |
 
-| J-DX-11 | diagnosis | developer | see what a run would do before it does it | --plan | selection, waves, resolved commands, probes, guard/sandbox verdicts, timeout sources and cache status, executing nothing | works | CLI modes of `diagnosis`; `--json` document | C-DX-11 | P1 |
+| J-DX-11 | diagnosis | developer | see what a run would do before it does it | --plan | selection, waves, resolved commands, probes, guard/sandbox verdicts, timeout sources and cache status, executing nothing | works | C-DX-11 | P1 |
 
-| J-DX-12 | diagnosis | developer or agent | understand why a gate has the status it has | --explain | a deterministic why per gate from recorded fields (or a planned explanation when nothing is recorded) | works | CLI modes of `diagnosis`; `--json` document | C-DX-12 | P2 |
+| J-DX-12 | diagnosis | developer or agent | understand why a gate has the status it has | --explain | a deterministic why per gate from recorded fields (or a planned explanation when nothing is recorded) | works | C-DX-12 | P2 |
 
-| J-EX-13 | execution | developer | not waste wall clock starting gates after a failure | --fail-fast and a gate fails | later waves are not started, and the summary names what did not run | works | CLI modes of `execution`; `--json` document | C-EX-13 | P1 |
+| J-EX-13 | execution | developer | not waste wall clock starting gates after a failure | --fail-fast and a gate fails | later waves are not started, and the summary names what did not run | works | C-EX-13 | P1 |
 
-| J-EX-14 | execution | developer or wrapper | tell a run where nothing verified from one where the tree is broken | a selection runs no gate, or every gate skips | the exit is 3 in both the shell and the JSON document | works | CLI modes of `execution`; `--json` document | C-EX-14 | P1 |
+| J-EX-14 | execution | developer or wrapper | tell a run where nothing verified from one where the tree is broken | a selection runs no gate, or every gate skips | the exit is 3 in both the shell and the JSON document | works | C-EX-14 | P1 |
 
-| J-EX-19 | execution | developer | have gate env be a requirement while ambient env is allowlisted | a gate runs with the operator's environment around it | only allowlisted variables are inherited, and the gate's own env wins | works | CLI modes of `execution`; `--json` document | C-EX-19 | P1 |
+| J-EX-19 | execution | developer | have gate env be a requirement while ambient env is allowlisted | a gate runs with the operator's environment around it | only allowlisted variables are inherited, and the gate's own env wins | works | C-EX-19 | P1 |
 
-| J-EX-20 | execution | developer | have two gates with colliding log names keep distinct logs | gate names sanitise to the same filename | each log is disambiguated with a digest | works | CLI modes of `execution`; `--json` document | C-EX-20 | P2 |
+| J-EX-20 | execution | developer | have two gates with colliding log names keep distinct logs | gate names sanitise to the same filename | each log is disambiguated with a digest | works | C-EX-20 | P2 |
 
-| J-EV-13 | evidence | supply-chain consumer | know what the attested subject digest means | --attest | the subject names the tree digest and the predicate says it is not reproducible from a commit | works | CLI modes of `evidence`; `--json` document | C-EV-13 | P2 |
+| J-EV-13 | evidence | supply-chain consumer | know what the attested subject digest means | --attest | the subject names the tree digest and the predicate says it is not reproducible from a commit | works | C-EV-13 | P2 |
 
-| J-EV-15 | evidence | supply-chain consumer | have the DSSE envelope be byte-exact | --attest | PAE counts bytes, not characters, and matches the spec | works | CLI modes of `evidence`; `--json` document | C-EV-15 | P2 |
+| J-EV-15 | evidence | supply-chain consumer | have the DSSE envelope be byte-exact | --attest | PAE counts bytes, not characters, and matches the spec | works | C-EV-15 | P2 |
 
-| J-EV-20 | evidence | auditor | see an excused failure and its expiry in the record | a quarantined gate fails | the manifest records the quarantine date beside the failure | works | CLI modes of `evidence`; `--json` document | C-EV-20 | P2 |
+| J-EV-20 | evidence | auditor | see an excused failure and its expiry in the record | a quarantined gate fails | the manifest records the quarantine date beside the failure | works | C-EV-20 | P2 |
 
-| J-DX-14 | diagnosis | developer | have graph output be diffable | --graph dot twice over the same config | byte-identical output, with quotes escaped | works | CLI modes of `diagnosis`; `--json` document | C-DX-14 | P2 |
+| J-DX-14 | diagnosis | developer | have graph output be diffable | --graph dot twice over the same config | byte-identical output, with quotes escaped | works | C-DX-14 | P2 |
 
-| J-DX-15 | diagnosis | agent | ask what the build can do with no config at all | --capabilities on a tree whose config is refused | the document answers, because it is a fact about the build | works | CLI modes of `diagnosis`; `--json` document | C-DX-15 | P1 |
+| J-DX-15 | diagnosis | agent | ask what the build can do with no config at all | --capabilities on a tree whose config is refused | the document answers, because it is a fact about the build | works | C-DX-15 | P1 |
 
-| J-DX-16 | diagnosis | developer | not be told a mutant was killed by the interpreter | --mutate on a gate | a mutant that does not parse is discarded, never counted as a kill | works | CLI modes of `diagnosis`; `--json` document | C-DX-16 | P2 |
+| J-DX-16 | diagnosis | developer | not be told a mutant was killed by the interpreter | --mutate on a gate | a mutant that does not parse is discarded, never counted as a kill | works | C-DX-16 | P2 |
 
-| J-DX-17 | diagnosis | developer | know whether a negative fact still holds | --recheck | HOLDS, MOVED and UNREACHABLE are reported apart, with exit codes for each | works | CLI modes of `diagnosis`; `--json` document | C-DX-17 | P2 |
+| J-DX-17 | diagnosis | developer | know whether a negative fact still holds | --recheck | HOLDS, MOVED and UNREACHABLE are reported apart, with exit codes for each | works | C-DX-17 | P2 |
 
-| J-DX-18 | diagnosis | developer | see the counts a dependency proposal rests on | --order | the co-failure counts are printed beside each proposed edge | works | CLI modes of `diagnosis`; `--json` document | C-DX-18 | P2 |
+| J-DX-18 | diagnosis | developer | see the counts a dependency proposal rests on | --order | the co-failure counts are printed beside each proposed edge | works | C-DX-18 | P2 |
 
-| J-DX-20 | diagnosis | wrapper | never get prose where I asked for a document | --json with a question mode | one document with kind and exit_code, and --events is refused | works | CLI modes of `diagnosis`; `--json` document | C-DX-20 | P1 |
+| J-DX-20 | diagnosis | wrapper | never get prose where I asked for a document | --json with a question mode | one document with kind and exit_code, and --events is refused | works | C-DX-20 | P1 |
 
-| J-EX-21 | execution | developer | select gates by the worktree or index change set without a base ref | --changed or --staged | the worktree change set selects exactly the gates it touches, through the same matcher as --touches | works | CLI modes of `execution`; `--json` document | C-EX-21 | P1 |
+| J-EX-21 | execution | developer | select gates by the worktree or index change set without a base ref | --changed or --staged | the worktree change set selects exactly the gates it touches, through the same matcher as --touches | works | C-EX-21 | P1 |
 
-| J-EX-22 | execution | developer | propagate a change to every gate that depends on what it touched | --affected deps with a diff-based selection | the transitive dependents run too, and prerequisites are always included | works | CLI modes of `execution`; `--json` document | C-EX-22 | P1 |
+| J-EX-22 | execution | developer | propagate a change to every gate that depends on what it touched | --affected deps with a diff-based selection | the transitive dependents run too, and prerequisites are always included | works | C-EX-22 | P1 |
 
-| J-EX-23 | execution | developer | force a fresh run when I doubt the inputs | --no-cache | every selected gate executes; nothing is served from the cache | works | CLI modes of `execution`; `--json` document | C-EX-23 | P2 |
+| J-EX-23 | execution | developer | force a fresh run when I doubt the inputs | --no-cache | every selected gate executes; nothing is served from the cache | works | C-EX-23 | P2 |
 
-| J-EX-24 | execution | developer | run exactly one gate whatever its tier | --only NAME | the named gate runs and the tier selection is replaced, not filtered | works | CLI modes of `execution`; `--json` document | C-EX-24 | P2 |
+| J-EX-24 | execution | developer | run exactly one gate whatever its tier | --only NAME | the named gate runs and the tier selection is replaced, not filtered | works | C-EX-24 | P2 |
 
-| J-EX-25 | execution | developer | compose tiers in one expression | --tier fast,security | both tiers run, once each, and default expands to fast+default | works | CLI modes of `execution`; `--json` document | C-EX-25 | P2 |
+| J-EX-25 | execution | developer | compose tiers in one expression | --tier fast,security | both tiers run, once each, and default expands to fast+default | works | C-EX-25 | P2 |
 
-| J-EV-21 | evidence | developer before committing | prove the secrets scanner works in both directions before trusting it | the shipped `secrets` gate runs | a planted secret is flagged, a legitimate fixture is not, and only then is the tree scanned | works | CLI modes of `evidence`; `--json` document | C-EV-21 | P1 |
+| J-EV-21 | evidence | developer before committing | prove the secrets scanner works in both directions before trusting it | the shipped `secrets` gate runs | a planted secret is flagged, a legitimate fixture is not, and only then is the tree scanned | works | C-EV-21 | P1 |
 
-| J-EV-22 | evidence | developer | hold a count from rising over a recorded baseline | the shipped `ratchet` gate runs | a count above the baseline fails, equal or lower passes, and an unmeasured check never reads as zero | works | CLI modes of `evidence`; `--json` document | C-EV-22 | P2 |
+| J-EV-22 | evidence | developer | hold a count from rising over a recorded baseline | the shipped `ratchet` gate runs | a count above the baseline fails, equal or lower passes, and an unmeasured check never reads as zero | works | C-EV-22 | P2 |
 
-| J-EV-23 | evidence | developer | browse recorded runs in a browser without letting it execute anything | --serve | the recorded runs are served on loopback, read-only, and the gates are not run | works | CLI modes of `evidence`; `--json` document | C-EV-23 | P1 |
+| J-EV-23 | evidence | developer | browse recorded runs in a browser without letting it execute anything | --serve | the recorded runs are served on loopback, read-only, and the gates are not run | works | C-EV-23, SEC-01, SEC-02, SEC-04 | P0, P1 |
 
-| J-EV-24 | evidence | gate author | ship a gate as a plugin without forking the tool | a package declares the llocal_ci.gates entry point | uses = "name" resolves to a module command carrying the config path the CLI loaded | works | CLI modes of `evidence`; `--json` document | C-EV-24 | P2 |
+| J-EV-24 | evidence | gate author | ship a gate as a plugin without forking the tool | a package declares the llocal_ci.gates entry point | uses = "name" resolves to a module command carrying the config path the CLI loaded | works | C-EV-24 | P2 |
 
-| J-EV-25 | evidence | developer | not over-trust a signature checked against the key inside the same file | --verify without --public-key | the output says it proves only that the file is intact, because anyone can sign a lie | works | CLI modes of `evidence`; `--json` document | C-EV-25 | P2 |
+| J-EV-25 | evidence | developer | not over-trust a signature checked against the key inside the same file | --verify without --public-key | the output says it proves only that the file is intact, because anyone can sign a lie | works | C-EV-25 | P2 |
 
-| J-DX-21 | diagnosis | developer | know that a gate has actually been shown able to fail before trusting its green | --falsify, or a run with require_falsification = true | each gate runs its declared mutation and is PROVEN or UNPROVEN, and an unproven gate exits 2 when required | works | CLI modes of `diagnosis`; `--json` document | C-DX-21 | P1 |
+| J-DX-21 | diagnosis | developer | know that a gate has actually been shown able to fail before trusting its green | --falsify, or a run with require_falsification = true | each gate runs its declared mutation and is PROVEN or UNPROVEN, and an unproven gate exits 2 when required | works | C-DX-21 | P1 |
 
-| J-DX-22 | diagnosis | developer | know the dispatcher and the guard can actually report failure | --canary or --canary-guard | every command becomes false and every gate must FAIL; a planted protected DSN must be refused | works | CLI modes of `diagnosis`; `--json` document | C-DX-22 | P1 |
+| J-DX-22 | diagnosis | developer | know the dispatcher and the guard can actually report failure | --canary or --canary-guard | every command becomes false and every gate must FAIL; a planted protected DSN must be refused | works | C-DX-22 | P1 |
 
 
 ## Features, by domain
@@ -154,13 +154,13 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Kind and domain:** new in `execution`. **Status today:** works.
 
-- **Benchmark:** Dagger - content-addressed incremental execution; a changed input re-runs the affected operations (archived: `docs/research/sources/S06-dagger.md`).
+- **Benchmark:** Bazel remote cache - an action cache mapping action hashes to results, plus a content-addressable store of outputs (archived: `docs/research/sources/S13-bazel-cache.md`).
 
 - **Edge over it:** the key covers the effective environment and input contents, not the gate's declaration.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** a hit is reported CACHED (not PASS), a gate with unknown inputs is never cached, the key covers effective env, confinement, exits and observed reads, and the DSN guard runs before any lookup.
 
-- **Acceptance and technical notes:** the evidence is in `test_cache`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-01` (P1, coverage): a gate served from the cache is reported CACHED and does not run again
     `uv run pytest -q tests/test_cache.py::test_a_cached_gate_does_not_run_again`
   - `C-EX-02` (P1, coverage): a gate that declares no touches is never cached, because its inputs are unknown
@@ -189,9 +189,9 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Edge over it:** the gate runs in its own session, so the kill covers what the shell started.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the whole process group is killed and the result reports a timeout with its bound.
 
-- **Acceptance and technical notes:** the evidence is in `test_phase0`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-03` (P0, coverage): a timeout kills the whole process group, not just the shell
     `uv run pytest -q tests/test_phase0.py::test_a_timeout_kills_the_whole_process_group`
 
@@ -212,9 +212,9 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Edge over it:** cancel and timeout are reported apart, because the next move differs.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the gate's process group is killed and the result is CANCELLED, which fails the run.
 
-- **Acceptance and technical notes:** the evidence is in `test_interactive`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-04` (P1, coverage): a cancel from the live view kills the gate and reports it as cancelled
     `uv run pytest -q tests/test_interactive.py::test_a_cancel_kills_the_gate_and_says_so`
 
@@ -235,9 +235,9 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Edge over it:** a derived bound is never used below ten samples, where the p99 is the max.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** each result records timeout_source and timeout_seconds (declared, default or derived).
 
-- **Acceptance and technical notes:** the evidence is in `test_runner`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-05` (P2, coverage): every result and manifest records the timeout bound and its source
     `uv run pytest -q tests/test_runner.py::test_manifest_records_timeout_source`
 
@@ -254,13 +254,13 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Kind and domain:** new in `execution`. **Status today:** works.
 
-- **Benchmark:** GitHub Actions - separate runners per job; nothing models a shared local database (archived: `docs/research/sources/S08-gh-actions.md`).
+- **Benchmark:** Ninja pools - named pools with a depth limit bound how many edges of a class run at once (archived: `docs/research/sources/S23-ninja-pools.md`).
 
 - **Edge over it:** gates with different leases share a sub-wave; only the same lease serializes.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** gates sharing a lease never overlap, gates with distinct leases may run together, deterministically.
 
-- **Acceptance and technical notes:** the evidence is in `test_schedule`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-06` (P1, coverage): two gates sharing a lease never run in the same sub-wave
     `uv run pytest -q tests/test_schedule.py::test_two_gates_sharing_a_lease_never_overlap`
   - `C-EX-18` (P2, coverage): gates with distinct leases are allowed to run together
@@ -283,9 +283,9 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Edge over it:** --allow-flaky excuses retry-passed flakies but never UNSTABLE.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the stability fraction is reported, and below 1.0 the gate is UNSTABLE and the run fails.
 
-- **Acceptance and technical notes:** the evidence is in `test_repeat`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-07` (P1, coverage): a gate that disagrees across repeats is UNSTABLE and fails the run
     `uv run pytest -q tests/test_repeat.py::test_a_gate_that_sometimes_passes_is_unstable`
 
@@ -306,9 +306,9 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Edge over it:** the quarantine is reported, never silent, and the run's exit accounts for it.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** it still runs and still reports QUARANTINED, and stops being excused after the date.
 
-- **Acceptance and technical notes:** the evidence is in `test_quarantine`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-08` (P2, coverage): a quarantined failure still runs and is reported with its expiry
     `uv run pytest -q tests/test_quarantine.py::test_a_future_date_quarantines`
 
@@ -325,13 +325,13 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Kind and domain:** new in `execution`. **Status today:** works.
 
-- **Benchmark:** GitHub Actions - any non-zero step exit is one failure (archived: `docs/research/sources/S08-gh-actions.md`).
+- **Benchmark:** systemd - SuccessExitStatus= declares exit codes that indicate clean termination (archived: `docs/research/sources/S15-systemd-exec.md`).
 
 - **Edge over it:** a code outside the declared alphabet is reported as a breach, not as a pass.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the result is a CONTRACT breach, a different finding from a tree failure.
 
-- **Acceptance and technical notes:** the evidence is in `test_exits`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-09` (P1, coverage): an exit code outside the declared alphabet is a contract breach, not a pass
     `uv run pytest -q tests/test_exits.py::test_a_code_outside_the_alphabet_is_a_breach`
 
@@ -348,13 +348,13 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Kind and domain:** new in `execution`. **Status today:** works.
 
-- **Benchmark:** watchexec / nodemon - re-runs on every filesystem event, often mid-write (archived: `docs/research/sources/S02-just.md`).
+- **Benchmark:** watchexec - watch a tree and re-run a command as files change (archived: `docs/research/sources/S20-watchexec.md`).
 
 - **Edge over it:** a change seen in flight and settled next scan is still run (the debounce remembers it moved).
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** two consecutive scans agree, then the run repeats; a config change stops the watch at exit 2.
 
-- **Acceptance and technical notes:** the evidence is in `test_watch`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-10` (P2, coverage): a change seen in flight and settled on the next scan still triggers a run
     `uv run pytest -q tests/test_watch.py::test_the_debounce_waits_while_the_tree_is_still_moving`
 
@@ -375,9 +375,9 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Edge over it:** the database name is percent-decoded the way the driver resolves it.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** protected names, the maintenance database, an empty DSN and a DSN naming no database are refused before any command runs.
 
-- **Acceptance and technical notes:** the evidence is in `test_guard`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-11` (P0, coverage): a DSN naming a protected database is refused before any command runs
     `uv run pytest -q tests/test_guard.py::test_refuses_the_protected_production_database`
 
@@ -398,9 +398,9 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Edge over it:** an unenforceable denial is refused at config load rather than reported as applied.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the run reports the sandbox backend that confined it, or why it did not.
 
-- **Acceptance and technical notes:** the evidence is in `test_sandbox`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-12` (P1, coverage): the sandbox reports the backend that confined a gate, or why it did not
     `uv run pytest -q tests/test_sandbox.py::test_macos_reports_the_sandbox_exec_backend`
 
@@ -421,9 +421,9 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Edge over it:** the wave already in flight finishes, which is the honest boundary of the promise.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** later waves are not started, and the summary names what did not run.
 
-- **Acceptance and technical notes:** the evidence is in `test_cache`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-13` (P1, coverage): fail-fast stops starting later waves and the summary names what did not run
     `uv run pytest -q tests/test_cache.py::test_fail_fast_reports_what_it_did_not_run`
 
@@ -444,9 +444,9 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Edge over it:** the document and $? agree on the code.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the exit is 3 in both the shell and the JSON document.
 
-- **Acceptance and technical notes:** the evidence is in `test_exits`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-14` (P1, coverage): a run that verified nothing is exit 3 in the shell and in the document
     `uv run pytest -q tests/test_exits.py::test_an_empty_selection_is_three_in_the_document_and_the_shell`
 
@@ -467,9 +467,9 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Edge over it:** a developer's exported dev DSN cannot be used by a drop-all suite.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** only allowlisted variables are inherited, and the gate's own env wins.
 
-- **Acceptance and technical notes:** the evidence is in `test_phase0`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-19` (P1, coverage): the environment allowlist keeps what a gate needs and withholds the rest
     `uv run pytest -q tests/test_phase0.py::test_the_allowlist_keeps_what_a_gate_needs`
 
@@ -490,9 +490,9 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Edge over it:** sanitising is not injective, so the digest is appended only on collision.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** each log is disambiguated with a digest.
 
-- **Acceptance and technical notes:** the evidence is in `test_phase0`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-20` (P2, coverage): two gate names that sanitise alike still get distinct log files
     `uv run pytest -q tests/test_phase0.py::test_two_gate_names_that_sanitise_alike_get_distinct_logs`
 
@@ -513,9 +513,9 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Edge over it:** an unanswerable tree is exit 2, because an unknown change set is not an empty one.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the worktree change set selects exactly the gates it touches, through the same matcher as --touches.
 
-- **Acceptance and technical notes:** the evidence is in `test_changed_staged`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-21` (P1, coverage): the worktree change set selects the gates it touches, through the one matcher
     `uv run pytest -q tests/test_changed_staged.py::test_changed_selects_only_the_affected_gates`
 
@@ -536,9 +536,9 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Edge over it:** deps without a diff-based selection is exit 2.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the transitive dependents run too, and prerequisites are always included.
 
-- **Acceptance and technical notes:** the evidence is in `test_affected`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-22` (P1, coverage): affected propagation adds the transitive dependents of a change set
     `uv run pytest -q tests/test_affected.py::test_deps_adds_the_transitive_dependents`
 
@@ -555,13 +555,13 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Kind and domain:** new in `execution`. **Status today:** works.
 
-- **Benchmark:** Dagger - cache invalidation by changing the inputs, not by a flag (archived: `docs/research/sources/S06-dagger.md`).
+- **Benchmark:** Bazel - cache hits are the default; --disk_cache or a clean build forces work (archived: `docs/research/sources/S13-bazel-cache.md`).
 
 - **Edge over it:** a cached result is a claim about an earlier run, and this is the flag for doubting it.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** every selected gate executes; nothing is served from the cache.
 
-- **Acceptance and technical notes:** the evidence is in `test_cache`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-23` (P2, coverage): --no-cache forces every gate to execute
     `uv run pytest -q tests/test_cache.py::test_no_cache_forces_the_rerun`
 
@@ -582,9 +582,9 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Edge over it:** it replaces the tier selection entirely, which is what makes it useful in the inner loop.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the named gate runs and the tier selection is replaced, not filtered.
 
-- **Acceptance and technical notes:** the evidence is in `test_only`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-24` (P2, coverage): --only replaces the tier selection
     `uv run pytest -q tests/test_only.py::test_only_still_overrides_the_tier`
 
@@ -605,9 +605,9 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Edge over it:** default expands wherever it appears, so it is never run twice.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** both tiers run, once each, and default expands to fast+default.
 
-- **Acceptance and technical notes:** the evidence is in `test_config`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EX-25` (P2, coverage): tiers compose in one comma expression and default expands once
     `uv run pytest -q tests/test_config.py::test_a_composed_default_still_expands`
 
@@ -625,7 +625,7 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **What it lets you do:** hand over a run record that says what was verified, what was not, and where a reused verdict came from.
 
-- **Trigger and done:** a run finishes; done when a manifest records the tree the run verified, every gate's status, and where a reused verdict came from.
+- **Trigger and done:** a run finishes; done when a manifest records the tree a run verified and every gate's exit_code, so a reader can tell a pass from a skip.
 
 - **Kind and domain:** new in `evidence`. **Status today:** works.
 
@@ -633,9 +633,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** tree hash and commit are recorded apart, because a dirty tree verifies something no commit describes.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** a manifest records the tree a run verified and every gate's exit_code, so a reader can tell a pass from a skip.
 
-- **Acceptance and technical notes:** the evidence is in `test_cache, test_phase0`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-01` (P1, coverage): a run writes a manifest naming the tree and the commit it ran on
     `uv run pytest -q tests/test_phase0.py::test_a_run_writes_a_manifest_naming_the_tree`
   - `C-EV-19` (P2, coverage): a hit from the shared store records cache_source shared
@@ -656,11 +656,11 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Benchmark:** ad-hoc CI logs - no stable document at all (archived: `docs/research/sources/S08-gh-actions.md`).
 
-- **Edge over it:** the JSON document and $? agree, including an escalated code.
+- **Edge over it:** readers tolerate absent fields, so an older manifest is still usable.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** older manifests stay readable, because new fields are additive with defaults.
 
-- **Acceptance and technical notes:** the evidence is in `test_history`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-02` (P2, coverage): an old manifest without newer fields stays readable
     `uv run pytest -q tests/test_history.py -k "missing or old or readable"`
 
@@ -681,9 +681,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** CACHED and FLAKY are never represented as plain PASS without a property.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** JUnit maps CACHED/FLAKY through properties and SARIF is 2.1.0 with rule ids and no invented locations.
 
-- **Acceptance and technical notes:** the evidence is in `test_export`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-03` (P1, coverage): exported JUnit never represents a cached or flaky gate as a plain pass
     `uv run pytest -q tests/test_export.py -k "junit or cached or flaky or propert"`
 
@@ -704,9 +704,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** CACHED, FLAKY, UNSTABLE and QUARANTINED render as themselves.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** one HTML file with no external fetch, escaped and redacted, honest about being a tail.
 
-- **Acceptance and technical notes:** the evidence is in `test_report`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-04` (P1, coverage): the HTML report is self-contained, escaped and redacted
     `uv run pytest -q tests/test_report.py -k "self or escape or redact"`
 
@@ -727,9 +727,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** gates that are not evidence are listed under notVerified, never dropped.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** a DSSE envelope carries a Statement whose subject is the tree digest and whose predicate lists verified and notVerified gates.
 
-- **Acceptance and technical notes:** the evidence is in `test_attest`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-05` (P2, coverage): the attestation lists gates that are not evidence under notVerified
     `uv run pytest -q tests/test_attest.py::test_the_gates_that_are_not_evidence_are_named_not_dropped`
   - `C-EV-14` (P1, coverage): the attestation predicate cannot be mistaken for SLSA
@@ -752,9 +752,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** UNSIGNED is exit 3, because an unconfigured machine is not a tampered one.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** SIGNED (0), INVALID (1) or UNSIGNED (3), each with its own meaning.
 
-- **Acceptance and technical notes:** the evidence is in `test_sign`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-06` (P1, coverage): a signed manifest verifies and an edited one is INVALID
     `uv run pytest -q tests/test_sign.py::test_an_edited_manifest_is_invalid`
   - `C-EV-16` (P2, coverage): a signature survives reindentation, because it covers canonical JSON
@@ -777,9 +777,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** an unmet requirement is a FAIL, not a skip, and it is checked before the cache.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the requirement resolves against that repository's recorded manifests, pinned by commit prefix, or fails the run.
 
-- **Acceptance and technical notes:** the evidence is in `test_requires`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-07` (P1, coverage): a cross-repo requirement is satisfied only by a run at the pinned commit
     `uv run pytest -q tests/test_requires.py -k "pinned or commit"`
   - `C-EV-17` (P2, coverage): unsigned cross-repo evidence satisfies a requirement and is labelled unsigned
@@ -798,13 +798,13 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Kind and domain:** new in `evidence`. **Status today:** works.
 
-- **Benchmark:** no product does this - a passing record is accepted forever (archived: `docs/research/sources/S09-slsa-provenance.md`).
+- **Benchmark:** TUF - signed metadata with expiry, and clients refuse expired metadata (archived: `docs/research/sources/S19-tuf-spec.md`).
 
 - **Edge over it:** a timestamp with no offset is read as UTC, not local time.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** evidence older than the bound, or with no readable timestamp, fails with the age and the bound.
 
-- **Acceptance and technical notes:** the evidence is in `test_requires`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-08` (P1, coverage): stale cross-repo evidence fails even when the pinned gate passed
     `uv run pytest -q tests/test_requires.py::test_stale_requires_evidence_fails`
 
@@ -825,9 +825,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** the hash covers what executes, after matrix expansion and include merging, and not comments.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the run stops and names the gates added, removed or rewritten.
 
-- **Acceptance and technical notes:** the evidence is in `test_trust`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-09` (P0, coverage): a rewritten gate command is reported as a trust change
     `uv run pytest -q tests/test_trust.py::test_a_rewritten_command_is_reported_with_both_sides`
 
@@ -848,9 +848,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** an absent file is a question not yet asked; an unreadable one was answered and lost.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the run refuses, because "no record" and "record destroyed" must not share an answer.
 
-- **Acceptance and technical notes:** the evidence is in `test_trust`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-10` (P0, coverage): a corrupt trust record is a refusal, not "first run"
     `uv run pytest -q tests/test_trust.py -k "corrupt or unreadable"`
 
@@ -871,9 +871,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** a failed notification never changes the run's exit code.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the declared targets receive a redacted payload with paths/URLs only, never secrets.
 
-- **Acceptance and technical notes:** the evidence is in `test_notify`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-11` (P2, coverage): a notification payload carries artifact paths, never secrets
     `uv run pytest -q tests/test_notify.py -k "include or artifact or secret"`
   - `C-EV-18` (P2, coverage): an unreachable notification target is reported and does not raise
@@ -888,7 +888,7 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **What it lets you do:** keep gate logs from being committed or read by another local account.
 
-- **Trigger and done:** a run directory is created; done when it carries its own ignore rule, and a tracked run dir is warned about.
+- **Trigger and done:** a run directory is created; done when the run directory carries its own ignore rule so gate logs are not committed by accident.
 
 - **Kind and domain:** new in `evidence`. **Status today:** works.
 
@@ -896,9 +896,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** a filesystem without modes is not a failure.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the run directory carries its own ignore rule so gate logs are not committed by accident.
 
-- **Acceptance and technical notes:** the evidence is in `test_phase0`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-12` (P2, coverage): the run directory gets its own ignore rule
     `uv run pytest -q tests/test_phase0.py::test_the_run_dir_gets_its_own_gitignore`
 
@@ -919,9 +919,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** a consumer recomputing from a commit would see a mismatch and call it tampering, so the document says so.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the subject names the tree digest and the predicate says it is not reproducible from a commit.
 
-- **Acceptance and technical notes:** the evidence is in `test_attest`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-13` (P2, coverage): the attestation subject is the tree digest and says it is not reproducible from a commit
     `uv run pytest -q tests/test_attest.py::test_the_subject_names_the_tree_and_says_the_digest_is_not_from_a_commit`
 
@@ -942,9 +942,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** a multi-byte character would break a character-counted PAE.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** PAE counts bytes, not characters, and matches the spec.
 
-- **Acceptance and technical notes:** the evidence is in `test_attest`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-15` (P2, coverage): the DSSE pre-authentication encoding matches the specification
     `uv run pytest -q tests/test_attest.py::test_pae_matches_the_dsse_specification`
 
@@ -965,9 +965,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** the expiry is a date, and the result is reported, not silent.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the manifest records the quarantine date beside the failure.
 
-- **Acceptance and technical notes:** the evidence is in `test_quarantine`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-20` (P2, coverage): the manifest records a quarantine's expiry beside the failure
     `uv run pytest -q tests/test_quarantine.py::test_the_manifest_records_the_expiry`
 
@@ -988,9 +988,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** a scanner that fails everything is as broken as one that fails nothing.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** a planted secret is flagged, a legitimate fixture is not, and only then is the tree scanned.
 
-- **Acceptance and technical notes:** the evidence is in `test_gates_secrets`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-21` (P1, coverage): the secrets gate canaries the scanner in both directions before scanning
     `uv run pytest -q tests/test_gates_secrets.py::test_run_passes_when_both_canary_directions_hold`
 
@@ -1011,9 +1011,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** it only reads the baseline, so it cannot silently loosen.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** a count above the baseline fails, equal or lower passes, and an unmeasured check never reads as zero.
 
-- **Acceptance and technical notes:** the evidence is in `test_gates_ratchet`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-22` (P2, coverage): the ratchet gate fails a count that rises over its baseline
     `uv run pytest -q tests/test_gates_ratchet.py::test_an_increase_fails`
 
@@ -1034,15 +1034,21 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** no authentication by design, with loopback as the boundary and Host/path checks behind it.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the recorded runs are served on loopback, read-only, and the gates are not run.
 
-- **Acceptance and technical notes:** the evidence is in `test_serve_cli`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-23` (P1, coverage): browsing recorded runs executes no gate
     `uv run pytest -q tests/test_serve_cli.py::test_serve_does_not_run_the_gates`
+  - `SEC-01` (P0, correctness): a traversal in the run segment is refused (boundary - log path containment)
+    `uv run pytest -q tests/test_web.py::test_a_traversal_in_the_run_segment_is_refused`
+  - `SEC-02` (P0, correctness): a spoofed Host header is refused (boundary - browser-origin reach into loopback)
+    `uv run pytest -q tests/test_web.py::test_a_spoofed_host_header_is_refused`
+  - `SEC-04` (P1, correctness): the web server refuses a non-loopback bind (boundary - network exposure)
+    `uv run pytest -q tests/test_serve_cli.py::test_serve_refuses_a_non_loopback_host`
 
 - **Non-goals:** does not store evidence in a database; does not invent SLSA provenance; does not send a notification unless asked.
 
-- **Priority:** P1.
+- **Priority:** P0, P1.
 
 
 #### J-EV-24 - ship a gate as a plugin without forking the tool
@@ -1057,9 +1063,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** discovered from the entry-point group, so there is no second registry to drift.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** uses = "name" resolves to a module command carrying the config path the CLI loaded.
 
-- **Acceptance and technical notes:** the evidence is in `test_plugin_harness`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-24` (P2, coverage): a uses gate resolves to a module command carrying the loaded config path
     `uv run pytest -q tests/test_plugin_harness.py::test_resolve_uses_builds_module_command`
 
@@ -1080,9 +1086,9 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Edge over it:** with a public key the check is against that key; without one it says what it cannot say.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the output says it proves only that the file is intact, because anyone can sign a lie.
 
-- **Acceptance and technical notes:** the evidence is in `test_sign`; the commands are:
+- **Acceptance and technical notes:**
   - `C-EV-25` (P2, coverage): verifying without a public key says what it does and does not prove
     `uv run pytest -q tests/test_sign.py::test_a_manifest_can_be_checked_without_the_signer_s_key`
 
@@ -1108,9 +1114,9 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Edge over it:** a gate that passed forty runs and never failed is reported as suspect, not healthy.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** each gate has a score and the reason for it, including "passes but was never shown to fail".
 
-- **Acceptance and technical notes:** the evidence is in `test_history`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-01` (P1, coverage): a gate's health score names the reason for the score
     `uv run pytest -q tests/test_history.py -k "health or score"`
 
@@ -1127,13 +1133,13 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Kind and domain:** new in `diagnosis`. **Status today:** works.
 
-- **Benchmark:** grep over logs - every occurrence looks new; timestamps and pids hide the sameness (archived: `docs/research/sources/S04-pytest-exit.md`).
+- **Benchmark:** Drain3 - online log template mining that clusters messages into templates (archived: `docs/research/sources/S17-drain3.md`).
 
 - **Edge over it:** a cause seen once is never called chronic.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** failures are grouped by normalized signature, with count and run count per cause.
 
-- **Acceptance and technical notes:** the evidence is in `test_history`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-02` (P2, coverage): failure signatures normalise volatile fields so one defect is one cluster
     `uv run pytest -q tests/test_history.py -k "cluster or signature"`
 
@@ -1154,9 +1160,9 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Edge over it:** divergent inputs alone are not a defect; the claim is what makes it one.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** pairs with one `proves` and never-co-moving inputs are reported with the run count.
 
-- **Acceptance and technical notes:** the evidence is in `test_coverage`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-03` (P2, coverage): two gates claiming one thing with divergent inputs are reported
     `uv run pytest -q tests/test_coverage.py -k "diverge or claim"`
 
@@ -1173,13 +1179,13 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Kind and domain:** new in `diagnosis`. **Status today:** works.
 
-- **Benchmark:** eyeballing a dashboard - a single current number with no window and no baseline (archived: `docs/research/sources/S08-gh-actions.md`).
+- **Benchmark:** ruptures (PELT) - off-line change point detection over non-stationary series (archived: `docs/research/sources/S18-ruptures.md`).
 
 - **Edge over it:** no history is exit 3, not a clean trend.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** two windows (since last green, N runs, or a run id) compared for new failures, flake rises and p95 slowdowns.
 
-- **Acceptance and technical notes:** the evidence is in `test_trend`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-04` (P1, coverage): the trend compares two windows and names a regression
     `uv run pytest -q tests/test_trend.py::test_trend_last_green_window_and_regression`
   - `C-DX-13` (P1, coverage): a trend over no history exits 3 instead of reporting a clean trend
@@ -1202,9 +1208,9 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Edge over it:** only paths the log names are blamed, never the touches set.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** each path:line in the failing log maps to commits, newest first, and uncommitted lines get their own row.
 
-- **Acceptance and technical notes:** the evidence is in `test_blame`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-05` (P2, coverage): blame maps failing log lines to commits and uncommitted lines separately
     `uv run pytest -q tests/test_blame.py -k "uncommitted"`
 
@@ -1221,13 +1227,13 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Kind and domain:** new in `diagnosis`. **Status today:** works.
 
-- **Benchmark:** commenting out changes one by one - hours of manual edits and reruns (archived: `docs/research/sources/S01-act.md`).
+- **Benchmark:** git bisect run - binary search over commits with a script that exits non-zero on the bad state (archived: `docs/research/sources/S16-git-bisect.md`).
 
 - **Edge over it:** both endpoints are confirmed first; neither reproducing is reported as a span, not a guess.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** a bisection over subsets of the diff, every probe a real run, names the file or refuses.
 
-- **Acceptance and technical notes:** the evidence is in `test_attribute`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-06` (P2, coverage): attribute bisects the diff to the file that carries the failure
     `uv run pytest -q tests/test_attribute.py::test_a_single_culprit_is_implicated_and_the_rest_cleared`
 
@@ -1248,9 +1254,9 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Edge over it:** a class with no declared weight is marked unweighted, not silently priced 1.0.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** each gate is priced by duration times the lease it holds, cached and skipped runs priced at zero.
 
-- **Acceptance and technical notes:** the evidence is in `test_cost`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-07` (P2, coverage): cost is weighted by the lease a gate holds, and cached gates cost nothing
     `uv run pytest -q tests/test_cost.py -k "weight or cached"`
 
@@ -1271,9 +1277,9 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Edge over it:** a rate is the query's business; only counts are exported.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** Prometheus text with escaped names and no absent series exported as zero.
 
-- **Acceptance and technical notes:** the evidence is in `test_metrics`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-08` (P2, coverage): metrics escape gate names and never export an absent series as zero
     `uv run pytest -q tests/test_metrics.py::test_a_quote_in_a_gate_name_does_not_break_the_scrape tests/test_metrics.py::test_an_unmeasured_gate_emits_no_rate`
 
@@ -1294,9 +1300,9 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Edge over it:** a record whose gates were all cached compared nothing, and that is exit 3.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the same tree's gates re-run with the cache off, verdicts compared, exclusions named.
 
-- **Acceptance and technical notes:** the evidence is in `test_replay`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-09` (P1, coverage): replay checks the tree and runs with the cache off, and a nothing-comparable record is exit 3
     `uv run pytest -q tests/test_replay.py -k "tree or cache or nothing"`
 
@@ -1317,9 +1323,9 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Edge over it:** errors exit 2, warnings exit 0 unless --strict.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** findings with stable codes for config, touches, proofs, guards, capabilities and sandbox, executing no gate.
 
-- **Acceptance and technical notes:** the evidence is in `test_doctor`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-10` (P1, coverage): doctor reports findings with stable codes and executes no gate command
     `uv run pytest -q tests/test_doctor.py -k "executes or code"`
   - `C-DX-19` (P2, coverage): --strict makes doctor warnings exit 2
@@ -1342,9 +1348,9 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Edge over it:** an empty selection is exit 3.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** selection, waves, resolved commands, probes, guard/sandbox verdicts, timeout sources and cache status, executing nothing.
 
-- **Acceptance and technical notes:** the evidence is in `test_plan`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-11` (P1, coverage): plan computes the run without executing a gate command
     `uv run pytest -q tests/test_plan.py -k "not_run or executes or no_subprocess"`
 
@@ -1365,9 +1371,9 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Edge over it:** a named run id that does not exist is exit 2, not a fallback.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** a deterministic why per gate from recorded fields (or a planned explanation when nothing is recorded).
 
-- **Acceptance and technical notes:** the evidence is in `test_explain`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-12` (P2, coverage): explain derives one deterministic why per recorded gate
     `uv run pytest -q tests/test_explain.py::test_explain_reads_a_recorded_run`
 
@@ -1388,9 +1394,9 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Edge over it:** a quote in a gate name must not break the document.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** byte-identical output, with quotes escaped.
 
-- **Acceptance and technical notes:** the evidence is in `test_graph`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-14` (P2, coverage): graph output is byte-identical across runs and escapes a quote in a name
     `uv run pytest -q tests/test_graph.py::test_dot_is_deterministic_and_escaped`
 
@@ -1411,9 +1417,9 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Edge over it:** the values come from the code constants, so they cannot drift.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the document answers, because it is a fact about the build.
 
-- **Acceptance and technical notes:** the evidence is in `test_capabilities`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-15` (P1, coverage): the capabilities document answers with no config to read
     `uv run pytest -q tests/test_capabilities.py::test_capabilities_json_answers_without_a_config`
 
@@ -1430,13 +1436,13 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Kind and domain:** new in `diagnosis`. **Status today:** works.
 
-- **Benchmark:** Stryker/mutmut - mutation scores that can count parse failures as kills (archived: `docs/research/sources/S04-pytest-exit.md`).
+- **Benchmark:** PIT (mutation testing) - generates many mutants and scores the suite by kills (archived: `docs/research/sources/S21-pitest.md`).
 
 - **Edge over it:** a score of 100% on a gate that runs true is the failure this prevents.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** a mutant that does not parse is discarded, never counted as a kill.
 
-- **Acceptance and technical notes:** the evidence is in `test_mutate`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-16` (P2, coverage): a mutant the interpreter cannot parse is never counted as a kill
     `uv run pytest -q tests/test_mutate.py::test_a_mutant_the_interpreter_cannot_parse_is_not_a_kill`
 
@@ -1457,9 +1463,9 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Edge over it:** unreachable is a fact about the machine, not the finding.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** HOLDS, MOVED and UNREACHABLE are reported apart, with exit codes for each.
 
-- **Acceptance and technical notes:** the evidence is in `test_recheck`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-17` (P2, coverage): an unreachable negative fact is neither held nor moved
     `uv run pytest -q tests/test_recheck.py::test_an_unreachable_fact_is_not_a_failure`
 
@@ -1480,9 +1486,9 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Edge over it:** correlation over a handful of runs is not causation.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** the co-failure counts are printed beside each proposed edge.
 
-- **Acceptance and technical notes:** the evidence is in `test_history`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-18` (P2, coverage): a dependency edge is proposed only from co-failure evidence
     `uv run pytest -q tests/test_history.py::test_an_edge_is_proposed_when_one_failure_implies_the_other`
 
@@ -1503,9 +1509,9 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Edge over it:** a wrapper parsing prose as JSON reports success for a table.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** one document with kind and exit_code, and --events is refused.
 
-- **Acceptance and technical notes:** the evidence is in `test_inspect_json`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-20` (P1, coverage): a question mode's JSON document carries kind and an exit_code equal to the process exit
     `uv run pytest -q tests/test_inspect_json.py::test_list_json`
 
@@ -1522,13 +1528,13 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Kind and domain:** new in `diagnosis`. **Status today:** works.
 
-- **Benchmark:** pytest - a passing test is a passing test; nothing asks whether it could fail (archived: `docs/research/sources/S04-pytest-exit.md`).
+- **Benchmark:** PIT (mutation testing) - generate mutants and score the suite by how many it kills (archived: `docs/research/sources/S21-pitest.md`).
 
 - **Edge over it:** a real gate failure is still exit 1; only the proof refusal is 2.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** each gate runs its declared mutation and is PROVEN or UNPROVEN, and an unproven gate exits 2 when required.
 
-- **Acceptance and technical notes:** the evidence is in `test_falsify`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-21` (P1, coverage): an unproven gate fails the run when require_falsification is set
     `uv run pytest -q tests/test_falsify.py::test_an_unproven_gate_fails_the_run_when_required`
 
@@ -1549,9 +1555,9 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Edge over it:** an empty selection under the guard canary is exit 3, not a clean pass.
 
-- **Success metric:** the outcome above, measured by its check(s), each observed failing once before it passed.
+- **Success metric:** every command becomes false and every gate must FAIL; a planted protected DSN must be refused.
 
-- **Acceptance and technical notes:** the evidence is in `test_canary`; the commands are:
+- **Acceptance and technical notes:**
   - `C-DX-22` (P1, coverage): the guard canary proves the guard refuses a planted protected DSN
     `uv run pytest -q tests/test_canary.py::test_canary_guard_exits_zero_when_the_guard_refuses`
 

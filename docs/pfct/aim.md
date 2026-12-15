@@ -1,5 +1,30 @@
 # Aim: how this run will be judged
 
+## Positioning, north star and assumptions
+
+**Positioning:** for developers and coding agents who must decide whether a change may proceed,
+against hosted CI and local task runners, `llocal-ci` is the runner whose every verdict is
+recorded, individually named, and analyzable later - because a check you cannot watch run is
+not a check.
+
+**North star:** jobs per week whose verdict was *used* to make a decision and later held
+(`decisions made on recorded evidence that did not have to be re-litigated`). Input metrics:
+(a) runs whose manifest was read by a later mode (history/health/trend/requires),
+(b) verdicts that were not re-run because the evidence answered,
+(c) checks that were observed failing before being trusted (falsification coverage).
+Every feature's success metric should move one of these inputs.
+
+**Assumptions, each with how it is tested:**
+1. Users value verdict honesty more than extra features. Test: compare adoption of the honesty
+   modes against the convenience modes in the run history; if the honesty modes go unused,
+   the assumption is wrong and the product should lead with speed.
+2. Agents are a real user segment. Test: `--json` usage in manifests and the agent prompts'
+   adoption; if no agent ever reads the documents, drop the agent-specific surface.
+3. Cross-repo evidence matters in this workspace. Test: count `requires` declarations across
+   `~/src/pjs`; if almost none exist, the feature is speculation, not a job.
+4. A local run can be trusted as much as a hosted one. Test: the falsification and canary
+   coverage of a project's own gates; if nobody requires proofs, honesty is not being bought.
+
 ## What the product is
 
 `llocal-ci` runs a project's CI locally from a declarative `ci.toml` and reports

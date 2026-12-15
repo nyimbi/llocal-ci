@@ -109,3 +109,93 @@ sources:
     raw: docs/research/sources/raw/S12-earthly.md
     markdown: docs/research/sources/md/S12-earthly.md
     sha256: 11d0863c70d96e69cbf0c5a05121a94fdb6367e1e24ce4f04bcebc64554108a9
+  - id: S13-bazel-cache
+    tier: T1
+    title: 'Bazel remote caching: action cache and CAS'
+    url: 'https://bazel.build/remote/caching'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S13-bazel-cache.md
+    raw: docs/research/sources/raw/S13-bazel-cache.html
+    markdown: docs/research/sources/md/S13-bazel-cache.md
+    sha256: 467e9492cc66a79ad5d63b05b812517f67d677e32dbebb94bd27158418dc5368
+  - id: S14-nix-store
+    tier: T1
+    title: 'Nix store objects, references and content addressing'
+    url: 'https://nixos.org/manual/nix/stable/store/store-object.html'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S14-nix-store.md
+    raw: docs/research/sources/raw/S14-nix-store.html
+    markdown: docs/research/sources/md/S14-nix-store.md
+    sha256: 1a36a209c1a2b84507e3c67d1dbc97c11a533db659178ea0dc85bd07520db6d8
+  - id: S15-systemd-exec
+    tier: T1
+    title: 'systemd.exec: SuccessExitStatus, KillMode'
+    url: 'https://github.com/systemd/systemd/blob/main/man/systemd.exec.xml'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S15-systemd-exec.md
+    raw: docs/research/sources/raw/S15-systemd-exec.md
+    markdown: docs/research/sources/md/S15-systemd-exec.md
+    sha256: 20dceb3b27c05f54542802ac21ff9739fa289ea4d23bf0b809b809fc2565c428
+  - id: S16-git-bisect
+    tier: T1
+    title: 'git bisect: binary search over commits'
+    url: 'https://git-scm.com/docs/git-bisect'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S16-git-bisect.md
+    raw: docs/research/sources/raw/S16-git-bisect.html
+    markdown: docs/research/sources/md/S16-git-bisect.md
+    sha256: 54264ebbb215126dbe08f8efb9f5d21b89abf0dc20f0befb227faadf3be1c532
+  - id: S17-drain3
+    tier: T1
+    title: 'Drain3: online log template mining'
+    url: 'https://github.com/logpai/Drain3'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S17-drain3.md
+    raw: docs/research/sources/raw/S17-drain3.md
+    markdown: docs/research/sources/md/S17-drain3.md
+    sha256: 1acb092983927c17a996bdd1d298c631a27b68bd654347d60f1f2c19bed37698
+  - id: S18-ruptures
+    tier: T1
+    title: 'ruptures: change point detection (PELT etc.)'
+    url: 'https://github.com/deepcharles/ruptures'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S18-ruptures.md
+    raw: docs/research/sources/raw/S18-ruptures.md
+    markdown: docs/research/sources/md/S18-ruptures.md
+    sha256: a7762a55fb9555691deb8bd15e7378428b97d26ace48f2297fe1c93c7cc5f16c
+  - id: S19-tuf-spec
+    tier: T1
+    title: 'The Update Framework specification (metadata expiry)'
+    url: 'https://theupdateframework.github.io/specification/latest/'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S19-tuf-spec.md
+    raw: docs/research/sources/raw/S19-tuf-spec.html
+    markdown: docs/research/sources/md/S19-tuf-spec.md
+    sha256: f20fda0dda7128f3b9cc1f12f3d90301b0f6e163576ba285bfe485d1671e8def
+  - id: S20-watchexec
+    tier: T1
+    title: 'watchexec: watch and rerun'
+    url: 'https://github.com/watchexec/watchexec'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S20-watchexec.md
+    raw: docs/research/sources/raw/S20-watchexec.md
+    markdown: docs/research/sources/md/S20-watchexec.md
+    sha256: 34fc44aae4df6e9cffe84d46eb4f463e37d1fd2d3eade3f7051c912d70f83902
+  - id: S21-pitest
+    tier: T1
+    title: 'PIT mutation testing'
+    url: 'https://pitest.org/'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S21-pitest.md
+    raw: docs/research/sources/raw/S21-pitest.html
+    markdown: docs/research/sources/md/S21-pitest.md
+    sha256: b0c7e0505c51c95b596060ef27babbce08e72d5aaf4557eb002c2637d2bf10cc
+  - id: S23-ninja-pools
+    tier: T1
+    title: 'Ninja manual: pools and depth'
+    url: 'https://ninja-build.org/manual.html'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S23-ninja-pools.md
+    raw: docs/research/sources/raw/S23-ninja-pools.html
+    markdown: docs/research/sources/md/S23-ninja-pools.md
+    sha256: 2aa91809648be54de85b435a76f3d0b23d1725e10ed9099fca660ac7d4f93006

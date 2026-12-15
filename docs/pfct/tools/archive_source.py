@@ -18,7 +18,7 @@ import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[3]
 SOURCES = ROOT / "docs" / "research" / "sources"
 
 # Chrome that makes a stored page count as a page dump rather than a passage.
