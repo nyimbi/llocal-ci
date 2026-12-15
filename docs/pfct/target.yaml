@@ -271,6 +271,10 @@ jobs:
     source: docs/research/sources/S10-intoto-statement.md
   checks:
   - C-EV-02
+  distinct_from:
+    job: J-EV-01
+    why: J-EV-01 is what the record contains; this is the reader tolerating a field an older build did
+      not write
 - id: J-EV-03
   domain: evidence
   kind: new
@@ -305,6 +309,9 @@ jobs:
     source: docs/research/sources/S01-act.md
   checks:
   - C-EV-04
+  distinct_from:
+    job: J-EV-03
+    why: J-EV-03 is machine formats for other tools; this is one human-readable self-contained page
 - id: J-EV-05
   domain: evidence
   kind: new
@@ -383,6 +390,9 @@ jobs:
     source: docs/research/sources/S19-tuf-spec.md
   checks:
   - C-EV-08
+  distinct_from:
+    job: J-EV-07
+    why: J-EV-07 resolves and labels the evidence; this refuses it when it is stale or expired
 - id: J-EV-09
   domain: evidence
   kind: new
@@ -508,6 +518,10 @@ jobs:
     source: docs/research/sources/S06-dagger.md
   checks:
   - C-DX-03
+  distinct_from:
+    job: J-DX-02
+    why: J-DX-02 groups failures by signature; this compares two gates' claimed jurisdiction against their
+      inputs
 - id: J-DX-04
   domain: answers
   kind: new
@@ -601,6 +615,9 @@ jobs:
     source: docs/research/sources/S08-gh-actions.md
   checks:
   - C-DX-08
+  distinct_from:
+    job: J-DX-07
+    why: J-DX-07 prices gates; this exports counts as a time series for a dashboard
 - id: J-DX-09
   domain: answers
   kind: new
@@ -710,6 +727,10 @@ jobs:
     source: docs/research/sources/S11-sysexits.md
   checks:
   - C-EX-14
+  distinct_from:
+    job: J-EX-09
+    why: J-EX-09 is one gate's declared exit alphabet; this is the run's aggregate exit when nothing was
+      verified
 - id: J-EX-19
   domain: execution
   kind: new
@@ -849,6 +870,10 @@ jobs:
     source: docs/research/sources/S21-pitest.md
   checks:
   - C-DX-16
+  distinct_from:
+    job: J-DX-21
+    why: falsify proves one declared mutation can fail; mutate asks which defect classes a gate cannot
+      detect at all
 - id: J-DX-17
   domain: answers
   kind: new
@@ -884,6 +909,9 @@ jobs:
     source: docs/research/sources/S08-gh-actions.md
   checks:
   - C-DX-18
+  distinct_from:
+    job: J-DX-01
+    why: J-DX-01 scores each gate; this proposes ordering edges between them
 - id: J-DX-20
   domain: answers
   kind: new
@@ -954,6 +982,9 @@ jobs:
     source: docs/research/sources/S13-bazel-cache.md
   checks:
   - C-EX-23
+  distinct_from:
+    job: J-EX-01
+    why: J-EX-01 is key correctness; this is the operator's explicit bypass when the inputs are doubted
 - id: J-EX-24
   domain: execution
   kind: new
@@ -1079,6 +1110,10 @@ jobs:
     source: docs/research/sources/S25-rfc8032-ed25519.md
   checks:
   - C-EV-25
+  distinct_from:
+    job: J-EV-06
+    why: J-EV-06 is the signing job; this is the stated limit of verifying against the key carried in
+      the same file
 - id: J-DX-21
   domain: answers
   kind: new
