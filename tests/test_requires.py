@@ -623,3 +623,33 @@ def test_tampered_signed_evidence_fails(tmp_path, monkeypatch):
     evidence = requires.check((requirement,), root=tmp_path / "here")
     assert not evidence[0].ok
     assert "does not verify" in evidence[0].detail
+
+
+def test_expired_evidence_fails_even_when_the_gate_passed(tmp_path):
+    lib = _repo(tmp_path / "lib", {"x.txt": "1"})
+    sha = _head(lib)
+    _manifest(lib, gates=[{"name": "types", "status": "PASS"}], commit=sha, run_id="20260101-000000-aabbccdd")
+    mf = lib / ".ci-runs" / "20260101-000000-aabbccdd" / "manifest.json"
+    doc = json.loads(mf.read_text())
+    doc["expires"] = "2020-01-01"
+    mf.write_text(json.dumps(doc), encoding="utf-8")
+    (tmp_path / "here").mkdir()
+    requirement = Requirement(repo="../lib", gate="types", sha=sha[:7])
+    evidence = requires.check((requirement,), root=tmp_path / "here")
+    assert not evidence[0].ok
+    assert "expired" in evidence[0].detail
+
+
+def test_an_unreadable_expiry_cannot_prove_the_evidence_is_usable(tmp_path):
+    lib = _repo(tmp_path / "lib", {"x.txt": "1"})
+    sha = _head(lib)
+    _manifest(lib, gates=[{"name": "types", "status": "PASS"}], commit=sha, run_id="20260101-000000-aabbccdd")
+    mf = lib / ".ci-runs" / "20260101-000000-aabbccdd" / "manifest.json"
+    doc = json.loads(mf.read_text())
+    doc["expires"] = "soon"
+    mf.write_text(json.dumps(doc), encoding="utf-8")
+    (tmp_path / "here").mkdir()
+    requirement = Requirement(repo="../lib", gate="types", sha=sha[:7])
+    evidence = requires.check((requirement,), root=tmp_path / "here")
+    assert not evidence[0].ok
+    assert "unreadable expiry" in evidence[0].detail

@@ -1668,15 +1668,31 @@ def _emit(enabled: bool, event: dict, sink=None) -> None:
         sink(event)
 
 
-def write_manifest(run: Run, project: Project, config: Path) -> Path | None:
+def write_manifest(
+    run: Run,
+    project: Project,
+    config: Path,
+    *,
+    expires_after_days: int | None = None,
+) -> Path | None:
     """Record what produced this run's verdict, beside its logs.
 
     "Which code produced this green" is unanswerable without it — and the
     identity that matters is the tree, not the commit, because a run on a dirty
     tree verified something no commit describes.
+
+    `expires_after_days` records the date after which this manifest's claims
+    must not be reused. It is the producer's own bound, checked by consumers
+    (a cross-repo requirement refuses expired evidence), because a claim about
+    a tree is only as good as how recently anyone looked.
     """
     if not run.run_dir:
         return None
+    from datetime import UTC, datetime, timedelta
+
+    expires = ""
+    if expires_after_days is not None:
+        expires = (datetime.now(UTC) + timedelta(days=expires_after_days)).date().isoformat()
     manifest = {
         **run.as_dict(project.project, str(config)),
         "tree": tree_hash(project.source.parent if project.source else None),
@@ -1688,6 +1704,9 @@ def write_manifest(run: Run, project: Project, config: Path) -> Path | None:
         "commit": commit_hash(project.source.parent if project.source else None),
         "config_sha256": _file_digest(config),
         "env": {k: _redact_env(k, v) for k, v in sorted(project.env.items())},
+        # Additive and defaulted: old manifests lack it, and a reader treats
+        # absence as "no declared expiry" rather than as expired.
+        "expires": expires,
     }
     path = run.run_dir / "manifest.json"
     path.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")

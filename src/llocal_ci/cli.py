@@ -329,6 +329,17 @@ _NOTES: dict[str, str] = {
         "entries live under <dir>/entries/<full-sha256>.json and hits report "
         "cache_source=shared. The default keeps the per-run-dir local cache."
     ),
+    "--bundle": (
+        "One recorded run as a directory a reviewer can open offline: the manifest "
+        "(with any signature), every gate log, traces and the falsify ledger, plus a "
+        "README and SHA256SUMS. The cache is deliberately not copied - it is machine "
+        "state, not the record of what happened. Refuses a non-empty destination."
+    ),
+    "--expires-after-days": (
+        "Records the date after which this manifest's claims must not be reused. A "
+        "consumer that honours it (cross-repo `requires`) refuses expired evidence, so "
+        "a green from long ago cannot answer for today's tree."
+    ),
     "--cost": (
         "Duration times what the gate monopolises while it runs: a two-minute gate "
         "holding the `db` lease blocks every other database gate, a five-minute one "
@@ -1018,6 +1029,19 @@ def _parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help="render a recorded run as a self-contained HTML document",
     )
+    groups["Output"].add_argument(
+        "--bundle",
+        default=None,
+        metavar="DIR",
+        help="copy a recorded run (manifest, logs, traces) into DIR with a README and SHA256SUMS",
+    )
+    groups["Output"].add_argument(
+        "--expires-after-days",
+        type=int,
+        default=None,
+        metavar="N",
+        help="record in this run's manifest the date after which its claims must not be reused",
+    )
     groups["Inspect"].add_argument(
         "--cost",
         action="store_true",
@@ -1298,6 +1322,8 @@ def main(argv: list[str] | None = None) -> int:
         inspection.append("graph")
     if args.trend:
         inspection.append("trend")
+    if args.bundle is not None:
+        inspection.append("bundle")
     # Truthiness for the boolean flags, `is not None` for the optional-value
     # ones. `--sign` and `--replay` are `store_true` with a `False` default, so
     # `is not None` is always true there and made `--json` refuse every
@@ -1322,6 +1348,7 @@ def main(argv: list[str] | None = None) -> int:
         "clusters",
         "order",
         "trend",
+        "bundle",
     }
     if inspection and args.events:
         print(
@@ -2373,6 +2400,22 @@ def main(argv: list[str] | None = None) -> int:
         destination = None if args.report == "-" else Path(args.report)
         return write_report(run_dir, args.run_id, destination)
 
+    if args.bundle is not None:
+        from . import bundle as bundle_mod
+        from .export import ExportError
+
+        run_dir = Path(args.run_dir) if args.run_dir else path.parent / ".ci-runs"
+        try:
+            doc = bundle_mod.build(run_dir, args.run_id, Path(args.bundle))
+        except (bundle_mod.BundleError, ExportError) as exc:
+            print(f"bundle error: {exc}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(doc, indent=2))
+        else:
+            print(f"bundled run {doc['run_id']} -> {doc['path']} ({len(doc['files'])} file(s))")
+        return 0
+
     if args.graph is not None:
         # A projection of the selection's structure, dispatched with the other
         # read-only answers: no execution, no trust, and the optional critical
@@ -2850,7 +2893,9 @@ def main(argv: list[str] | None = None) -> int:
     # it; that also frees the port on the sign-error path below, which returns
     # from inside this block.
     try:
-        manifest = write_manifest(outcome, project, path)
+        manifest = write_manifest(
+            outcome, project, path, expires_after_days=args.expires_after_days
+        )
 
         if args.sign:
             from .sign import SignError, describe, fingerprint, public_text, sign_file

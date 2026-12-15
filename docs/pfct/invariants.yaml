@@ -183,7 +183,7 @@ invariants:
     dimension: coverage
     severity: P1
     statement: plan computes the run without executing a gate command
-    run: uv run pytest -q tests/test_plan.py -k "not_run or executes or no_subprocess"
+    run: uv run pytest -q tests/test_plan.py::test_plan_executes_nothing
   - id: C-DX-12
     dimension: coverage
     severity: P2
@@ -404,3 +404,18 @@ invariants:
     severity: P2
     statement: a thousand-gate graph builds within two seconds (a guard against accidental super-linear work, not a benchmark)
     run: uv run python -c "import time; from llocal_ci.config import Gate; from llocal_ci.graph import build; gs=tuple(Gate(f'g{i}','true','fast',depends_on=(f'g{i-1}',) if i else ()) for i in range(1000)); t=time.monotonic(); build(gs); d=time.monotonic()-t; assert d < 2.0, d"
+  - id: C-EV-26
+    dimension: coverage
+    severity: P2
+    statement: a bundle carries the evidence files but not the cache, with a verifiable digest list
+    run: uv run pytest -q tests/test_bundle.py::test_a_bundle_has_the_evidence_but_not_the_cache
+  - id: C-EV-27
+    dimension: coverage
+    severity: P2
+    statement: a manifest records the declared expiry date, and an empty one when none is declared
+    run: uv run pytest -q tests/test_phase0.py::test_a_manifest_can_declare_when_its_claims_expire
+  - id: C-EV-28
+    dimension: coverage
+    severity: P2
+    statement: expired evidence fails a requirement even when the pinned gate passed
+    run: uv run pytest -q tests/test_requires.py::test_expired_evidence_fails_even_when_the_gate_passed

@@ -131,3 +131,51 @@
   - raw: S23-ninja-pools.html (81997 bytes, sha256 2aa91809648be54d...)
   - markdown: S23-ninja-pools.md
   - extract: S23-ninja-pools.md
+
+- **S24-dsse-protocol** - DSSE protocol (PAE)
+  - url: https://github.com/secure-systems-lab/dsse/blob/master/protocol.md
+  - raw: S24-dsse-protocol.md (6638 bytes, sha256 6c0d965475162230...)
+  - markdown: S24-dsse-protocol.md
+  - extract: S24-dsse-protocol.md
+
+- **S25-rfc8032-ed25519** - RFC 8032: EdDSA, Ed25519
+  - url: https://www.rfc-editor.org/rfc/rfc8032
+  - raw: S25-rfc8032-ed25519.md (103210 bytes, sha256 ed63657ff3893012...)
+  - markdown: S25-rfc8032-ed25519.md
+  - extract: S25-rfc8032-ed25519.md
+
+- **S26-python-subprocess** - Python subprocess: start_new_session and process groups
+  - url: https://docs.python.org/3/library/subprocess.html
+  - raw: S26-python-subprocess.html (208688 bytes, sha256 0236f921633a2562...)
+  - markdown: S26-python-subprocess.md
+  - extract: S26-python-subprocess.md
+
+- **S27-git-blame** - git blame
+  - url: https://git-scm.com/docs/git-blame
+  - raw: S27-git-blame.html (83451 bytes, sha256 93e0dfd7cd112453...)
+  - markdown: S27-git-blame.md
+  - extract: S27-git-blame.md
+
+- **S28-junit-xsd** - JUnit XML schema
+  - url: https://github.com/windyroad/JUnit-Schema
+  - raw: S28-junit-xsd.md (9999 bytes, sha256 147ff89ef34a82f9...)
+  - markdown: S28-junit-xsd.md
+  - extract: S28-junit-xsd.md
+
+- **S29-sarif-schema** - SARIF 2.1.0 JSON schema
+  - url: https://github.com/oasis-tcs/sarif-spec
+  - raw: S29-sarif-schema.md (112768 bytes, sha256 c3b4bb2d60938974...)
+  - markdown: S29-sarif-schema.md
+  - extract: S29-sarif-schema.md
+
+- **S30-nx** - Nx: affected project graph
+  - url: https://github.com/nrwl/nx
+  - raw: S30-nx.md (10337 bytes, sha256 5403f80656e01752...)
+  - markdown: S30-nx.md
+  - extract: S30-nx.md
+
+- **S32-lefthook** - lefthook: git hooks with glob filters
+  - url: https://github.com/evilmartians/lefthook
+  - raw: S32-lefthook.md (8582 bytes, sha256 d766ea932cd1cf22...)
+  - markdown: S32-lefthook.md
+  - extract: S32-lefthook.md

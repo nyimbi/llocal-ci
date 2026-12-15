@@ -199,3 +199,75 @@ sources:
     raw: docs/research/sources/raw/S23-ninja-pools.html
     markdown: docs/research/sources/md/S23-ninja-pools.md
     sha256: 2aa91809648be54de85b435a76f3d0b23d1725e10ed9099fca660ac7d4f93006
+  - id: S24-dsse-protocol
+    tier: T1
+    title: 'DSSE protocol (PAE)'
+    url: 'https://github.com/secure-systems-lab/dsse/blob/master/protocol.md'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S24-dsse-protocol.md
+    raw: docs/research/sources/raw/S24-dsse-protocol.md
+    markdown: docs/research/sources/md/S24-dsse-protocol.md
+    sha256: 6c0d965475162230f9f461acf634b4d4b409eab1a1839d31a9c24c76b3676253
+  - id: S25-rfc8032-ed25519
+    tier: T1
+    title: 'RFC 8032: EdDSA, Ed25519'
+    url: 'https://www.rfc-editor.org/rfc/rfc8032'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S25-rfc8032-ed25519.md
+    raw: docs/research/sources/raw/S25-rfc8032-ed25519.md
+    markdown: docs/research/sources/md/S25-rfc8032-ed25519.md
+    sha256: ed63657ff389301282b169b0abde9b5dd2c7e4d524fdfa5da6ff3094fc93c4c3
+  - id: S26-python-subprocess
+    tier: T1
+    title: 'Python subprocess: start_new_session and process groups'
+    url: 'https://docs.python.org/3/library/subprocess.html'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S26-python-subprocess.md
+    raw: docs/research/sources/raw/S26-python-subprocess.html
+    markdown: docs/research/sources/md/S26-python-subprocess.md
+    sha256: 0236f921633a2562a0af613560111e06f0129165b0756332e01b8a5188eb9758
+  - id: S27-git-blame
+    tier: T1
+    title: 'git blame'
+    url: 'https://git-scm.com/docs/git-blame'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S27-git-blame.md
+    raw: docs/research/sources/raw/S27-git-blame.html
+    markdown: docs/research/sources/md/S27-git-blame.md
+    sha256: 93e0dfd7cd112453efa7600654decfbdc15975f3d29a207f1047c818116cd92d
+  - id: S28-junit-xsd
+    tier: T1
+    title: 'JUnit XML schema'
+    url: 'https://github.com/windyroad/JUnit-Schema'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S28-junit-xsd.md
+    raw: docs/research/sources/raw/S28-junit-xsd.md
+    markdown: docs/research/sources/md/S28-junit-xsd.md
+    sha256: 147ff89ef34a82f9a1b2951e7cad251b98c9a7a48a0e0c8e44937141791f57a8
+  - id: S29-sarif-schema
+    tier: T1
+    title: 'SARIF 2.1.0 JSON schema'
+    url: 'https://github.com/oasis-tcs/sarif-spec'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S29-sarif-schema.md
+    raw: docs/research/sources/raw/S29-sarif-schema.md
+    markdown: docs/research/sources/md/S29-sarif-schema.md
+    sha256: c3b4bb2d6093897483348925aaa73af03b3e3f4bd4ca38cef26dcb4212a2682e
+  - id: S30-nx
+    tier: T1
+    title: 'Nx: affected project graph'
+    url: 'https://github.com/nrwl/nx'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S30-nx.md
+    raw: docs/research/sources/raw/S30-nx.md
+    markdown: docs/research/sources/md/S30-nx.md
+    sha256: 5403f80656e01752da1fd6e809da175a15123425bf307f30c5cc9c651898d8d7
+  - id: S32-lefthook
+    tier: T1
+    title: 'lefthook: git hooks with glob filters'
+    url: 'https://github.com/evilmartians/lefthook'
+    fetched: '2026-12-13'
+    archive: docs/research/sources/S32-lefthook.md
+    raw: docs/research/sources/raw/S32-lefthook.md
+    markdown: docs/research/sources/md/S32-lefthook.md
+    sha256: d766ea932cd1cf2251a8363a0e9fdcff5f24be123bf3132f42ba6e6cdf09b07d

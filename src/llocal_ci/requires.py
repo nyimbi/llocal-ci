@@ -259,6 +259,37 @@ def resolve(requirement: Requirement, *, root: Path) -> Evidence:
         # `signed: True, "signed by deadbeefdeadbeef"`. The requirement check
         # said unsigned and the provenance line said signed, about one file, in
         # one record.
+        # The producer's own expiry is a hard bound, checked before age: a
+        # manifest that says when its claims stop being usable is not argued
+        # with by a clock comparison.
+        expires = row.get("expires")
+        if isinstance(expires, str) and expires:
+            from datetime import date
+
+            try:
+                expired = date.fromisoformat(expires) < date.today()
+            except ValueError:
+                return Evidence(
+                    requirement,
+                    ok=False,
+                    detail=(
+                        f"{requirement.gate} passed at {commit[:12]} but its manifest records "
+                        f"an unreadable expiry {expires!r}; cannot prove the evidence is usable"
+                    ),
+                    commit=commit,
+                    path=str(path),
+                )
+            if expired:
+                return Evidence(
+                    requirement,
+                    ok=False,
+                    detail=(
+                        f"evidence expired on {expires} (declared by the manifest) for "
+                        f"{requirement.gate} at {commit[:12]}"
+                    ),
+                    commit=commit,
+                    path=str(path),
+                )
         # Freshness bound: stale/missing-stamp evidence is a FAIL (no override).
         if requirement.max_age_days is not None:
             stamp = stamp_of(row)

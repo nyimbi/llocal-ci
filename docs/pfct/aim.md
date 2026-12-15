@@ -21,7 +21,10 @@ Every feature's success metric should move one of these inputs.
 2. Agents are a real user segment. Test: `--json` usage in manifests and the agent prompts'
    adoption; if no agent ever reads the documents, drop the agent-specific surface.
 3. Cross-repo evidence matters in this workspace. Test: count `requires` declarations across
-   `~/src/pjs`; if almost none exist, the feature is speculation, not a job.
+   `~/src/pjs`. Measured 2026-12-13: 14 `ci.toml` at depth 4, zero real `requires` declarations
+   (the two grep hits are comments), while 5+ repositories have `.ci-runs`. The feature works
+   and nobody uses it: J-EV-07/08 are kept as `improve` until a real user appears, and the
+   evidence domain's floor is met from capabilities with actual use.
 4. A local run can be trusted as much as a hosted one. Test: the falsification and canary
    coverage of a project's own gates; if nobody requires proofs, honesty is not being bought.
 
@@ -102,10 +105,27 @@ is marked unresolved (F-10, F-11) and the job's evidence is provisional. A
 reviewer who finds a competitor offering a capability should relabel the job
 `improve` (we do it, do it better) rather than delete it.
 
+## Why the domains are cut this way
+
+The domains are the areas a user experiences, not code directories:
+**execution** is what happens while gates run, **evidence** is what a run leaves
+behind and hands over, **answers** is what the recorded history can tell you
+afterwards. Two placements need their reason stated:
+
+- **Trust lives in evidence, not execution.** `trust.json` is not a control that
+  runs; it is a record - of which command set the operator acknowledged - and
+  the question it answers ("has this config been reviewed?") is asked of the
+  record, like a signature. Its enforcement happens in execution, but its
+  artifact and its jobs (acknowledge, diff, refuse) are evidence jobs.
+- **Pre-run modes (`--doctor`, `--plan`, `--capabilities`) live in answers.**
+  They are answers to questions about a run that has not happened yet, produced
+  without executing anything. Putting them in execution would make the domain
+  "anything before gates run", which is a phase, not an area a user experiences.
+
 ## Domains and the floor
 
 Three domains: **execution** (running gates honestly), **evidence** (what a
-run records and hands over), **diagnosis** (what the history answers). The
+run records and hands over), **answers** (what the history answers). The
 owner's floor is 20 new capabilities per domain; this run's target meets it
 (20/20/20), each with a check that has been observed to fail once and pass now.
 

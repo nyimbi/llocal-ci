@@ -732,3 +732,21 @@ def test_tail_streams_rather_than_materialising(tmp_path, monkeypatch):
     tail = runner._tail(tmp_path / "big.log", lines=40)
     assert tail.splitlines()[-1] == f"line {total - 1}"
     assert len(tail.splitlines()) == 40
+
+
+def test_a_manifest_can_declare_when_its_claims_expire(tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    from llocal_ci.runner import write_manifest
+
+    gate = Gate(name="g", run="true", tier="fast")
+    project = _project(tmp_path, (gate,))
+    run = run_gates(project, decide((gate,), probe=lambda _: True), run_dir=tmp_path / "runs")
+    path = write_manifest(run, project, tmp_path / "ci.toml", expires_after_days=7)
+    assert path is not None
+    data = json.loads(path.read_text())
+    expected = (datetime.now(UTC) + timedelta(days=7)).date().isoformat()
+    assert data["expires"] == expected
+    # No declaration: the field exists and is empty, so readers can .get it.
+    plain = write_manifest(run, project, tmp_path / "ci.toml")
+    assert plain is not None and json.loads(plain.read_text())["expires"] == ""

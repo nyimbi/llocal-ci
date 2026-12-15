@@ -15,7 +15,7 @@ domains:
   name: running gates honestly on this machine
 - id: evidence
   name: what a run records and hands to someone else
-- id: diagnosis
+- id: answers
   name: what the recorded history answers
 pain:
   who: a developer or a coding agent deciding whether a change may proceed
@@ -64,8 +64,9 @@ jobs:
     source: docs/research/sources/S02-just.md
   edge: the gate runs in its own session, so the kill covers what the shell started
   sota:
-    method: start the child in a new session (setsid) and signal the process group
-    source: docs/research/sources/S02-just.md
+    method: start the child in a new session (start_new_session=True) and signal the whole process group
+      on timeout
+    source: docs/research/sources/S26-python-subprocess.md
   checks:
   - C-EX-03
 - id: J-EX-04
@@ -135,7 +136,8 @@ jobs:
     source: docs/research/sources/S04-pytest-exit.md
   edge: --allow-flaky excuses retry-passed flakies but never UNSTABLE
   sota:
-    method: repeat without cache (a repeat must actually run), classify the fraction, fail below 1.0
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): repeat
+      without cache (a repeat must actually run), classify the fraction, fail below 1.0'
     source: docs/research/sources/S04-pytest-exit.md
   checks:
   - C-EX-07
@@ -152,7 +154,8 @@ jobs:
     source: docs/research/sources/S04-pytest-exit.md
   edge: the quarantine is reported, never silent, and the run's exit accounts for it
   sota:
-    method: an ISO date bound on the result, reported beside the failure
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): an ISO
+      date bound on the result, reported beside the failure'
     source: docs/research/sources/S04-pytest-exit.md
   checks:
   - C-EX-08
@@ -183,7 +186,7 @@ jobs:
   done: two consecutive scans agree, then the run repeats; a config change stops the watch at exit 2
   benchmark:
     product: watchexec
-    does: watch a tree and re-run a command as files change
+    does: watch a tree and re-run a command as files change (with a --debounce window)
     source: docs/research/sources/S20-watchexec.md
   edge: a change seen in flight and settled next scan is still run (the debounce remembers it moved)
   sota:
@@ -211,6 +214,7 @@ jobs:
     source: docs/research/sources/S11-sysexits.md
   checks:
   - C-EX-11
+  - SEC-03
 - id: J-EX-12
   domain: execution
   kind: new
@@ -244,9 +248,9 @@ jobs:
     source: docs/research/sources/S08-gh-actions.md
   edge: tree hash and commit are recorded apart, because a dirty tree verifies something no commit describes
   sota:
-    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): one JSON
-      manifest per run, written by the runner, read by every analysis mode'
-    source: docs/research/sources/S08-gh-actions.md
+    method: 'a statement document: subject plus a typed predicate, so a reader knows what kind of claim
+      it holds'
+    source: docs/research/sources/S10-intoto-statement.md
   checks:
   - C-EV-01
   - C-EV-19
@@ -276,12 +280,12 @@ jobs:
   done: JUnit maps CACHED/FLAKY through properties and SARIF is 2.1.0 with rule ids and no invented locations
   benchmark:
     product: pytest --junitxml
-    does: JUnit for tests only, with no notion of cached or flaky as distinct states
-    source: docs/research/sources/S04-pytest-exit.md
+    does: JUnit for tests only, with no distinct cached or flaky state
+    source: docs/research/sources/S28-junit-xsd.md
   edge: CACHED and FLAKY are never represented as plain PASS without a property
   sota:
-    method: xUnit/JUnit XML with properties for non-standard states; SARIF 2.1.0 minimal compliant structure
-    source: docs/research/sources/S09-slsa-provenance.md
+    method: JUnit XML properties for non-standard states, and a SARIF 2.1.0 document for code scanning
+    source: docs/research/sources/S28-junit-xsd.md
   checks:
   - C-EV-03
 - id: J-EV-04
@@ -311,12 +315,13 @@ jobs:
     verified and notVerified gates
   benchmark:
     product: SLSA provenance tooling
-    does: provenance for builds; a test-suite run has no predicate
-    source: docs/research/sources/S09-slsa-provenance.md
+    does: a DSSE-wrapped Statement with a typed predicate
+    source: docs/research/sources/S24-dsse-protocol.md
   edge: gates that are not evidence are listed under notVerified, never dropped
   sota:
-    method: in-toto Statement v1 + a custom predicate type, signed when a key exists
-    source: docs/research/sources/S10-intoto-statement.md
+    method: 'DSSE envelope: PAE(type, body) pre-authentication encoding over a typed payload, inside an
+      in-toto Statement'
+    source: docs/research/sources/S24-dsse-protocol.md
   checks:
   - C-EV-05
   - C-EV-14
@@ -333,14 +338,15 @@ jobs:
     source: docs/research/sources/S09-slsa-provenance.md
   edge: UNSIGNED is exit 3, because an unconfigured machine is not a tampered one
   sota:
-    method: Ed25519 detached signature over canonical JSON; verify prints what a signature does not attest
-    source: docs/research/sources/S10-intoto-statement.md
+    method: Ed25519 (RFC 8032) signature over canonical JSON, verified against an explicit or embedded
+      public key
+    source: docs/research/sources/S25-rfc8032-ed25519.md
   checks:
   - C-EV-06
   - C-EV-16
 - id: J-EV-07
   domain: evidence
-  kind: new
+  kind: improve
   who: developer in an interdependent workspace
   job: make a gate depend on another repository's gate at a commit, with provenance labelled
   trigger: a gate declares requires
@@ -361,7 +367,7 @@ jobs:
   - C-EV-17
 - id: J-EV-08
   domain: evidence
-  kind: new
+  kind: improve
   who: developer
   job: refuse stale cross-repository evidence
   trigger: a requirement sets max_age_days
@@ -449,7 +455,7 @@ jobs:
   checks:
   - C-EV-12
 - id: J-DX-01
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer
   job: know which gate is worth its runtime
@@ -467,7 +473,7 @@ jobs:
   checks:
   - C-DX-01
 - id: J-DX-02
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer
   job: tell whether a failure is one returning defect or forty different ones
@@ -485,7 +491,7 @@ jobs:
   checks:
   - C-DX-02
 - id: J-DX-03
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer
   job: find two gates that claim the same thing but watch different inputs
@@ -503,7 +509,7 @@ jobs:
   checks:
   - C-DX-03
 - id: J-DX-04
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer
   job: know whether the suite got worse since it was last green, and never mistake no history for a clean
@@ -524,7 +530,7 @@ jobs:
   - C-DX-04
   - C-DX-13
 - id: J-DX-05
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer
   job: know who last touched the lines a failure names
@@ -537,12 +543,12 @@ jobs:
     source: docs/research/sources/S02-just.md
   edge: only paths the log names are blamed, never the touches set
   sota:
-    method: parse log locations, resolve at the root or by unique suffix, then git blame each line
-    source: docs/research/sources/S02-just.md
+    method: parse the log locations, resolve each path, and annotate its lines with git blame
+    source: docs/research/sources/S27-git-blame.md
   checks:
   - C-DX-05
 - id: J-DX-06
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer
   job: know which changed file a failure is actually reacting to
@@ -560,7 +566,7 @@ jobs:
   checks:
   - C-DX-06
 - id: J-DX-07
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer
   job: know what a gate costs, not just how long it takes
@@ -578,7 +584,7 @@ jobs:
   checks:
   - C-DX-07
 - id: J-DX-08
-  domain: diagnosis
+  domain: answers
   kind: new
   who: operator with a dashboard
   job: scrape the history as metrics
@@ -596,7 +602,7 @@ jobs:
   checks:
   - C-DX-08
 - id: J-DX-09
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer
   job: know whether a recorded run reproduces
@@ -608,12 +614,13 @@ jobs:
     source: docs/research/sources/S01-act.md
   edge: a record whose gates were all cached compared nothing, and that is exit 3
   sota:
-    method: tree-checked, cache-off re-execution of the recorded commands with per-gate comparison states
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): tree-checked,
+      cache-off re-execution of the recorded commands with per-gate comparison states'
     source: docs/research/sources/S01-act.md
   checks:
   - C-DX-09
 - id: J-DX-10
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer before a run
   job: know whether a run will work before paying for it, with warnings I can choose to make fatal
@@ -632,7 +639,7 @@ jobs:
   - C-DX-10
   - C-DX-19
 - id: J-DX-11
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer
   job: see what a run would do before it does it
@@ -650,7 +657,7 @@ jobs:
   checks:
   - C-DX-11
 - id: J-DX-12
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer or agent
   job: understand why a gate has the status it has
@@ -662,7 +669,8 @@ jobs:
     source: docs/research/sources/S04-pytest-exit.md
   edge: a named run id that does not exist is exit 2, not a fallback
   sota:
-    method: a pure function from status and reason fields to one sentence, shared by every renderer
+    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): a pure
+      function from status and reason fields to one sentence, shared by every renderer'
     source: docs/research/sources/S04-pytest-exit.md
   checks:
   - C-DX-12
@@ -679,9 +687,9 @@ jobs:
     source: docs/research/sources/S08-gh-actions.md
   edge: the wave already in flight finishes, which is the honest boundary of the promise
   sota:
-    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): stop starting
-      new waves after the first failure, report every gate not run'
-    source: docs/research/sources/S08-gh-actions.md
+    method: stop starting new work after a failure by default, with an explicit opt-in to continue (ninja
+      stops on error unless -k)
+    source: docs/research/sources/S23-ninja-pools.md
   checks:
   - C-EX-13
 - id: J-EX-14
@@ -697,9 +705,9 @@ jobs:
     source: docs/research/sources/S08-gh-actions.md
   edge: the document and $? agree on the code
   sota:
-    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): a total
-      exit contract where 3 means nothing failed and nothing was verified'
-    source: docs/research/sources/S08-gh-actions.md
+    method: a total exit vocabulary that separates usage errors from program outcomes (sysexits categories;
+      ours is 0/1/2/3)
+    source: docs/research/sources/S11-sysexits.md
   checks:
   - C-EX-14
 - id: J-EX-19
@@ -789,7 +797,7 @@ jobs:
   checks:
   - C-EV-20
 - id: J-DX-14
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer
   job: have graph output be diffable
@@ -806,7 +814,7 @@ jobs:
   checks:
   - C-DX-14
 - id: J-DX-15
-  domain: diagnosis
+  domain: answers
   kind: new
   who: agent
   job: ask what the build can do with no config at all
@@ -824,7 +832,7 @@ jobs:
   checks:
   - C-DX-15
 - id: J-DX-16
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer
   job: not be told a mutant was killed by the interpreter
@@ -842,7 +850,7 @@ jobs:
   checks:
   - C-DX-16
 - id: J-DX-17
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer
   job: know whether a negative fact still holds
@@ -859,7 +867,7 @@ jobs:
   checks:
   - C-DX-17
 - id: J-DX-18
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer
   job: see the counts a dependency proposal rests on
@@ -877,7 +885,7 @@ jobs:
   checks:
   - C-DX-18
 - id: J-DX-20
-  domain: diagnosis
+  domain: answers
   kind: new
   who: wrapper
   job: never get prose where I asked for a document
@@ -889,9 +897,9 @@ jobs:
     source: docs/research/sources/S08-gh-actions.md
   edge: a wrapper parsing prose as JSON reports success for a table
   sota:
-    method: 'unverified-provisional (components named in the method text; findings F-09, F-11): one document
-      per mode, shape tested against docs/schema/output-schemas.md'
-    source: docs/research/sources/S08-gh-actions.md
+    method: one JSON document per mode, shaped like a published schema (SARIF is the reference for a machine-readable
+      analysis document)
+    source: docs/research/sources/S29-sarif-schema.md
   checks:
   - C-DX-20
 - id: J-EX-21
@@ -902,14 +910,14 @@ jobs:
   trigger: --changed or --staged
   done: the worktree change set selects exactly the gates it touches, through the same matcher as --touches
   benchmark:
-    product: GitHub Actions
-    does: path filters on push/pull_request triggers, evaluated server-side
-    source: docs/research/sources/S08-gh-actions.md
+    product: lefthook
+    does: filters hook jobs by glob over the staged file list
+    source: docs/research/sources/S32-lefthook.md
   edge: an unanswerable tree is exit 2, because an unknown change set is not an empty one
   sota:
-    method: git diff/ls-files change set fed to the one touches matcher, mutually exclusive with the other
-      selectors
-    source: docs/research/sources/S08-gh-actions.md
+    method: a change set of staged or worktree files fed to one glob matcher, as lefthook filters jobs
+      by glob over {staged_files}
+    source: docs/research/sources/S32-lefthook.md
   checks:
   - C-EX-21
 - id: J-EX-22
@@ -920,13 +928,13 @@ jobs:
   trigger: --affected deps with a diff-based selection
   done: the transitive dependents run too, and prerequisites are always included
   benchmark:
-    product: GitHub Actions
-    does: needs edges only order jobs; a change does not propagate
-    source: docs/research/sources/S08-gh-actions.md
+    product: Nx
+    does: caches what did not change and runs only what is affected, from a project graph
+    source: docs/research/sources/S30-nx.md
   edge: deps without a diff-based selection is exit 2
   sota:
-    method: fixpoint over depends_on, preserving declaration order, then prerequisite closure
-    source: docs/research/sources/S08-gh-actions.md
+    method: 'a project graph and an affected closure: run what depends on what changed, transitively'
+    source: docs/research/sources/S30-nx.md
   checks:
   - C-EX-22
 - id: J-EX-23
@@ -959,7 +967,7 @@ jobs:
     source: docs/research/sources/S07-tox.md
   edge: it replaces the tier selection entirely, which is what makes it useful in the inner loop
   sota:
-    method: selection by name over the declared gate list, documented as a replacement
+    method: select named environments explicitly (tox -e name)
     source: docs/research/sources/S07-tox.md
   checks:
   - C-EX-24
@@ -972,11 +980,11 @@ jobs:
   done: both tiers run, once each, and default expands to fast+default
   benchmark:
     product: tox
-    does: one environment list per invocation, no composition
+    does: composes environments with -e a,b and runs each in its own environment
     source: docs/research/sources/S07-tox.md
   edge: default expands wherever it appears, so it is never run twice
   sota:
-    method: parse a comma expression into a tier set with default expanded to its members
+    method: compose named environments in one expression (tox -e a,b)
     source: docs/research/sources/S07-tox.md
   checks:
   - C-EX-25
@@ -1066,13 +1074,13 @@ jobs:
     source: docs/research/sources/S09-slsa-provenance.md
   edge: with a public key the check is against that key; without one it says what it cannot say
   sota:
-    method: Ed25519 verification against an explicit public key when given, else the embedded one with
-      a stated limit
-    source: docs/research/sources/S10-intoto-statement.md
+    method: 'Ed25519 verification: a signature proves integrity against a key, and without an external
+      key it proves only that the file is intact'
+    source: docs/research/sources/S25-rfc8032-ed25519.md
   checks:
   - C-EV-25
 - id: J-DX-21
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer
   job: know that a gate has actually been shown able to fail before trusting its green
@@ -1091,7 +1099,7 @@ jobs:
   checks:
   - C-DX-21
 - id: J-DX-22
-  domain: diagnosis
+  domain: answers
   kind: new
   who: developer
   job: know the dispatcher and the guard can actually report failure
@@ -1107,6 +1115,45 @@ jobs:
     source: docs/research/sources/S04-pytest-exit.md
   checks:
   - C-DX-22
+- id: J-EV-26
+  domain: evidence
+  kind: new
+  who: reviewer of a run
+  job: open one recorded run offline as a directory with its evidence and digests
+  trigger: --bundle DIR
+  done: the manifest, logs and traces are copied (not the cache), with a README and a SHA256SUMS that
+    verifies
+  benchmark:
+    product: CI artifact zips
+    does: uploads whatever the workflow says, often logs without a manifest or digests
+    source: docs/research/sources/S08-gh-actions.md
+  edge: refuses a non-empty destination rather than mixing two runs
+  sota:
+    method: copy the evidence files, exclude machine state, write a manifest of sha256 digests a recipient
+      can check (the TUF/in-toto habit of shipping verifiable material)
+    source: docs/research/sources/S19-tuf-spec.md
+  checks:
+  - C-EV-26
+- id: J-EV-27
+  domain: evidence
+  kind: new
+  who: consumer of evidence
+  job: know when a recorded claim may no longer be used
+  trigger: --expires-after-days N, or a manifest that records an expiry
+  done: the manifest records the date, and a cross-repo requirement refuses evidence past it (or with
+    an unreadable one)
+  benchmark:
+    product: TUF
+    does: signed metadata with an expiry that clients enforce
+    source: docs/research/sources/S19-tuf-spec.md
+  edge: absence of the field means no declared expiry, not expired
+  sota:
+    method: producer-declared expiry recorded in the document, enforced by the consumer (TUF timestamp
+      role is the prior art)
+    source: docs/research/sources/S19-tuf-spec.md
+  checks:
+  - C-EV-27
+  - C-EV-28
 architecture:
   layers:
   - entry
@@ -1145,3 +1192,22 @@ architecture:
     - C-10
     - C-11
     - C-12
+  manifest_schema: 'owned by history.py (readers) and runner.py (writer), versioned additively: every
+    new field has a default and old manifests stay readable'
+  mode_to_module:
+    run: cli.py -> runner.py (schedule.py, cache.py)
+    doctor/plan/explain/capabilities/graph: doctor.py, plan.py, explain.py, capabilities.py, graph.py
+    history modes: history.py (coverage.py, trend.py, blame.py, cost.py, metrics.py, critical.py)
+    prove modes: falsify.py, mutate.py, recheck.py, attribute.py, replay.py
+    exports: export.py, report.py, attest.py, sign.py, notify.py
+    web/live: web.py, live.py, ui.py
+  sublayers:
+    entry: cli.py
+    execution: runner.py, schedule.py, cache.py, registry.py, select.py, watch.py
+    evidence: history.py, export.py, attest.py, sign.py, trust.py, requires.py, report.py, notify.py,
+      ledger.py, blobs.py
+    answers: doctor.py, plan.py, explain.py, capabilities.py, graph.py, coverage.py, trend.py, blame.py,
+      cost.py, metrics.py, critical.py, recheck.py, contract.py
+    safety: guard.py, sandbox.py
+    config: config.py, schema.py, globs.py, discover.py, observe.py
+    plugins: gates/

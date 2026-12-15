@@ -61,7 +61,7 @@
   },
   "C-DX-11": {
     "baseline": "pass",
-    "run": "uv run pytest -q tests/test_plan.py -k \"not_run or executes or no_subprocess\"",
+    "run": "uv run pytest -q tests/test_plan.py::test_plan_executes_nothing",
     "seen_fail": true,
     "seen_pass": true
   },
@@ -278,6 +278,24 @@
   "C-EV-25": {
     "baseline": "pass",
     "run": "uv run pytest -q tests/test_sign.py::test_a_manifest_can_be_checked_without_the_signer_s_key",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-26": {
+    "baseline": "fail",
+    "run": "uv run pytest -q tests/test_bundle.py::test_a_bundle_has_the_evidence_but_not_the_cache",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-27": {
+    "baseline": "fail",
+    "run": "uv run pytest -q tests/test_phase0.py::test_a_manifest_can_declare_when_its_claims_expire",
+    "seen_fail": true,
+    "seen_pass": true
+  },
+  "C-EV-28": {
+    "baseline": "fail",
+    "run": "uv run pytest -q tests/test_requires.py::test_expired_evidence_fails_even_when_the_gate_passed",
     "seen_fail": true,
     "seen_pass": true
   },

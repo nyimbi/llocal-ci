@@ -2,7 +2,7 @@
 
 For people, not agents. Generated from `target.yaml` and `invariants.yaml` by
 `docs/pfct/tools/build_catalog.py`, so it cannot list a job the run does not have.
-60 jobs, 75 job checks, 77 invariants in all. Every check is a
+62 jobs, 79 job checks, 80 invariants in all. Every check is a
 real test of this repository, has been observed failing once, and passes now.
 
 
@@ -35,7 +35,7 @@ provisional where absence could not be established.
 
 | J-EX-10 | execution | developer | watch a tree and re-run the selection only once a change settles | files change while --watch is running | two consecutive scans agree, then the run repeats; a config change stops the watch at exit 2 | works | C-EX-10 | P2 |
 
-| J-EX-11 | execution | developer | refuse to run a gate against a database that is not a scratch one | any DSN is exported to a gate's environment | protected names, the maintenance database, an empty DSN and a DSN naming no database are refused before any command runs | works | C-EX-11 | P0 |
+| J-EX-11 | execution | developer | refuse to run a gate against a database that is not a scratch one | any DSN is exported to a gate's environment | protected names, the maintenance database, an empty DSN and a DSN naming no database are refused before any command runs | works | C-EX-11, SEC-03 | P0 |
 
 | J-EX-12 | execution | developer | know when a declared confinement was actually applied | a gate declares denies = ["network"] | the run reports the sandbox backend that confined it, or why it did not | works | C-EX-12 | P1 |
 
@@ -63,29 +63,29 @@ provisional where absence could not be established.
 
 | J-EV-12 | evidence | operator | keep gate logs from being committed or read by another local account | a run directory is created | the run directory carries its own ignore rule so gate logs are not committed by accident | works | C-EV-12 | P2 |
 
-| J-DX-01 | diagnosis | developer | know which gate is worth its runtime | --health | each gate has a score and the reason for it, including "passes but was never shown to fail" | works | C-DX-01 | P1 |
+| J-DX-01 | answers | developer | know which gate is worth its runtime | --health | each gate has a score and the reason for it, including "passes but was never shown to fail" | works | C-DX-01 | P1 |
 
-| J-DX-02 | diagnosis | developer | tell whether a failure is one returning defect or forty different ones | --clusters over history | failures are grouped by normalized signature, with count and run count per cause | works | C-DX-02 | P2 |
+| J-DX-02 | answers | developer | tell whether a failure is one returning defect or forty different ones | --clusters over history | failures are grouped by normalized signature, with count and run count per cause | works | C-DX-02 | P2 |
 
-| J-DX-03 | diagnosis | developer | find two gates that claim the same thing but watch different inputs | --coverage | pairs with one `proves` and never-co-moving inputs are reported with the run count | works | C-DX-03 | P2 |
+| J-DX-03 | answers | developer | find two gates that claim the same thing but watch different inputs | --coverage | pairs with one `proves` and never-co-moving inputs are reported with the run count | works | C-DX-03 | P2 |
 
-| J-DX-04 | diagnosis | developer | know whether the suite got worse since it was last green, and never mistake no history for a clean trend | --trend | two windows (since last green, N runs, or a run id) compared for new failures, flake rises and p95 slowdowns | works | C-DX-04, C-DX-13 | P1 |
+| J-DX-04 | answers | developer | know whether the suite got worse since it was last green, and never mistake no history for a clean trend | --trend | two windows (since last green, N runs, or a run id) compared for new failures, flake rises and p95 slowdowns | works | C-DX-04, C-DX-13 | P1 |
 
-| J-DX-05 | diagnosis | developer | know who last touched the lines a failure names | --blame | each path:line in the failing log maps to commits, newest first, and uncommitted lines get their own row | works | C-DX-05 | P2 |
+| J-DX-05 | answers | developer | know who last touched the lines a failure names | --blame | each path:line in the failing log maps to commits, newest first, and uncommitted lines get their own row | works | C-DX-05 | P2 |
 
-| J-DX-06 | diagnosis | developer | know which changed file a failure is actually reacting to | --attribute BASE | a bisection over subsets of the diff, every probe a real run, names the file or refuses | works | C-DX-06 | P2 |
+| J-DX-06 | answers | developer | know which changed file a failure is actually reacting to | --attribute BASE | a bisection over subsets of the diff, every probe a real run, names the file or refuses | works | C-DX-06 | P2 |
 
-| J-DX-07 | diagnosis | developer | know what a gate costs, not just how long it takes | --cost | each gate is priced by duration times the lease it holds, cached and skipped runs priced at zero | works | C-DX-07 | P2 |
+| J-DX-07 | answers | developer | know what a gate costs, not just how long it takes | --cost | each gate is priced by duration times the lease it holds, cached and skipped runs priced at zero | works | C-DX-07 | P2 |
 
-| J-DX-08 | diagnosis | operator with a dashboard | scrape the history as metrics | --metrics | Prometheus text with escaped names and no absent series exported as zero | works | C-DX-08 | P2 |
+| J-DX-08 | answers | operator with a dashboard | scrape the history as metrics | --metrics | Prometheus text with escaped names and no absent series exported as zero | works | C-DX-08 | P2 |
 
-| J-DX-09 | diagnosis | developer | know whether a recorded run reproduces | --replay | the same tree's gates re-run with the cache off, verdicts compared, exclusions named | works | C-DX-09 | P1 |
+| J-DX-09 | answers | developer | know whether a recorded run reproduces | --replay | the same tree's gates re-run with the cache off, verdicts compared, exclusions named | works | C-DX-09 | P1 |
 
-| J-DX-10 | diagnosis | developer before a run | know whether a run will work before paying for it, with warnings I can choose to make fatal | --doctor | findings with stable codes for config, touches, proofs, guards, capabilities and sandbox, executing no gate | works | C-DX-10, C-DX-19 | P1, P2 |
+| J-DX-10 | answers | developer before a run | know whether a run will work before paying for it, with warnings I can choose to make fatal | --doctor | findings with stable codes for config, touches, proofs, guards, capabilities and sandbox, executing no gate | works | C-DX-10, C-DX-19 | P1, P2 |
 
-| J-DX-11 | diagnosis | developer | see what a run would do before it does it | --plan | selection, waves, resolved commands, probes, guard/sandbox verdicts, timeout sources and cache status, executing nothing | works | C-DX-11 | P1 |
+| J-DX-11 | answers | developer | see what a run would do before it does it | --plan | selection, waves, resolved commands, probes, guard/sandbox verdicts, timeout sources and cache status, executing nothing | works | C-DX-11 | P1 |
 
-| J-DX-12 | diagnosis | developer or agent | understand why a gate has the status it has | --explain | a deterministic why per gate from recorded fields (or a planned explanation when nothing is recorded) | works | C-DX-12 | P2 |
+| J-DX-12 | answers | developer or agent | understand why a gate has the status it has | --explain | a deterministic why per gate from recorded fields (or a planned explanation when nothing is recorded) | works | C-DX-12 | P2 |
 
 | J-EX-13 | execution | developer | not waste wall clock starting gates after a failure | --fail-fast and a gate fails | later waves are not started, and the summary names what did not run | works | C-EX-13 | P1 |
 
@@ -101,17 +101,17 @@ provisional where absence could not be established.
 
 | J-EV-20 | evidence | auditor | see an excused failure and its expiry in the record | a quarantined gate fails | the manifest records the quarantine date beside the failure | works | C-EV-20 | P2 |
 
-| J-DX-14 | diagnosis | developer | have graph output be diffable | --graph dot twice over the same config | byte-identical output, with quotes escaped | works | C-DX-14 | P2 |
+| J-DX-14 | answers | developer | have graph output be diffable | --graph dot twice over the same config | byte-identical output, with quotes escaped | works | C-DX-14 | P2 |
 
-| J-DX-15 | diagnosis | agent | ask what the build can do with no config at all | --capabilities on a tree whose config is refused | the document answers, because it is a fact about the build | works | C-DX-15 | P1 |
+| J-DX-15 | answers | agent | ask what the build can do with no config at all | --capabilities on a tree whose config is refused | the document answers, because it is a fact about the build | works | C-DX-15 | P1 |
 
-| J-DX-16 | diagnosis | developer | not be told a mutant was killed by the interpreter | --mutate on a gate | a mutant that does not parse is discarded, never counted as a kill | works | C-DX-16 | P2 |
+| J-DX-16 | answers | developer | not be told a mutant was killed by the interpreter | --mutate on a gate | a mutant that does not parse is discarded, never counted as a kill | works | C-DX-16 | P2 |
 
-| J-DX-17 | diagnosis | developer | know whether a negative fact still holds | --recheck | HOLDS, MOVED and UNREACHABLE are reported apart, with exit codes for each | works | C-DX-17 | P2 |
+| J-DX-17 | answers | developer | know whether a negative fact still holds | --recheck | HOLDS, MOVED and UNREACHABLE are reported apart, with exit codes for each | works | C-DX-17 | P2 |
 
-| J-DX-18 | diagnosis | developer | see the counts a dependency proposal rests on | --order | the co-failure counts are printed beside each proposed edge | works | C-DX-18 | P2 |
+| J-DX-18 | answers | developer | see the counts a dependency proposal rests on | --order | the co-failure counts are printed beside each proposed edge | works | C-DX-18 | P2 |
 
-| J-DX-20 | diagnosis | wrapper | never get prose where I asked for a document | --json with a question mode | one document with kind and exit_code, and --events is refused | works | C-DX-20 | P1 |
+| J-DX-20 | answers | wrapper | never get prose where I asked for a document | --json with a question mode | one document with kind and exit_code, and --events is refused | works | C-DX-20 | P1 |
 
 | J-EX-21 | execution | developer | select gates by the worktree or index change set without a base ref | --changed or --staged | the worktree change set selects exactly the gates it touches, through the same matcher as --touches | works | C-EX-21 | P1 |
 
@@ -133,9 +133,13 @@ provisional where absence could not be established.
 
 | J-EV-25 | evidence | developer | not over-trust a signature checked against the key inside the same file | --verify without --public-key | the output says it proves only that the file is intact, because anyone can sign a lie | works | C-EV-25 | P2 |
 
-| J-DX-21 | diagnosis | developer | know that a gate has actually been shown able to fail before trusting its green | --falsify, or a run with require_falsification = true | each gate runs its declared mutation and is PROVEN or UNPROVEN, and an unproven gate exits 2 when required | works | C-DX-21 | P1 |
+| J-DX-21 | answers | developer | know that a gate has actually been shown able to fail before trusting its green | --falsify, or a run with require_falsification = true | each gate runs its declared mutation and is PROVEN or UNPROVEN, and an unproven gate exits 2 when required | works | C-DX-21 | P1 |
 
-| J-DX-22 | diagnosis | developer | know the dispatcher and the guard can actually report failure | --canary or --canary-guard | every command becomes false and every gate must FAIL; a planted protected DSN must be refused | works | C-DX-22 | P1 |
+| J-DX-22 | answers | developer | know the dispatcher and the guard can actually report failure | --canary or --canary-guard | every command becomes false and every gate must FAIL; a planted protected DSN must be refused | works | C-DX-22 | P1 |
+
+| J-EV-26 | evidence | reviewer of a run | open one recorded run offline as a directory with its evidence and digests | --bundle DIR | the manifest, logs and traces are copied (not the cache), with a README and a SHA256SUMS that verifies | works | C-EV-26 | P2 |
+
+| J-EV-27 | evidence | consumer of evidence | know when a recorded claim may no longer be used | --expires-after-days N, or a manifest that records an expiry | the manifest records the date, and a cross-repo requirement refuses evidence past it (or with an unreadable one) | works | C-EV-27, C-EV-28 | P2 |
 
 
 ## Features, by domain
@@ -348,7 +352,7 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Kind and domain:** new in `execution`. **Status today:** works.
 
-- **Benchmark:** watchexec - watch a tree and re-run a command as files change (archived: `docs/research/sources/S20-watchexec.md`).
+- **Benchmark:** watchexec - watch a tree and re-run a command as files change (with a --debounce window) (archived: `docs/research/sources/S20-watchexec.md`).
 
 - **Edge over it:** a change seen in flight and settled next scan is still run (the debounce remembers it moved).
 
@@ -380,6 +384,8 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 - **Acceptance and technical notes:**
   - `C-EX-11` (P0, coverage): a DSN naming a protected database is refused before any command runs
     `uv run pytest -q tests/test_guard.py::test_refuses_the_protected_production_database`
+  - `SEC-03` (P0, correctness): a percent-encoded protected database name is refused (boundary - DSN guard normal form)
+    `uv run pytest -q tests/test_phase0.py::test_a_percent_encoded_protected_name_is_refused`
 
 - **Non-goals:** does not emulate GitHub Actions workflows; does not orchestrate containers or services; does not manage accounts or a hosted runner.
 
@@ -509,7 +515,7 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Kind and domain:** new in `execution`. **Status today:** works.
 
-- **Benchmark:** GitHub Actions - path filters on push/pull_request triggers, evaluated server-side (archived: `docs/research/sources/S08-gh-actions.md`).
+- **Benchmark:** lefthook - filters hook jobs by glob over the staged file list (archived: `docs/research/sources/S32-lefthook.md`).
 
 - **Edge over it:** an unanswerable tree is exit 2, because an unknown change set is not an empty one.
 
@@ -532,7 +538,7 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Kind and domain:** new in `execution`. **Status today:** works.
 
-- **Benchmark:** GitHub Actions - needs edges only order jobs; a change does not propagate (archived: `docs/research/sources/S08-gh-actions.md`).
+- **Benchmark:** Nx - caches what did not change and runs only what is affected, from a project graph (archived: `docs/research/sources/S30-nx.md`).
 
 - **Edge over it:** deps without a diff-based selection is exit 2.
 
@@ -601,7 +607,7 @@ Non-goals of this domain: does not emulate GitHub Actions workflows; does not or
 
 - **Kind and domain:** new in `execution`. **Status today:** works.
 
-- **Benchmark:** tox - one environment list per invocation, no composition (archived: `docs/research/sources/S07-tox.md`).
+- **Benchmark:** tox - composes environments with -e a,b and runs each in its own environment (archived: `docs/research/sources/S07-tox.md`).
 
 - **Edge over it:** default expands wherever it appears, so it is never run twice.
 
@@ -677,7 +683,7 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Kind and domain:** new in `evidence`. **Status today:** works.
 
-- **Benchmark:** pytest --junitxml - JUnit for tests only, with no notion of cached or flaky as distinct states (archived: `docs/research/sources/S04-pytest-exit.md`).
+- **Benchmark:** pytest --junitxml - JUnit for tests only, with no distinct cached or flaky state (archived: `docs/research/sources/S28-junit-xsd.md`).
 
 - **Edge over it:** CACHED and FLAKY are never represented as plain PASS without a property.
 
@@ -723,7 +729,7 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Kind and domain:** new in `evidence`. **Status today:** works.
 
-- **Benchmark:** SLSA provenance tooling - provenance for builds; a test-suite run has no predicate (archived: `docs/research/sources/S09-slsa-provenance.md`).
+- **Benchmark:** SLSA provenance tooling - a DSSE-wrapped Statement with a typed predicate (archived: `docs/research/sources/S24-dsse-protocol.md`).
 
 - **Edge over it:** gates that are not evidence are listed under notVerified, never dropped.
 
@@ -771,7 +777,7 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Trigger and done:** a gate declares requires; done when the requirement resolves against that repository's recorded manifests, pinned by commit prefix, or fails the run.
 
-- **Kind and domain:** new in `evidence`. **Status today:** works.
+- **Kind and domain:** improve in `evidence`. **Status today:** works.
 
 - **Benchmark:** running both repositories by hand - remember that the other one passed (archived: `docs/research/sources/S01-act.md`).
 
@@ -796,7 +802,7 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 
 - **Trigger and done:** a requirement sets max_age_days; done when evidence older than the bound, or with no readable timestamp, fails with the age and the bound.
 
-- **Kind and domain:** new in `evidence`. **Status today:** works.
+- **Kind and domain:** improve in `evidence`. **Status today:** works.
 
 - **Benchmark:** TUF - signed metadata with expiry, and clients refuse expired metadata (archived: `docs/research/sources/S19-tuf-spec.md`).
 
@@ -1097,9 +1103,57 @@ Non-goals of this domain: does not store evidence in a database; does not invent
 - **Priority:** P2.
 
 
-### diagnosis: what the recorded history answers
+#### J-EV-26 - open one recorded run offline as a directory with its evidence and digests
 
-Non-goals of this domain: does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **What it lets you do:** open one recorded run offline as a directory with its evidence and digests.
+
+- **Trigger and done:** --bundle DIR; done when the manifest, logs and traces are copied (not the cache), with a README and a SHA256SUMS that verifies.
+
+- **Kind and domain:** new in `evidence`. **Status today:** works.
+
+- **Benchmark:** CI artifact zips - uploads whatever the workflow says, often logs without a manifest or digests (archived: `docs/research/sources/S08-gh-actions.md`).
+
+- **Edge over it:** refuses a non-empty destination rather than mixing two runs.
+
+- **Success metric:** the manifest, logs and traces are copied (not the cache), with a README and a SHA256SUMS that verifies.
+
+- **Acceptance and technical notes:**
+  - `C-EV-26` (P2, coverage): a bundle carries the evidence files but not the cache, with a verifiable digest list
+    `uv run pytest -q tests/test_bundle.py::test_a_bundle_has_the_evidence_but_not_the_cache`
+
+- **Non-goals:** does not store evidence in a database; does not invent SLSA provenance; does not send a notification unless asked.
+
+- **Priority:** P2.
+
+
+#### J-EV-27 - know when a recorded claim may no longer be used
+
+- **What it lets you do:** know when a recorded claim may no longer be used.
+
+- **Trigger and done:** --expires-after-days N, or a manifest that records an expiry; done when the manifest records the date, and a cross-repo requirement refuses evidence past it (or with an unreadable one).
+
+- **Kind and domain:** new in `evidence`. **Status today:** works.
+
+- **Benchmark:** TUF - signed metadata with an expiry that clients enforce (archived: `docs/research/sources/S19-tuf-spec.md`).
+
+- **Edge over it:** absence of the field means no declared expiry, not expired.
+
+- **Success metric:** the manifest records the date, and a cross-repo requirement refuses evidence past it (or with an unreadable one).
+
+- **Acceptance and technical notes:**
+  - `C-EV-27` (P2, coverage): a manifest records the declared expiry date, and an empty one when none is declared
+    `uv run pytest -q tests/test_phase0.py::test_a_manifest_can_declare_when_its_claims_expire`
+  - `C-EV-28` (P2, coverage): expired evidence fails a requirement even when the pinned gate passed
+    `uv run pytest -q tests/test_requires.py::test_expired_evidence_fails_even_when_the_gate_passed`
+
+- **Non-goals:** does not store evidence in a database; does not invent SLSA provenance; does not send a notification unless asked.
+
+- **Priority:** P2.
+
+
+### answers: what the recorded history answers
+
+Non-goals of this domain: .
 
 
 #### J-DX-01 - know which gate is worth its runtime
@@ -1108,7 +1162,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --health; done when each gate has a score and the reason for it, including "passes but was never shown to fail".
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** GitHub Actions insights - a success percentage per workflow, with no notion of whether the gate can detect anything (archived: `docs/research/sources/S08-gh-actions.md`).
 
@@ -1120,7 +1174,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-01` (P1, coverage): a gate's health score names the reason for the score
     `uv run pytest -q tests/test_history.py -k "health or score"`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P1.
 
@@ -1131,7 +1185,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --clusters over history; done when failures are grouped by normalized signature, with count and run count per cause.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** Drain3 - online log template mining that clusters messages into templates (archived: `docs/research/sources/S17-drain3.md`).
 
@@ -1143,7 +1197,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-02` (P2, coverage): failure signatures normalise volatile fields so one defect is one cluster
     `uv run pytest -q tests/test_history.py -k "cluster or signature"`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P2.
 
@@ -1154,7 +1208,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --coverage; done when pairs with one `proves` and never-co-moving inputs are reported with the run count.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** nobody - reads the proves lines and assumes the claims are covered (archived: `docs/research/sources/S01-act.md`).
 
@@ -1166,7 +1220,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-03` (P2, coverage): two gates claiming one thing with divergent inputs are reported
     `uv run pytest -q tests/test_coverage.py -k "diverge or claim"`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P2.
 
@@ -1177,7 +1231,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --trend; done when two windows (since last green, N runs, or a run id) compared for new failures, flake rises and p95 slowdowns.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** ruptures (PELT) - off-line change point detection over non-stationary series (archived: `docs/research/sources/S18-ruptures.md`).
 
@@ -1191,7 +1245,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-13` (P1, coverage): a trend over no history exits 3 instead of reporting a clean trend
     `uv run pytest -q tests/test_trend.py::test_trend_no_history_exits_3`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P1.
 
@@ -1202,7 +1256,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --blame; done when each path:line in the failing log maps to commits, newest first, and uncommitted lines get their own row.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** git blame by hand, per line - four commands and an interruption for every failure (archived: `docs/research/sources/S02-just.md`).
 
@@ -1214,7 +1268,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-05` (P2, coverage): blame maps failing log lines to commits and uncommitted lines separately
     `uv run pytest -q tests/test_blame.py -k "uncommitted"`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P2.
 
@@ -1225,7 +1279,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --attribute BASE; done when a bisection over subsets of the diff, every probe a real run, names the file or refuses.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** git bisect run - binary search over commits with a script that exits non-zero on the bad state (archived: `docs/research/sources/S16-git-bisect.md`).
 
@@ -1237,7 +1291,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-06` (P2, coverage): attribute bisects the diff to the file that carries the failure
     `uv run pytest -q tests/test_attribute.py::test_a_single_culprit_is_implicated_and_the_rest_cleared`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P2.
 
@@ -1248,7 +1302,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --cost; done when each gate is priced by duration times the lease it holds, cached and skipped runs priced at zero.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** CI billing minutes - one price per minute, whatever the gate holds (archived: `docs/research/sources/S08-gh-actions.md`).
 
@@ -1260,7 +1314,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-07` (P2, coverage): cost is weighted by the lease a gate holds, and cached gates cost nothing
     `uv run pytest -q tests/test_cost.py -k "weight or cached"`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P2.
 
@@ -1271,7 +1325,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --metrics; done when Prometheus text with escaped names and no absent series exported as zero.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** hosted CI dashboards - a proprietary API per vendor (archived: `docs/research/sources/S08-gh-actions.md`).
 
@@ -1283,7 +1337,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-08` (P2, coverage): metrics escape gate names and never export an absent series as zero
     `uv run pytest -q tests/test_metrics.py::test_a_quote_in_a_gate_name_does_not_break_the_scrape tests/test_metrics.py::test_an_unmeasured_gate_emits_no_rate`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P2.
 
@@ -1294,7 +1348,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --replay; done when the same tree's gates re-run with the cache off, verdicts compared, exclusions named.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** rerunning by hand - no comparison, no cache discipline, no tree check (archived: `docs/research/sources/S01-act.md`).
 
@@ -1306,7 +1360,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-09` (P1, coverage): replay checks the tree and runs with the cache off, and a nothing-comparable record is exit 3
     `uv run pytest -q tests/test_replay.py -k "tree or cache or nothing"`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P1.
 
@@ -1317,7 +1371,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --doctor; done when findings with stable codes for config, touches, proofs, guards, capabilities and sandbox, executing no gate.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** running it and reading the failure - the wall clock is the feedback (archived: `docs/research/sources/S01-act.md`).
 
@@ -1331,7 +1385,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-19` (P2, coverage): --strict makes doctor warnings exit 2
     `uv run pytest -q tests/test_doctor.py::test_strict_makes_warnings_exit_two`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P1, P2.
 
@@ -1342,7 +1396,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --plan; done when selection, waves, resolved commands, probes, guard/sandbox verdicts, timeout sources and cache status, executing nothing.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** make -n - prints commands, knowing nothing about resources, guards or cache (archived: `docs/research/sources/S02-just.md`).
 
@@ -1352,9 +1406,9 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Acceptance and technical notes:**
   - `C-DX-11` (P1, coverage): plan computes the run without executing a gate command
-    `uv run pytest -q tests/test_plan.py -k "not_run or executes or no_subprocess"`
+    `uv run pytest -q tests/test_plan.py::test_plan_executes_nothing`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P1.
 
@@ -1365,7 +1419,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --explain; done when a deterministic why per gate from recorded fields (or a planned explanation when nothing is recorded).
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** reading the log - re-derive the reason from prose, differently every time (archived: `docs/research/sources/S04-pytest-exit.md`).
 
@@ -1377,7 +1431,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-12` (P2, coverage): explain derives one deterministic why per recorded gate
     `uv run pytest -q tests/test_explain.py::test_explain_reads_a_recorded_run`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P2.
 
@@ -1388,7 +1442,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --graph dot twice over the same config; done when byte-identical output, with quotes escaped.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** Dagger - its own trace viewer, not a diffable document (archived: `docs/research/sources/S06-dagger.md`).
 
@@ -1400,7 +1454,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-14` (P2, coverage): graph output is byte-identical across runs and escapes a quote in a name
     `uv run pytest -q tests/test_graph.py::test_dot_is_deterministic_and_escaped`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P2.
 
@@ -1411,7 +1465,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --capabilities on a tree whose config is refused; done when the document answers, because it is a fact about the build.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** GitHub Actions - needs a repository and a workflow to say anything (archived: `docs/research/sources/S08-gh-actions.md`).
 
@@ -1423,7 +1477,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-15` (P1, coverage): the capabilities document answers with no config to read
     `uv run pytest -q tests/test_capabilities.py::test_capabilities_json_answers_without_a_config`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P1.
 
@@ -1434,7 +1488,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --mutate on a gate; done when a mutant that does not parse is discarded, never counted as a kill.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** PIT (mutation testing) - generates many mutants and scores the suite by kills (archived: `docs/research/sources/S21-pitest.md`).
 
@@ -1446,7 +1500,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-16` (P2, coverage): a mutant the interpreter cannot parse is never counted as a kill
     `uv run pytest -q tests/test_mutate.py::test_a_mutant_the_interpreter_cannot_parse_is_not_a_kill`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P2.
 
@@ -1457,7 +1511,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --recheck; done when HOLDS, MOVED and UNREACHABLE are reported apart, with exit codes for each.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** curl -L in the finding - follows redirects and reports 200 for a branded 404 (archived: `docs/research/sources/S02-just.md`).
 
@@ -1469,7 +1523,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-17` (P2, coverage): an unreachable negative fact is neither held nor moved
     `uv run pytest -q tests/test_recheck.py::test_an_unreachable_fact_is_not_a_failure`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P2.
 
@@ -1480,7 +1534,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --order; done when the co-failure counts are printed beside each proposed edge.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** GitHub Actions - a needs graph written by hand (archived: `docs/research/sources/S08-gh-actions.md`).
 
@@ -1492,7 +1546,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-18` (P2, coverage): a dependency edge is proposed only from co-failure evidence
     `uv run pytest -q tests/test_history.py::test_an_edge_is_proposed_when_one_failure_implies_the_other`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P2.
 
@@ -1503,7 +1557,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --json with a question mode; done when one document with kind and exit_code, and --events is refused.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** GitHub Actions - the API returns JSON, the CLI log does not (archived: `docs/research/sources/S08-gh-actions.md`).
 
@@ -1515,7 +1569,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-20` (P1, coverage): a question mode's JSON document carries kind and an exit_code equal to the process exit
     `uv run pytest -q tests/test_inspect_json.py::test_list_json`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P1.
 
@@ -1526,7 +1580,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --falsify, or a run with require_falsification = true; done when each gate runs its declared mutation and is PROVEN or UNPROVEN, and an unproven gate exits 2 when required.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** PIT (mutation testing) - generate mutants and score the suite by how many it kills (archived: `docs/research/sources/S21-pitest.md`).
 
@@ -1538,7 +1592,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-21` (P1, coverage): an unproven gate fails the run when require_falsification is set
     `uv run pytest -q tests/test_falsify.py::test_an_unproven_gate_fails_the_run_when_required`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P1.
 
@@ -1549,7 +1603,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
 
 - **Trigger and done:** --canary or --canary-guard; done when every command becomes false and every gate must FAIL; a planted protected DSN must be refused.
 
-- **Kind and domain:** new in `diagnosis`. **Status today:** works.
+- **Kind and domain:** new in `answers`. **Status today:** works.
 
 - **Benchmark:** a green suite nobody watched fail - assumes the harness works (archived: `docs/research/sources/S04-pytest-exit.md`).
 
@@ -1561,7 +1615,7 @@ Non-goals of this domain: does not make LLM-driven decisions; does not infer cau
   - `C-DX-22` (P1, coverage): the guard canary proves the guard refuses a planted protected DSN
     `uv run pytest -q tests/test_canary.py::test_canary_guard_exits_zero_when_the_guard_refuses`
 
-- **Non-goals:** does not make LLM-driven decisions; does not infer causes beyond the recorded data; does not execute a gate command in a question mode.
+- **Non-goals:** .
 
 - **Priority:** P1.
 

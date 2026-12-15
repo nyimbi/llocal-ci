@@ -19,20 +19,15 @@ probe green.
 - Baseline: 59/60 jobs working before the run (one check was mis-wired and was
   fixed here), 60/60 now.
 
-## M2 - Evidence you can hand over (small, user-visible)
+## M2 - Evidence you can hand over (small, user-visible) - started
 
 Items, each with its check added to `invariants.yaml` in the same commit:
 
-1. **Evidence bundle** (`--bundle DIR`): copy the manifest, logs, attestation and
-   signature into one directory with a README and a sha256 of each file, so a
-   reviewer can open it offline. Check: a bundle contains every artifact and
-   the digests verify.
+1. **Evidence bundle** (`--bundle DIR`) - DONE: copies the run evidence (not the cache) with a README and SHA256SUMS; checks C-EV-26.
 2. **Redaction canary**: a test plants a secret-shaped value in a gate's output
    and asserts it appears in no export (report, JUnit, SARIF, attestation,
    notify payload). Check: the canary is absent from every rendered document.
-3. **Evidence expiry** (`expires_after_days` on a run): the manifest records
-   the date after which its claims may not be reused, and `requires` honours it
-   for cross-repo evidence. Check: expired evidence fails.
+3. **Evidence expiry** (`--expires-after-days`) - DONE: recorded in the manifest and enforced by `requires`; checks C-EV-27, C-EV-28.
 
 ## M3 - Decompose `cli.py` (architecture debt)
 
@@ -123,7 +118,7 @@ Folded into the plan as work, in the reviewer's order:
 7. **Header/count consistency** - done: the header no longer claims 12 per
    domain.
 8. **Domain cut** - addressed by the merges (nothing is counted twice now);
-   preflight still lives with history under `diagnosis`.
+   preflight still lives with history under `answers`.
 9. **Research depth** - open: 12 T1 vendor docs, no independent sources and no
    user voice; F-10/F-11/F-12 stay unresolved by construction.
 10. **Architecture as a design** - open: the target architecture is a census
@@ -155,7 +150,7 @@ plan review until the foundation verdict is `sound`.
    the plan's M4 already lists them, but the target's floor still leans on
    parity capabilities.
 9. Add claim ids and user evidence on the pain - open (provisional label added).
-10. Re-cut or rename domains (`diagnosis` holds pre-run modes; trust sits in
+10. Re-cut or rename domains (`answers` holds pre-run modes; trust sits in
     evidence) - open; a rename to `answers` and a `preflight` split is proposed.
 11. Design the architecture for growth (mode-to-module map, manifest schema
     owner/version, finer layers) - open.
