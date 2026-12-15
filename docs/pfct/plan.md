@@ -14,7 +14,7 @@ probe green.
 
 - Research archived (`docs/research/`), architecture modelled
   (`architecture-inventory.yaml`, `diagrams/`, `architecture.html`).
-- 60 jobs, 72 job checks (77 invariants in all); every check passing; each proven by one deliberate
+- 60 jobs, 75 job checks (77 invariants in all); every check passing; each proven by one deliberate
   break and restore (ledger in `docs/pfct/probe-ledger.json`).
 - Baseline: 59/60 jobs working before the run (one check was mis-wired and was
   fixed here), 60/60 now.
