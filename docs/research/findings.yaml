@@ -61,3 +61,113 @@ findings:
     claim: Users hit cache failures they cannot diagnose (act#1866, sixteen comments), so a cache must report where a hit came from and why it missed.
     status: supported
     sources: [S36-act-1866]
+  - id: F-PERF-Q01-01
+    claim: 'In this repository''s measured full run, one gate (tests, 116.6 s) is 86.5% of the 134.8 s of gate time, and the runner''s own overhead is about 0.6 s of a 135.4 s wall clock (0.4%).'
+    status: supported
+    strength: measured
+    sources: [S48-llocal-manifest]
+  - id: F-PERF-Q01-02
+    claim: 'A gate whose inputs did not change is served from the cache as CACHED without executing, so a repeat run costs almost nothing.'
+    status: supported
+    strength: measured
+    sources: [S48-llocal-manifest, S13-bazel-cache]
+  - id: F-PERF-Q02-01
+    claim: 'By Amdahl''s law, S = 1/((1-p) + p/s). With the runner at 0.4% of wall, even making the runner infinitely fast yields at most 1.004x.'
+    status: supported
+    strength: inferred
+    sources: [S46-amdahl, S48-llocal-manifest]
+  - id: F-PERF-Q02-02
+    claim: 'A 100x cut of a 135.4 s run leaves at most 1.354 s of work: below the duration of every gate but ruff, so it requires near-total reuse or selection, not faster execution.'
+    status: supported
+    strength: inferred
+    sources: [S46-amdahl, S48-llocal-manifest]
+  - id: F-PERF-Q02-03
+    claim: 'Parallel speedup is bounded by the critical path and by the widest conflict on a shared resource, not by core count.'
+    status: supported
+    strength: inferred
+    sources: [S46-amdahl, S23-ninja-pools]
+  - id: F-PERF-Q03-01
+    claim: 'Meta''s predictive test selection reduces testing infrastructure cost by a factor of two while reporting over 95% of test failures and over 99.9% of faulty changes.'
+    status: supported
+    strength: reported
+    sources: [S39-meta-pts]
+  - id: F-PERF-Q03-02
+    claim: 'Coverage-based selection (testmon) claims no heuristics: it re-runs tests whose covered code changed, resting on coverage.py''s ability to determine executed code.'
+    status: supported
+    strength: reported
+    sources: [S37-testmon]
+  - id: F-PERF-Q03-03
+    claim: 'Dependency-map test impact analysis (Azure DevOps) selects only tests that depend on changed source files, and accepts an explicit dependency map for other languages.'
+    status: supported
+    strength: reported
+    sources: [S40-ms-tia]
+  - id: F-PERF-Q03-04
+    claim: 'Test selection trades recall for cost: coverage-based selection can miss dependencies not exercised by a test, and predictive selection can miss novel failures; both must report what they skipped. The two sides disagree on how much recall is lost at a given cost cut.'
+    status: unresolved
+    strength: inferred
+    sources: [S37-testmon, S39-meta-pts, S40-ms-tia]
+  - id: F-PERF-Q04-01
+    claim: 'Bazel''s remote cache is a map of action hashes to results plus a content-addressable store of outputs, and it caches stdout and stderr as well.'
+    status: supported
+    strength: reported
+    sources: [S13-bazel-cache]
+  - id: F-PERF-Q04-02
+    claim: 'Compiler caches (ccache, sccache) reuse outputs keyed by command and inputs; the hit rate is the economic quantity, and a miss is not an error.'
+    status: supported
+    strength: reported
+    sources: [S42-ccache, S41-sccache]
+  - id: F-PERF-Q04-03
+    claim: 'Content-addressed storage lets one cache serve many checkouts without an index, because the name is the key.'
+    status: supported
+    strength: inferred
+    sources: [S14-nix-store, S13-bazel-cache]
+  - id: F-PERF-Q05-01
+    claim: 'The mypy daemon keeps type-checking state in a long-lived process so repeated checks avoid a fresh start.'
+    status: supported
+    strength: reported
+    sources: [S44-mypy-daemon]
+  - id: F-PERF-Q06-01
+    claim: 'pytest-xdist distributes tests across worker processes, one per available CPU by default, and distributes them randomly across workers.'
+    status: supported
+    strength: reported
+    sources: [S38-xdist]
+  - id: F-PERF-Q06-02
+    claim: 'A Ninja pool is a named resource with a depth limit: edges in it wait for a slot, which is exactly the shape of a database lease.'
+    status: supported
+    strength: reported
+    sources: [S23-ninja-pools]
+  - id: F-PERF-Q06-03
+    claim: 'Random test distribution can leave one long test as the tail while workers idle; duration-aware sharding would shorten the makespan, at the cost of needing durations first.'
+    status: unresolved
+    strength: inferred
+    sources: [S38-xdist]
+  - id: F-PERF-Q07-01
+    claim: 'Python''s -X importtime reports each import''s cumulative time (with nested imports) and self time, which is the measurement needed to shrink startup.'
+    status: supported
+    strength: reported
+    sources: [S45-python-cmdline]
+  - id: F-PERF-Q07-02
+    claim: 'Measured here, an answer mode starts in about 80 ms and a trivial one-gate run takes about 160 ms, so startup is tens of milliseconds, not seconds.'
+    status: supported
+    strength: measured
+    sources: [S48-llocal-manifest]
+  - id: F-PERF-Q08-01
+    claim: 'Because the language-dependent share of a run is startup plus per-event runner work, measured at well under 1% of wall, a Go or Rust rewrite cannot deliver a 100x reduction.'
+    status: supported
+    strength: inferred
+    sources: [S48-llocal-manifest, S46-amdahl]
+  - id: F-PERF-Q09-01
+    claim: 'A speedup claim is only honest with repeated runs, statistical analysis, and a stated warm/cold condition; hyperfine exists because a single timed run is noise.'
+    status: supported
+    strength: reported
+    sources: [S43-hyperfine]
+  - id: F-PERF-Q10-01
+    claim: 'Local-first tools already run only what a change affects (Nx affected) and filter jobs by the change set (lefthook), which is the selection lever llocal-ci already implements.'
+    status: supported
+    strength: reported
+    sources: [S30-nx, S32-lefthook]
+  - id: F-PERF-Q10-02
+    claim: 'Daemonised tools (the mypy daemon, build servers) remove repeated startup and keep analysis warm; llocal-ci is a one-shot process, so it pays startup on every invocation.'
+    status: supported
+    strength: inferred
+    sources: [S44-mypy-daemon, S45-python-cmdline]

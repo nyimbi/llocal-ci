@@ -196,3 +196,68 @@
   - raw: S36-act-1866.json (55095 bytes, sha256 e5093a83264b267b...)
   - markdown: S36-act-1866.md
   - extract: S36-act-1866.md
+
+- **S37-testmon** - pytest-testmon: how it determines affected tests (coverage-based, no heuristics)
+  - url: https://testmon.org/blog/determining-affected-tests/
+  - raw: S37-testmon.html (25634 bytes, sha256 13075bb19f3ad823...)
+  - markdown: S37-testmon.md
+  - extract: S37-testmon.md
+
+- **S38-xdist** - pytest-xdist: distribute tests across worker processes
+  - url: https://github.com/pytest-dev/pytest-xdist
+  - raw: S38-xdist.md (1198 bytes, sha256 372d83c3ae6054ca...)
+  - markdown: S38-xdist.md
+  - extract: S38-xdist.md
+
+- **S39-meta-pts** - Predictive Test Selection (Machalica et al., Meta), arXiv:1810.05286
+  - url: https://arxiv.org/abs/1810.05286
+  - raw: S39-meta-pts.html (40564 bytes, sha256 0fbf0b767d8f5fad...)
+  - markdown: S39-meta-pts.md
+  - extract: S39-meta-pts.md
+
+- **S40-ms-tia** - Azure DevOps Test Impact Analysis
+  - url: https://learn.microsoft.com/en-us/azure/devops/pipelines/test/test-impact-analysis
+  - raw: S40-ms-tia.html (60191 bytes, sha256 af9567b4a2014888...)
+  - markdown: S40-ms-tia.md
+  - extract: S40-ms-tia.md
+
+- **S41-sccache** - sccache: ccache-like compiler cache
+  - url: https://github.com/mozilla/sccache
+  - raw: S41-sccache.md (21426 bytes, sha256 2bcebb4e49340bc9...)
+  - markdown: S41-sccache.md
+  - extract: S41-sccache.md
+
+- **S42-ccache** - ccache manual: cache hits and hit rate
+  - url: https://ccache.dev/manual/latest.html
+  - raw: S42-ccache.html (146857 bytes, sha256 b4405cc82afa6e55...)
+  - markdown: S42-ccache.md
+  - extract: S42-ccache.md
+
+- **S43-hyperfine** - hyperfine: command-line benchmarking with statistics
+  - url: https://github.com/sharkdp/hyperfine
+  - raw: S43-hyperfine.md (17214 bytes, sha256 03e31b51fd816c72...)
+  - markdown: S43-hyperfine.md
+  - extract: S43-hyperfine.md
+
+- **S44-mypy-daemon** - mypy daemon (dmypy)
+  - url: https://mypy.readthedocs.io/en/stable/mypy_daemon.html
+  - raw: S44-mypy-daemon.html (58427 bytes, sha256 1353b07a511ec014...)
+  - markdown: S44-mypy-daemon.md
+  - extract: S44-mypy-daemon.md
+
+- **S45-python-cmdline** - Python command line: -X importtime
+  - url: https://docs.python.org/3/using/cmdline.html
+  - raw: S45-python-cmdline.html (172478 bytes, sha256 983df08ecc678f5b...)
+  - markdown: S45-python-cmdline.md
+  - extract: S45-python-cmdline.md
+
+- **S46-amdahl** - Amdahl's law
+  - url: https://en.wikipedia.org/wiki/Amdahl%27s_law
+  - raw: S46-amdahl.html (217715 bytes, sha256 6fbd813d71a5c7af...)
+  - markdown: S46-amdahl.md
+  - extract: S46-amdahl.md
+- **S48-llocal-manifest** - This repository's own manifest of the measured run (measurement, not a market source)
+  - url: local: .ci-runs manifest
+  - raw: S48-llocal-manifest.json (5655 bytes, sha256 c315d12dbcf0c3ae...)
+  - markdown: S48-llocal-manifest.md
+  - extract: S48-llocal-manifest.md

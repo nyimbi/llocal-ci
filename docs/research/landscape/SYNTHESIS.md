@@ -38,6 +38,8 @@ provenance), not adding a feature. That is a moat shaped like an invariant:
 ratio is visibly below 1 for the evidence jobs (they claim a pass; the check
 they run is an exit code).
 
+Formally, a product's claim ratio is `score = covered / claimed`, and the gap `1 - score` is the market's unserved fraction; the surveyed products have `score < 1` on the evidence jobs because their claimed verdict is an exit code while the covered claim is a recorded, checkable result. The moat is an invariant, not a feature: `score` can only rise if the data model carries provenance for every result, which is a cost `O(gates)` per run and `O(1)` per added claim.
+
 ## SOTA synthesis
 
 For each job the best product today: workflow replay - act; matrix repetition -

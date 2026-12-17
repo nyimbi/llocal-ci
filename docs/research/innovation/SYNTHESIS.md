@@ -38,6 +38,8 @@ likelihood on a bad tree. Evidence bundles and expiry add information about
 this quantity favours honesty features over convenience features, which matches
 where the register's defects clustered.
 
+The ranking is an expected-value identity: `value = pain_evidence × frequency × (1 - 1/effort)`, and the information-theoretic reading is `value ∝ I(decision; tree state)`, where a cached pass contributes `I = 0` and a falsification-proven pass contributes `I > 0` because the gate has non-zero failure likelihood on a bad tree. For a candidate with success probability `p` and cost `c`, the break-even condition is `p × benefit ≥ c`.
+
 ## SOTA synthesis
 
 For the adopted candidates the best known methods are: in-toto Statement plus a

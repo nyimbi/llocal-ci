@@ -298,3 +298,113 @@ sources:
     raw: docs/research/sources/raw/S36-act-1866.json
     markdown: docs/research/sources/md/S36-act-1866.md
     sha256: e5093a83264b267bda829356d124720b3fee97e4c36a568639e1ea72a3770273
+  - id: S37-testmon
+    tier: T2
+    kind: vendor
+    title: 'pytest-testmon: how it determines affected tests (coverage-based, no heuristics)'
+    url: 'https://testmon.org/blog/determining-affected-tests/'
+    fetched: '2026-12-17'
+    archive: docs/research/sources/S37-testmon.md
+    raw: docs/research/sources/raw/S37-testmon.html
+    markdown: docs/research/sources/md/S37-testmon.md
+    sha256: 13075bb19f3ad823ceae1a44df5348219abb86345ec65d7e6aa6b45ac5b3b952
+  - id: S38-xdist
+    tier: T2
+    kind: vendor
+    title: 'pytest-xdist: distribute tests across worker processes'
+    url: 'https://github.com/pytest-dev/pytest-xdist'
+    fetched: '2026-12-17'
+    archive: docs/research/sources/S38-xdist.md
+    raw: docs/research/sources/raw/S38-xdist.md
+    markdown: docs/research/sources/md/S38-xdist.md
+    sha256: 372d83c3ae6054cab4a663d5db023011d6a7905f049f3f5a248ba2f911fda661
+  - id: S39-meta-pts
+    tier: T2
+    kind: review
+    title: 'Predictive Test Selection (Machalica et al., Meta), arXiv:1810.05286'
+    url: 'https://arxiv.org/abs/1810.05286'
+    fetched: '2026-12-17'
+    archive: docs/research/sources/S39-meta-pts.md
+    raw: docs/research/sources/raw/S39-meta-pts.html
+    markdown: docs/research/sources/md/S39-meta-pts.md
+    sha256: 0fbf0b767d8f5fad912620fe714452070b48a7816d528965a17158f82118d428
+  - id: S40-ms-tia
+    tier: T2
+    kind: vendor
+    title: 'Azure DevOps Test Impact Analysis'
+    url: 'https://learn.microsoft.com/en-us/azure/devops/pipelines/test/test-impact-analysis'
+    fetched: '2026-12-17'
+    archive: docs/research/sources/S40-ms-tia.md
+    raw: docs/research/sources/raw/S40-ms-tia.html
+    markdown: docs/research/sources/md/S40-ms-tia.md
+    sha256: af9567b4a20148885c790b87c405d2806ea7c427775ec9455b15c1f0d6f16860
+  - id: S41-sccache
+    tier: T2
+    kind: oss
+    title: 'sccache: ccache-like compiler cache'
+    url: 'https://github.com/mozilla/sccache'
+    fetched: '2026-12-17'
+    archive: docs/research/sources/S41-sccache.md
+    raw: docs/research/sources/raw/S41-sccache.md
+    markdown: docs/research/sources/md/S41-sccache.md
+    sha256: 2bcebb4e49340bc99748d5296ac0a8b03af35aecc0f3f8430d8b059cb800de0f
+  - id: S42-ccache
+    tier: T2
+    kind: oss
+    title: 'ccache manual: cache hits and hit rate'
+    url: 'https://ccache.dev/manual/latest.html'
+    fetched: '2026-12-17'
+    archive: docs/research/sources/S42-ccache.md
+    raw: docs/research/sources/raw/S42-ccache.html
+    markdown: docs/research/sources/md/S42-ccache.md
+    sha256: b4405cc82afa6e554352adebc3039452e552015db8d8e98a0e9c2dc596117dff
+  - id: S43-hyperfine
+    tier: T2
+    kind: oss
+    title: 'hyperfine: command-line benchmarking with statistics'
+    url: 'https://github.com/sharkdp/hyperfine'
+    fetched: '2026-12-17'
+    archive: docs/research/sources/S43-hyperfine.md
+    raw: docs/research/sources/raw/S43-hyperfine.md
+    markdown: docs/research/sources/md/S43-hyperfine.md
+    sha256: 03e31b51fd816c72b12c0f4d7ce9db3245b6a11647a34bea6803caa6b5180353
+  - id: S44-mypy-daemon
+    tier: T2
+    kind: vendor
+    title: 'mypy daemon (dmypy)'
+    url: 'https://mypy.readthedocs.io/en/stable/mypy_daemon.html'
+    fetched: '2026-12-17'
+    archive: docs/research/sources/S44-mypy-daemon.md
+    raw: docs/research/sources/raw/S44-mypy-daemon.html
+    markdown: docs/research/sources/md/S44-mypy-daemon.md
+    sha256: 1353b07a511ec014e023cbc2798600ad8f6577aeb59e700ecd98472c91191c99
+  - id: S45-python-cmdline
+    tier: T2
+    kind: vendor
+    title: 'Python command line: -X importtime'
+    url: 'https://docs.python.org/3/using/cmdline.html'
+    fetched: '2026-12-17'
+    archive: docs/research/sources/S45-python-cmdline.md
+    raw: docs/research/sources/raw/S45-python-cmdline.html
+    markdown: docs/research/sources/md/S45-python-cmdline.md
+    sha256: 983df08ecc678f5bf4b910a7fd29c0b8ab7eca88f4ed08f345e3b0d389986bca
+  - id: S46-amdahl
+    tier: T2
+    kind: repo
+    title: "Amdahl's law"
+    url: 'https://en.wikipedia.org/wiki/Amdahl%27s_law'
+    fetched: '2026-12-17'
+    archive: docs/research/sources/S46-amdahl.md
+    raw: docs/research/sources/raw/S46-amdahl.html
+    markdown: docs/research/sources/md/S46-amdahl.md
+    sha256: 6fbd813d71a5c7af2a397cdd47778faa9a6749633ffc42883c079118069d7700
+  - id: S48-llocal-manifest
+    tier: T1
+    kind: repo
+    title: "This repository's own manifest of the measured run (measurement, not a market source)"
+    url: 'local: .ci-runs manifest'
+    fetched: '2026-12-18'
+    archive: docs/research/sources/S48-llocal-manifest.md
+    raw: docs/research/sources/raw/S48-llocal-manifest.json
+    markdown: docs/research/sources/md/S48-llocal-manifest.md
+    sha256: c315d12dbcf0c3ae0f15d790d79e567bc95611991a58855b174500a6bfcdf30d
