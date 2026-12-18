@@ -17,7 +17,7 @@
   - `llocal-ci --only <gate> [--only <gate2>]`  # overrides --tier; runs named gate(s) regardless of tier
   - `llocal-ci --list` / `--list --verbose`     # show what would run (resolved command/env/guard/confinement)
   - `llocal-ci --help` / `--help-all` / `--search <term>`
-- Useful run controls: `--jobs N` (bounded concurrency), `--fail-fast`, `--no-cache`, `--cache-dir PATH` (shared content-addressed cache; hits report `cache_source=shared`), `--repeat N`, `--allow-flaky` (only excuses retry-passed flakies; never UNSTABLE), `--touches BASE` (select gates affected by `BASE..HEAD` diff), `--config <path>`, `--run-dir <path>`.
+- Useful run controls: `--jobs N` (bounded concurrency), `--fail-fast`, `--no-cache`, `--cache-dir PATH` (shared content-addressed cache, the default is the per-user store; hits report `cache_source=shared`), `--local-cache` (keep the cache in the run dir), `--repeat N`, `--allow-flaky` (only excuses retry-passed flakies; never UNSTABLE), `--touches BASE` (select gates affected by `BASE..HEAD` diff), `--config <path>`, `--run-dir <path>`.
 
 ## Exit codes (contract)
 - `0` = every selected gate passed, was cached, or was quarantined (something was verified).
@@ -74,7 +74,7 @@ Notes:
 - **Scratch copies:** falsify/mutate/attribute/replay work on scratch copies; respect `copy_excludes` / built-in excludes.
 
 ## Run artifacts
-- Written under `.ci-runs/` (or `--run-dir`): `trust.json`, `falsify.jsonl`, and `<utc>-<tree>/manifest.json` + `<gate>.log` + `cache/`.
+- Written under `.ci-runs/` (or `--run-dir`): `trust.json`, `falsify.jsonl`, and `<utc>-<tree>/manifest.json` + `<gate>.log`. The cache lives in the per-user shared store by default (`$XDG_CACHE_HOME/llocal-ci`), or in `cache/` under the run dir with `--local-cache`.
 - `.ci-runs/` is machine evidence (gitignore it). `--run-id latest` (default) means newest readable run.
 
 ## Common agent workflows

@@ -150,7 +150,7 @@ def _keyable(value: object) -> object:
     return list(value) if isinstance(value, tuple | set | frozenset) else str(value)
 
 
-def _gate_part(gate: Gate, env: dict[str, str] | None) -> list[str]:
+def _gate_part(gate: Gate, env: dict[str, str] | None, scope: str = "") -> list[str]:
     """Everything about the gate that a cached verdict depends on.
 
     Derived from the dataclass rather than listed by hand. Three separate
@@ -166,10 +166,18 @@ def _gate_part(gate: Gate, env: dict[str, str] | None) -> list[str]:
         for f in dataclasses.fields(gate)
         if f.name not in _VERDICT_NEUTRAL
     }
-    return [
+    parts = [
         json.dumps(fields, sort_keys=True, default=_keyable),
         _env_part(env if env is not None else gate.env),
     ]
+    if scope:
+        # Only a shared store needs this. Two checkouts of one project share
+        # entries; two different projects must never, because the key would
+        # otherwise match on identical gate text and inputs and serve one
+        # project's verdict to the other. Empty for the local run-dir cache,
+        # so its keys are unchanged from before this parameter existed.
+        parts.append(f"scope:{scope}")
+    return parts
 
 
 def observed_key(
@@ -179,6 +187,7 @@ def observed_key(
     env: dict[str, str] | None = None,
     *,
     full: bool = False,
+    scope: str = "",
 ) -> str | None:
     """The gate's cache key over the paths it was *observed* to read.
 
@@ -205,7 +214,7 @@ def observed_key(
         except OSError:
             return None  # an input that vanished is not an input that is unchanged
         parts.append(f"{name}:{hashlib.sha256(content).hexdigest()}")
-    return _digest([*_gate_part(gate, env), "observed", *parts], full=full)
+    return _digest([*_gate_part(gate, env, scope if full else ""), "observed", *parts], full=full)
 
 
 def key(
@@ -215,6 +224,7 @@ def key(
     env: dict[str, str] | None = None,
     *,
     full: bool = False,
+    scope: str = "",
 ) -> str | None:
     """The gate's cache key, or None when it cannot be cached.
 
@@ -234,11 +244,11 @@ def key(
     if gate.falsify:
         return None
     if gate.cache_on_observed:
-        return observed_key(root, gate, reads or (), env, full=full)
+        return observed_key(root, gate, reads or (), env, full=full, scope=scope)
     inputs = _inputs(root, gate)
     if not inputs:
         return None
-    return _digest([*_gate_part(gate, env), *inputs], full=full)
+    return _digest([*_gate_part(gate, env, scope if full else ""), *inputs], full=full)
 
 
 def _observed_digest(reads: tuple[str, ...]) -> str:
@@ -262,6 +272,23 @@ ENTRIES_DIR = "entries"
 
 def shared_path(cache_dir: Path, key: str) -> Path:
     return cache_dir / ENTRIES_DIR / f"{key}.json"
+
+
+def ensure_store(cache_dir: Path) -> None:
+    """Create the shared store owner-only.
+
+    An entry carries the gate's detail text, which for a failing suite can hold
+    a DSN or a credential. `.gitignore` keeps that out of a commit in the local
+    case; for a per-user store the mode is what keeps it from another account,
+    so it is set when the store is created. An operator who deliberately shares
+    a store across accounts can widen it afterwards; this is the safe default.
+    """
+    for path in (cache_dir, cache_dir / ENTRIES_DIR):
+        path.mkdir(parents=True, exist_ok=True)
+        try:
+            path.chmod(0o700)
+        except OSError:
+            pass  # a filesystem without modes is not a failure
 
 
 def atomic_write_json(path: Path, obj: dict) -> None:
@@ -305,6 +332,7 @@ def lookup(
     env: dict[str, str] | None = None,
     *,
     full: bool = False,
+    scope: str = "",
 ) -> Entry | None:
     """The cached entry for this gate's current inputs, or None.
 
@@ -313,7 +341,7 @@ def lookup(
     whose key material agrees, and the name itself is the collision check.
     The default (local, run-dir) keeps the existing digest-of-gate-name path.
     """
-    wanted = key(root, gate, reads, env, full=full)
+    wanted = key(root, gate, reads, env, full=full, scope=scope)
     if wanted is None:
         return None
     path = shared_path(cache_dir, wanted) if full else _path(cache_dir, gate.name)
@@ -361,6 +389,7 @@ def store(
     env: dict[str, str] | None = None,
     *,
     full: bool = False,
+    scope: str = "",
 ) -> None:
     """Record a result under the key for the inputs it was produced from.
 
@@ -376,9 +405,11 @@ def store(
         # that as a cached PASS on the next run reports a green for a run this
         # one counted as a failure.
         return
-    current = key(root, gate, reads, env, full=full)
+    current = key(root, gate, reads, env, full=full, scope=scope)
     if current is None:
         return
+    if full:
+        ensure_store(cache_dir)
     path = shared_path(cache_dir, current) if full else _path(cache_dir, gate.name)
     atomic_write_json(
         path,

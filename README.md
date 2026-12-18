@@ -81,9 +81,13 @@ starting later gates after the first failure, letting the wave already in flight
 finish. Both are off by default, because sequential is deterministic, its output
 is readable, and the resource leases make concurrency *safe* rather than making
 it correct by luck. `--no-cache` re-runs every gate, ignoring results cached for
-identical inputs. `--cache-dir PATH` (or config `cache_dir`, schema 16) selects a
-shared content-addressed store (`entries/<sha256>.json`); shared hits report
-`cache_source="shared"`.
+identical inputs. Results are reused across runs and checkouts by default: a
+shared content-addressed store at `$XDG_CACHE_HOME/llocal-ci` (or
+`~/.cache/llocal-ci`), keyed by the project plus everything verdict-bearing, so
+two projects never share a verdict and two checkouts of one project do.
+`--cache-dir PATH` (or config `cache_dir`, schema 16) points it elsewhere, and
+`--local-cache` keeps the cache inside this run directory instead. Shared hits
+report `cache_source="shared"`.
 
 Once gates overlap, the summary adds the critical path, the longest chain by
 wall-clock, which is the floor a perfect scheduler could reach, and the

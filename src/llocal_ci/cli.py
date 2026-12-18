@@ -62,16 +62,34 @@ def _resolve_uses(project: Project, config_path: Path) -> Project:
     return dataclasses.replace(project, gates=tuple(resolved))
 
 
+def _default_cache_dir() -> Path:
+    """The per-user shared cache: `$XDG_CACHE_HOME/llocal-ci` or `~/.cache/llocal-ci`.
+
+    Pure: it computes the path and creates nothing. A read-only mode (`--plan`)
+    asks for the same store the run will use without touching the disk, and the
+    writer creates it owner-only when it first stores an entry.
+    """
+    import os
+
+    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(base) / "llocal-ci"
+
+
 def _cache_store(args: argparse.Namespace, project: Project, config_path: Path) -> Path | None:
     """The shared cache directory this invocation selects, or None for the local one.
 
-    `--cache-dir` overrides config `cache_dir`; a relative value is resolved
-    against the config's directory, not the working directory, so two checkouts
-    of one project agree on where the shared store is.
+    Precedence: `--local-cache` (force the per-run-dir cache), then
+    `--cache-dir`, then config `cache_dir`, then the per-user default. The
+    default is what makes reuse the normal case: the local cache lives under one
+    run directory, while the shared store serves every run and every checkout of
+    the project on the machine. A relative value resolves against the config's
+    directory, not the working directory, so two checkouts agree on the path.
     """
+    if getattr(args, "local_cache", False):
+        return None
     chosen = getattr(args, "cache_dir", None) or project.cache_dir
     if not chosen:
-        return None
+        return _default_cache_dir()
     store = Path(chosen).expanduser()
     if not store.is_absolute():
         store = (config_path.parent / store).resolve()
@@ -325,9 +343,17 @@ _NOTES: dict[str, str] = {
     ),
     "--adaptive-timeouts": ("Off by default so two runs of an unchanged tree do the same thing."),
     "--cache-dir": (
-        "A shared content-addressed cache store. When set (or via config cache_dir), "
-        "entries live under <dir>/entries/<full-sha256>.json and hits report "
-        "cache_source=shared. The default keeps the per-run-dir local cache."
+        "A shared content-addressed cache store. Entries live under "
+        "<dir>/entries/<full-sha256>.json and hits report cache_source=shared. "
+        "Default: config cache_dir, else $XDG_CACHE_HOME/llocal-ci (or "
+        "~/.cache/llocal-ci). The key names the project, so different projects "
+        "never share a verdict, while two checkouts of one project do."
+    ),
+    "--local-cache": (
+        "Keep the cache inside this run directory (the pre-default behaviour). "
+        "Overrides --cache-dir and config cache_dir for this invocation; useful "
+        "when a shared store is suspect or the run directory is the unit you "
+        "are inspecting."
     ),
     "--bundle": (
         "One recorded run as a directory a reviewer can open offline: the manifest "
@@ -937,6 +963,11 @@ def _parser() -> argparse.ArgumentParser:
         "--no-cache",
         action="store_true",
         help="re-run every gate, ignoring results cached for identical inputs",
+    )
+    groups["Run"].add_argument(
+        "--local-cache",
+        action="store_true",
+        help="keep the cache inside this run directory instead of the shared per-user store",
     )
     groups["Run"].add_argument(
         "--cache-dir",

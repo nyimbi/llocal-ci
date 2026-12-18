@@ -59,7 +59,8 @@ def build(
         bound, origin = timeout_for(run_dir, gate, DEFAULT_TIMEOUT)
         shared = cache_store is not None
         store = cache_store if shared else (run_dir / cache.CACHE_DIR)
-        key = cache.key(root, gate, full=shared)
+        scope = project.project if shared else ""
+        key = cache.key(root, gate, full=shared, scope=scope)
         if key is None:
             cache_state: dict[str, Any] = {
                 "status": "unkeyed",
@@ -68,7 +69,7 @@ def build(
                 "source": "shared" if shared else "local",
             }
         else:
-            entry = cache.lookup(store, root, gate, full=shared)
+            entry = cache.lookup(store, root, gate, full=shared, scope=scope)
             cache_state = {
                 "status": "hit" if entry else "miss",
                 "key": key,

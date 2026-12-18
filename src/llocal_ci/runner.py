@@ -1134,8 +1134,14 @@ def execute_gate(
     # The sandbox plan is deliberately *not* hoisted above this — a plan is
     # recomputed on every execution anyway, and hoisting it would run the
     # platform probe on a gate that is about to be served from the cache.
+    # A shared store spans projects, so the project identity is part of the
+    # key there. The local store is already one project's, and its keys stay
+    # byte-identical to before this existed.
+    cache_scope = project.project if cache_full else ""
     if use_cache and not canary and cache_dir is not None and root is not None:
-        hit = cache.lookup(cache_dir, root, gate, reads, gate_env, full=cache_full)
+        hit = cache.lookup(
+            cache_dir, root, gate, reads, gate_env, full=cache_full, scope=cache_scope
+        )
         if hit is not None:
             say(f"  CACHED {gate.name} — unchanged inputs, {hit.status} in a previous run")
             _emit(
@@ -1274,6 +1280,7 @@ def execute_gate(
                 reads,
                 gate_env,
                 full=cache_full,
+                scope=cache_scope,
             )
         return Result(
             gate.name,
@@ -1335,6 +1342,7 @@ def execute_gate(
                 reads,
                 gate_env,
                 full=cache_full,
+                scope=cache_scope,
             )
         return Result(
             gate.name,
