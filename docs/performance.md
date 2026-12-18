@@ -54,7 +54,7 @@ hold credentials.
 - the same project at two roots produces the same key;
 - a local-mode key is unchanged by the project name (backward compatible).
 
-## 2. Test-level selection (planned, opt-in)
+## 2. Test-level selection (implemented as the `test-select` shipped gate)
 
 **Behaviour.** A shipped gate, `uses = "test-select"`, reads a coverage
 database with per-test contexts (as `coverage run --context=test` writes),
@@ -67,7 +67,7 @@ coverage data exists rather than silently running everything or nothing.
 it; an unchanged tree selects all tests (no false skips); a missing database is
 a refusal with instructions; the report names the skipped tests.
 
-## 3. Duration-aware shards (planned)
+## 3. Duration-aware shards (planned; see the review note below)
 
 **Behaviour.** A gate field `shards = N` expands one gate into N gates,
 `name[shard=i/N]`, each with `LLOCAL_CI_SHARD_INDEX` and `LLOCAL_CI_SHARD_COUNT`
@@ -81,7 +81,7 @@ the operator asked for `--jobs`.
 config error; the env vars are present; with recorded durations the predicted
 makespan is no worse than an even split; a gate without `shards` is unchanged.
 
-## 4. Incremental type checking (planned)
+## 4. Incremental type checking (conditional on the measured share)
 
 **Behaviour.** `uses = "types-daemon"` talks to a persistent type checker over
 its daemon protocol (mypy's `dmypy`), starting it on first use and re-checking
@@ -116,3 +116,13 @@ small for clearly separated ones; the report names the mode and sample size.
   in the key. Without the scope, a machine-wide cache could serve one project's
   verdict to another; without 0700, a cached failure detail is readable by other
   local accounts.
+
+- Round 3 (after the research, before building): the shard balancing promised in
+  round 1 cannot be implemented as stated. The tool sets each shard's index and
+  count, but the *split* of tests is done by the command (pytest --splits reads
+  its own durations file), so mapping shards by recorded duration does not
+  change the makespan, which is the slowest group. The plan records this and
+  keeps shards as fan-out plus lease semantics, with the balancing delegated to
+  the command's splitter. The type-checker daemon is conditional: the types
+  gate measured 5.8 s of a 135 s run (4.3%), below the 20% threshold the spec
+  sets for doing that work, so the measured decision is not to build it yet.

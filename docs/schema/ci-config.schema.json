@@ -17,8 +17,8 @@
     "schema_version": {
       "type": "integer",
       "minimum": 1,
-      "maximum": 18,
-      "description": "Must be <= 18 (this build's schema)."
+      "maximum": 19,
+      "description": "Must be <= 19 (this build's schema)."
     },
     "env": {
       "type": "object",
@@ -334,6 +334,31 @@
     "secrets": {
       "type": "object",
       "description": "Config table for the shipped `secrets` gate."
+    },
+    "tests_select": {
+      "type": "object",
+      "properties": {
+        "test_command": {
+          "type": "string"
+        },
+        "coverage_db": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string"
+        },
+        "always": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "test_command"
+      ],
+      "additionalProperties": false,
+      "description": "Config table for the shipped `test-select` gate."
     }
   },
   "x-features": {
@@ -372,6 +397,7 @@
     "copy_excludes": 14,
     "cache_dir": 16,
     "matrix": 17,
-    "include": 18
+    "include": 18,
+    "tests_select": 19
   }
 }

@@ -409,6 +409,12 @@ proves = "the secrets scanner flags a planted secret and passes a fixture"
 - **`secrets`**, runs gitleaks in both directions: a planted secret must be
   flagged, a legitimate fixture must not, and the tree is then scanned for real.
   A scanner that fails everything is as broken as one that fails nothing.
+- **`test-select`**, runs only the tests a change can affect, from a coverage
+  database with per-test contexts (`pytest --cov --cov-context=test`). It is
+  conservative: a changed test file, a changed file no test executed, or a new
+  test the database predates runs everything, and a selection that would run
+  nothing is a failure. Configured under `[tests_select]`; see
+  `docs/gates.md`.
 
 ## Is a gate worth its runtime?
 

@@ -219,6 +219,18 @@ def build() -> dict:
                 "type": "object",
                 "description": "Config table for the shipped `secrets` gate.",
             },
+            "tests_select": {
+                "type": "object",
+                "properties": {
+                    "test_command": {"type": "string"},
+                    "coverage_db": {"type": "string"},
+                    "base": {"type": "string"},
+                    "always": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["test_command"],
+                "additionalProperties": False,
+                "description": "Config table for the shipped `test-select` gate.",
+            },
         },
         "x-features": dict(sorted(schema_mod.FEATURES.items(), key=lambda kv: (kv[1], kv[0]))),
     }

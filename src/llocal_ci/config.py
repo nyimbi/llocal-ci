@@ -110,6 +110,7 @@ TOP_KEYS = frozenset(
         "secrets",
         "cache_dir",
         "include",
+        "tests_select",
     }
 )
 
@@ -117,7 +118,11 @@ TOP_KEYS = frozenset(
 #: name. Declaring a gate without its table is refused at load: the gate would
 #: otherwise fail at run time with its own error, in a mode the operator did not
 #: choose, or — worse — run with defaults they never set.
-GATE_TABLES: dict[str, str] = {"ratchet": "ratchet", "secrets": "secrets"}
+GATE_TABLES: dict[str, str] = {
+    "ratchet": "ratchet",
+    "secrets": "secrets",
+    "test-select": "tests_select",
+}
 
 #: The resource classes a `[cost] weights` table may price. A class with no
 #: entry is weighted 1.0 and *reported as unweighted* rather than silently

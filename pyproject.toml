@@ -46,6 +46,7 @@ llocal-ci = "llocal_ci.cli:main"
 [project.entry-points."llocal_ci.gates"]
 ratchet = "llocal_ci.gates.ratchet"
 secrets = "llocal_ci.gates.secrets"
+test-select = "llocal_ci.gates.test_select"
 
 [build-system]
 requires = ["hatchling"]

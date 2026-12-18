@@ -104,5 +104,33 @@ gate name is a config error.
 - **Keep `proves` honest.** A claim naming types on a formatter is reported by
   `--list --verbose`.
 
-Shipped gates (`uses = "ratchet"`, `uses = "secrets"`) have their own config
-tables. See [Gate plugins](plugins.md) to ship your own.
+Shipped gates (`uses = "ratchet"`, `uses = "secrets"`, `uses = "test-select"`)
+have their own config tables. See [Gate plugins](plugins.md) to ship your own.
+
+## Running only the tests a change can affect
+
+`test-select` reads a coverage database that records which files each test
+executed, intersects it with the files changed since a base commit, and runs
+only the tests that touched them:
+
+```toml
+[[gates]]
+name = "tests"
+uses = "test-select"
+tier = "fast"
+
+[tests_select]
+test_command = "uv run pytest -q"
+coverage_db  = ".coverage"     # written by: pytest --cov --cov-context=test
+base         = "HEAD"         # changed files: git diff --name-only BASE
+always       = ["tests/test_cli.py"]  # optional ids that always run
+```
+
+It is deliberately conservative. It runs everything when nothing changed,
+when a test file changed, when a changed file was executed by no test, or
+when a new test may not be in the database. It refuses (exit 2) when there is
+no database or no per-test contexts, because selecting from an empty map would
+skip every test. A selection that would run nothing is a failure, never a
+pass. The recall risk is real: a test can depend on a file it never executed
+(a data file read only on one branch), which is why the gate is opt-in and
+prints every test it skips.
