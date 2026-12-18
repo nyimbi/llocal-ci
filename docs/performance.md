@@ -67,7 +67,7 @@ coverage data exists rather than silently running everything or nothing.
 it; an unchanged tree selects all tests (no false skips); a missing database is
 a refusal with instructions; the report names the skipped tests.
 
-## 3. Duration-aware shards (planned; see the review note below)
+## 3. Shards (implemented as the `shards` gate field; balancing is the command's)
 
 **Behaviour.** A gate field `shards = N` expands one gate into N gates,
 `name[shard=i/N]`, each with `LLOCAL_CI_SHARD_INDEX` and `LLOCAL_CI_SHARD_COUNT`

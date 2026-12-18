@@ -707,3 +707,71 @@ run = "true"
     )
     with pytest.raises(ConfigError, match=r"`include`.*needs schema_version >= 18"):
         load(top_bad)
+
+
+def test_shards_expand_into_named_gates_with_env(tmp_path):
+    body = """project = "demo"
+schema_version = 20
+
+[[gates]]
+name = "tests"
+run = "pytest --splits $LLOCAL_CI_SHARD_COUNT --group $LLOCAL_CI_SHARD_INDEX"
+tier = "fast"
+touches = ["src/**"]
+shards = 3
+"""
+    project = load(_write(tmp_path, body))
+    assert [g.name for g in project.gates] == [
+        "tests[shard=0/3]",
+        "tests[shard=1/3]",
+        "tests[shard=2/3]",
+    ]
+    assert [g.env["LLOCAL_CI_SHARD_INDEX"] for g in project.gates] == ["0", "1", "2"]
+    assert all(g.env["LLOCAL_CI_SHARD_COUNT"] == "3" for g in project.gates)
+    # The parent name addresses every shard, in order; a full name one.
+    assert [g.name for g in project.matching("tests")] == [g.name for g in project.gates]
+    assert [g.name for g in project.matching("tests[shard=1/3]")] == ["tests[shard=1/3]"]
+    assert project.matching("nope") == ()
+
+
+@pytest.mark.parametrize("value", ["1", "0", "65", '"2"', "true"])
+def test_shards_outside_the_domain_are_refused(tmp_path, value):
+    body = f"""project = "demo"
+schema_version = 20
+[[gates]]
+name = "tests"
+run = "true"
+shards = {value}
+"""
+    with pytest.raises(ConfigError, match="shards"):
+        load(_write(tmp_path, body))
+
+
+def test_shards_needs_schema_20(tmp_path):
+    body = """project = "demo"
+schema_version = 19
+[[gates]]
+name = "tests"
+run = "true"
+shards = 2
+"""
+    with pytest.raises(ConfigError, match=r"`shards`.*needs schema_version"):
+        load(_write(tmp_path, body))
+
+
+def test_depending_on_a_sharded_parent_is_refused(tmp_path):
+    body = """project = "demo"
+schema_version = 20
+
+[[gates]]
+name = "tests"
+run = "true"
+shards = 2
+
+[[gates]]
+name = "after"
+run = "true"
+depends_on = ["tests"]
+"""
+    with pytest.raises(ConfigError, match="sharded"):
+        load(_write(tmp_path, body))

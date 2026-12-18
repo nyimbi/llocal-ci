@@ -1619,7 +1619,17 @@ def main(argv: list[str] | None = None) -> int:
         # identical mistake one line below, and `config.load` one line above.
         gates = project.tier(args.tier)
         if args.only:
-            gates = tuple(project.by_name(name) for name in args.only)
+            # A sharded gate is addressed by its parent name, which selects
+            # every shard; a full shard name still selects exactly one. Every
+            # name must match something: a typo among several names would
+            # otherwise run a subset and report success.
+            chosen: list = []
+            for name in args.only:
+                matched = project.matching(name)
+                if not matched:
+                    raise ConfigError(f"no gate named {name!r} in {path}")
+                chosen.extend(matched)
+            gates = tuple(chosen)
     except ConfigError as exc:
         print(f"ci.toml error: {exc}", file=sys.stderr)
         return 2

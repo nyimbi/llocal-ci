@@ -24,7 +24,7 @@ from importlib.metadata import PackageNotFoundError, entry_points, version
 #: The config schema this build implements. Bumped whenever a key is added to a
 #: `[[gates]]` entry or to the top level. A config declaring a higher number
 #: than this is refused rather than run.
-SCHEMA = 19
+SCHEMA = 20
 
 #: Config keys, and the schema version that introduced them. A config using a
 #: key introduced after the version it declares is refused by name.
@@ -96,6 +96,8 @@ FEATURES: dict[str, int] = {
     "matrix": 17,
     # schema 19 - the [tests_select] table the test-select gate reads.
     "tests_select": 19,
+    # schema 20 - a gate that fans out into shards.
+    "shards": 20,
     # Signing adds no config key: `--sign` is a flag, and a config at version 9
     # is honoured identically by a build that can sign and one that cannot. A
     # phantom entry here would make this table a list of things rather than a

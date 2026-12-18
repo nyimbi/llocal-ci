@@ -58,6 +58,7 @@ cache_on_observed = false          # opt-in: key cache on observed reads (assert
 # expects = { kind = "status", url = "https://...", code = 404, on = "2026-10-14" }
 # requires = [{ repo = "../lib", gate = "types", sha = "a1b2c3d", max_age_days = 30 }]  # cross-repo evidence; stale => FAIL
 # matrix = { py = ["3.11", "3.12"] }  # schema 17: expands to name[py=...]; {py} substituted
+# shards = 4                         # schema 20: name[shard=i/4] + LLOCAL_CI_SHARD_INDEX/COUNT
 ```
 
 Notes:

@@ -176,7 +176,9 @@ must be answerable on a tree whose config this build refuses.
 
 Matrix gates (`matrix`, schema 17) expand deterministically to concrete gates
 (`name[k=v,...]`), so selection, caching, trust, and manifests see the resolved
-gates. Top-level `include` (schema 18) merges config files in order (local wins;
+gates. `shards = N` (schema 20) fans a gate out into `name[shard=i/N]` gates
+with `LLOCAL_CI_SHARD_INDEX`/`LLOCAL_CI_SHARD_COUNT` in the environment, for a
+long suite that can split itself. Top-level `include` (schema 18) merges config files in order (local wins;
 duplicate gate names/cycles fail closed) before validation.
 
 A config states the schema it needs (`schema_version`), and a key introduced

@@ -63,6 +63,7 @@ GATE_KEYS = frozenset(
         "cache_on_observed",
         "requires",
         "matrix",
+        "shards",
     }
 )
 
@@ -307,11 +308,24 @@ class Project:
             raise ConfigError(f"empty tier expression {expression!r}")
         return tuple(g for g in self.gates if g.tier in wanted)
 
+    def matching(self, name: str) -> tuple[Gate, ...]:
+        """The gates `name` addresses: the exact one, or every shard of it.
+
+        A sharded gate is named `<name>[shard=i/N]`, so the parent name no
+        longer exists as a gate. Selecting the parent selects all its shards,
+        in declaration order; a name that matches nothing returns empty.
+        """
+        exact = tuple(g for g in self.gates if g.name == name)
+        if exact:
+            return exact
+        prefix = f"{name}[shard="
+        return tuple(g for g in self.gates if g.name.startswith(prefix))
+
     def by_name(self, name: str) -> Gate:
-        for gate in self.gates:
-            if gate.name == name:
-                return gate
-        raise ConfigError(f"no gate named {name!r} in {self.source}")
+        found = self.matching(name)
+        if not found:
+            raise ConfigError(f"no gate named {name!r} in {self.source}")
+        return found[0]
 
 
 #: Not a frozen dataclass. `@dataclass(frozen=True)` on an exception class
@@ -530,6 +544,53 @@ def load(path: Path) -> Project:
             continue
         for e in _expand_matrix(entry, where, name0):
             expanded_entries.append((index, e))
+
+    # Shards: one declared gate becomes N gates, `<name>[shard=i/N]`, each
+    # seeing its index and count in the environment so the command can pick its
+    # slice (pytest --splits/--group, a script reading the variables). Expanded
+    # before validation so every downstream consumer - selection, trust, cache,
+    # manifest - sees concrete, uniquely named gates.
+    sharded: dict[str, tuple[str, ...]] = {}
+    with_shards: list[tuple[int, dict]] = []
+    for index, entry in expanded_entries:
+        where = f"{path}: gates[{index}]"
+        count = entry.get("shards")
+        if count is None:
+            with_shards.append((index, entry))
+            continue
+        name = entry.get("name", "?")
+        if isinstance(count, bool) or not isinstance(count, int) or not 2 <= count <= 64:
+            raise ConfigError(
+                f"{where} ({name}): `shards` must be an integer from 2 to 64. One shard is "
+                "not a shard, and more than 64 is a fan-out nobody can schedule."
+            )
+        names = []
+        for shard in range(count):
+            copy = dict(entry)
+            del copy["shards"]
+            copy["name"] = f"{name}[shard={shard}/{count}]"
+            env = dict(copy.get("env") or {})
+            env["LLOCAL_CI_SHARD_INDEX"] = str(shard)
+            env["LLOCAL_CI_SHARD_COUNT"] = str(count)
+            copy["env"] = env
+            names.append(copy["name"])
+            with_shards.append((index, copy))
+        sharded[name] = tuple(names)
+    expanded_entries = with_shards
+
+    # A dependency on a sharded parent is ambiguous: run after which shard?
+    # Refused rather than guessed (after all of them would be a barrier this
+    # scheduler does not have; after the first would be wrong). The shard names
+    # are addressable directly.
+    if sharded:
+        for _index, entry in expanded_entries:
+            for dep in entry.get("depends_on") or []:
+                if dep in sharded:
+                    raise ConfigError(
+                        f"{path} ({entry.get('name')}): depends_on {dep!r}, which is sharded "
+                        f"into {len(sharded[dep])} gates. Depend on the shard names directly "
+                        f"(e.g. {sharded[dep][0]!r}) so the ordering is explicit."
+                    )
 
     for index, entry in expanded_entries:
         where = f"{path}: gates[{index}]"

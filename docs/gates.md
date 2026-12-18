@@ -62,6 +62,33 @@ This declares `tests[kind=unit]` and `tests[kind=integration]`. Expansion is
 deterministic, and duplicate generated names are a config error. Trust, cache
 and manifests all see the expanded gates.
 
+## Sharding a long gate
+
+`shards = N` fans one gate out into N gates, `name[shard=i/N]`, each with
+`LLOCAL_CI_SHARD_INDEX` (0-based) and `LLOCAL_CI_SHARD_COUNT` in its
+environment, so the command can pick its slice (`pytest --splits N --group i`,
+a script reading the variables):
+
+```toml
+[[gates]]
+name = "tests"
+run  = "uv run pytest -q --splits $LLOCAL_CI_SHARD_COUNT --group $LLOCAL_CI_SHARD_INDEX"
+tier = "fast"
+touches = ["src/**", "tests/**"]
+shards = 4
+```
+
+Each shard is an ordinary gate: its own log, verdict, cache entry and manifest
+row. Shards inherit the gate's `resource`, so a database-holding gate's shards
+serialise; without one they may overlap under `--jobs`, which is the existing
+rule for any gates that declare no lease. The tool sets the index and count;
+the *split* is the command's, so balance comes from the splitter (pytest-split
+reads a durations file), not from llocal-ci.
+
+`--only tests` selects every shard; a full shard name selects one. Another gate
+cannot `depends_on` a sharded parent: depend on the shard names directly, or
+the ordering would be a guess.
+
 ## Cross-repo requirements
 
 A gate can depend on another repository's recorded gate:

@@ -541,3 +541,28 @@ def test_manifest_records_timeout_source(tmp_path):
     fields = doc["gates"][0]
     assert fields["timeout_source"] == "default"
     assert fields["timeout_seconds"] == result.timeout_seconds
+
+
+def test_shards_run_as_separate_gates_with_their_own_environment(tmp_path):
+    """Each shard is its own gate: it gets its index/count in the env, and its
+    verdict is reported (and counted) on its own."""
+    gate = Gate(
+        name="half",
+        run="test $LLOCAL_CI_SHARD_INDEX -eq 0",
+        tier="fast",
+        env={"LLOCAL_CI_SHARD_INDEX": "0", "LLOCAL_CI_SHARD_COUNT": "2"},
+    )
+    other = Gate(
+        name="half[shard=1/2]",
+        run="test $LLOCAL_CI_SHARD_INDEX -eq 0",
+        tier="fast",
+        env={"LLOCAL_CI_SHARD_INDEX": "1", "LLOCAL_CI_SHARD_COUNT": "2"},
+    )
+    project = _project(tmp_path, (gate, other))
+    run = run_gates(
+        project,
+        decide((gate, other), probe=lambda _: True),
+        run_dir=tmp_path / "runs",
+    )
+    status = {r.name: r.status for r in run.results}
+    assert status == {"half": "PASS", "half[shard=1/2]": "FAIL"}

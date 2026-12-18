@@ -114,6 +114,12 @@ def build() -> dict:
                 "description": "Cross-repo gate evidence at a pinned commit.",
             },
         },
+        "shards": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 64,
+            "description": "Fan this gate out into N shards with LLOCAL_CI_SHARD_INDEX/COUNT.",
+        },
         "matrix": {
             "type": "object",
             "additionalProperties": {
