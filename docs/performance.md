@@ -81,7 +81,7 @@ the operator asked for `--jobs`.
 config error; the env vars are present; with recorded durations the predicted
 makespan is no worse than an even split; a gate without `shards` is unchanged.
 
-## 4. Incremental type checking (conditional on the measured share)
+## 4. Incremental type checking (implemented as the `types-daemon` shipped gate)
 
 **Behaviour.** `uses = "types-daemon"` talks to a persistent type checker over
 its daemon protocol (mypy's `dmypy`), starting it on first use and re-checking
@@ -126,3 +126,13 @@ small for clearly separated ones; the report names the mode and sample size.
   the command's splitter. The type-checker daemon is conditional: the types
   gate measured 5.8 s of a 135 s run (4.3%), below the 20% threshold the spec
   sets for doing that work, so the measured decision is not to build it yet.
+
+- Round 4 (revisit of duration-aware shard assignment, 2026-12-18): with N
+  shards each running one group, the makespan is `max_i duration_i`; remapping
+  shards cannot lower a maximum. The only duration-aware gain left is
+  ordering the shards longest-first when `--jobs < N`, which is bounded by
+  `(4/3 - 1/(3m))·OPT` for list scheduling, but it would reorder the manifest
+  and break the documented declaration-order guarantee. The tool therefore
+  exposes index and count, and balance is delegated to the splitter, which is
+  the component that owns the split. Recorded as a measured decision, not a
+  gap in the implementation.

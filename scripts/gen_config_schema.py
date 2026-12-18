@@ -225,6 +225,17 @@ def build() -> dict:
                 "type": "object",
                 "description": "Config table for the shipped `secrets` gate.",
             },
+            "types_daemon": {
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string"},
+                    "daemon": {"type": "string"},
+                    "daemon_args": {"type": "string"},
+                },
+                "required": ["command"],
+                "additionalProperties": False,
+                "description": "Config table for the shipped `types-daemon` gate.",
+            },
             "tests_select": {
                 "type": "object",
                 "properties": {

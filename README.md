@@ -411,6 +411,10 @@ proves = "the secrets scanner flags a planted secret and passes a fixture"
 - **`secrets`**, runs gitleaks in both directions: a planted secret must be
   flagged, a legitimate fixture must not, and the tree is then scanned for real.
   A scanner that fails everything is as broken as one that fails nothing.
+- **`types-daemon`**, keeps the type checker warm between runs: it runs
+  `dmypy` when it is on `PATH`, and otherwise runs the plain command and says
+  so. A missing daemon is a slower answer, never a skipped check. Configured
+  under `[types_daemon]`.
 - **`test-select`**, runs only the tests a change can affect, from a coverage
   database with per-test contexts (`pytest --cov --cov-context=test`). It is
   conservative: a changed test file, a changed file no test executed, or a new

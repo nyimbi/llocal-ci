@@ -134,6 +134,29 @@ gate name is a config error.
 Shipped gates (`uses = "ratchet"`, `uses = "secrets"`, `uses = "test-select"`)
 have their own config tables. See [Gate plugins](plugins.md) to ship your own.
 
+## Keeping the type checker warm
+
+A short type check spends most of its time building the world, not checking the
+files. `types-daemon` runs a persistent checker client when it is available and
+otherwise the plain command:
+
+```toml
+[[gates]]
+name = "types"
+uses = "types-daemon"
+tier = "fast"
+
+[types_daemon]
+command     = "uv run pyright"   # the plain check, always correct, always runnable
+daemon_args = "src tests"        # arguments for `dmypy run --`
+daemon      = "dmypy"            # the client to look for on PATH
+```
+
+The gate's verdict is the exit status of whichever check ran. If the daemon
+client is missing it runs `command`, prints that it did, and returns that
+status; if the daemon check fails, the failure is reported with its code and a
+hint to the plain command. It never reports a pass it did not observe.
+
 ## Running only the tests a change can affect
 
 `test-select` reads a coverage database that records which files each test

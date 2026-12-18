@@ -112,6 +112,7 @@ TOP_KEYS = frozenset(
         "cache_dir",
         "include",
         "tests_select",
+        "types_daemon",
     }
 )
 
@@ -123,6 +124,7 @@ GATE_TABLES: dict[str, str] = {
     "ratchet": "ratchet",
     "secrets": "secrets",
     "test-select": "tests_select",
+    "types-daemon": "types_daemon",
 }
 
 #: The resource classes a `[cost] weights` table may price. A class with no
