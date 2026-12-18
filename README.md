@@ -87,7 +87,8 @@ shared content-addressed store at `$XDG_CACHE_HOME/llocal-ci` (or
 two projects never share a verdict and two checkouts of one project do.
 `--cache-dir PATH` (or config `cache_dir`, schema 16) points it elsewhere, and
 `--local-cache` keeps the cache inside this run directory instead. Shared hits
-report `cache_source="shared"`.
+report `cache_source="shared"`. The measured reasoning behind these choices,
+and what 100x would actually take, is in `docs/performance.md`.
 
 Once gates overlap, the summary adds the critical path, the longest chain by
 wall-clock, which is the floor a perfect scheduler could reach, and the
@@ -123,7 +124,7 @@ nothing about any project; the declaration is the only place a gate is named.
 
 ```toml
 project        = "wakili"             # names the protected database
-schema_version = 18                   # the keys this config relies on
+schema_version = 21                   # the keys this config relies on
 
 [env]                                 # exported to every gate
 DATABASE_URL = "postgresql+asyncpg://wakili:wakili@localhost:5432/wakili_test"
@@ -144,7 +145,8 @@ proves = "the chain builds from 001 on an empty database"
 
 Top-level keys: `project`, `schema_version`, `env`, `gates`, `notify`, `cost`,
 `scan_dsns`, `require_falsification`, `copy_excludes`, `cache_dir`, `include`
-(config includes, schema 18), plus shipped-gate tables (`ratchet`, `secrets`).
+(config includes, schema 18), plus shipped-gate tables (`ratchet`, `secrets`,
+`test-select`'s `tests_select`, `types-daemon`'s `types_daemon`).
 
 Fields: `name` (unique, used by `--only`), `run` **or** `uses`, `tier`, `proves`
 (one line, printed in the summary), `needs` (any of `db`, `redis`, `docker`,
@@ -153,7 +155,8 @@ the platform has one, and reporting the backend or the reason otherwise, never
 a silent no-op), `env`, `timeout`, `depends_on`, `touches`, `resource`,
 `retries`, `quarantine_until`, `falsify`, `exits`, `expects`,
 `cache_on_observed`, `requires` (`max_age_days` stale => FAIL), `matrix`
-(schema 17; deterministic expansion).
+(schema 17; deterministic expansion), `shards` (schema 20; fan out into
+`name[shard=i/N]` with `LLOCAL_CI_SHARD_INDEX`/`COUNT`).
 
 `env` merges in three layers, weakest first: the allowlisted part of the
 operator's environment, then the project's `[env]`, then the gate's own `env`. A
@@ -264,6 +267,8 @@ question, and each has its own section below.
 | `--falsify` | Whether each gate can fail at all |
 | `--recheck` | Whether a declared negative fact still holds |
 | `--report [PATH]` | A recorded run as one self-contained HTML document |
+| `--bundle DIR` | A recorded run as a directory of evidence with a README and SHA256SUMS |
+| `--expires-after-days N` | Record in the manifest the date after which its claims must not be reused |
 | `--attest [PATH]` | The same run as an in-toto/DSSE attestation |
 | `--junit [PATH]` / `--sarif [PATH]` | A recorded run as JUnit XML / SARIF 2.1.0 for CI and code-scanning consumers |
 | `--graph json\|dot` | The dependency structure of the selection, as JSON or DOT |
