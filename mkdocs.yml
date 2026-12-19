@@ -1,4 +1,5 @@
 site_name: llocal-ci
+site_url: https://nyimbi.github.io/llocal-ci/
 site_description: Run a project's CI locally, from a declarative ci.toml.
 repo_url: https://github.com/nyimbi/llocal-ci
 repo_name: nyimbi/llocal-ci
