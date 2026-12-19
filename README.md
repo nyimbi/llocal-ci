@@ -20,6 +20,10 @@ mechanism. So the gates moved to the machine the code is written on, where they
 can be watched, timed, killed, and asked awkward questions. It runs the same
 gates locally, reports each one honestly, and exits non-zero when one fails.
 
+Why local rather than just GitHub Actions, and how it compares with act, Dagger,
+Earthly, just, tox, pre-commit, Bazel and Nx: `docs/why-local.md` (published at
+<https://nyimbi.github.io/llocal-ci/why-local/>).
+
 The design has one stubborn belief underneath it: **a result is evidence only
 if it says what actually happened.** A cache hit is not a pass. A skip is not a
 pass. A gate that passed after failing once is not a pass. A timeout is not a

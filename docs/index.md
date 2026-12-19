@@ -39,6 +39,7 @@ killed and asked awkward questions.
 |---|---|
 | install it and run something in five minutes | [Quick start](quickstart.md) |
 | install it properly, with signing or a shared tool copy | [Installation](installation.md) |
+| know why this is local when GitHub Actions exists, and how it compares | [Why local?](why-local.md) |
 | understand the design and the honest-evidence rules | [How it works](how-it-works.md) |
 | see what every verdict means and when to trust it | [Evidence you can check](honest-evidence.md) |
 | see every mode and selector | [Using llocal-ci](usage.md) |
