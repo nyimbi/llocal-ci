@@ -40,9 +40,11 @@ killed and asked awkward questions.
 | install it and run something in five minutes | [Quick start](quickstart.md) |
 | install it properly, with signing or a shared tool copy | [Installation](installation.md) |
 | understand the design and the honest-evidence rules | [How it works](how-it-works.md) |
+| see what every verdict means and when to trust it | [Evidence you can check](honest-evidence.md) |
 | see every mode and selector | [Using llocal-ci](usage.md) |
 | write your own gates, matrix or cross-repo requirements | [Writing gates](gates.md) |
 | hand the tool to a coding agent | [Agent prompts](agent-prompts.md) |
+| make runs faster without weakening a verdict | [Performance](performance.md) |
 | ship a gate of your own | [Gate plugins](plugins.md) |
 | contribute to the tool | [Contributing](contributing.md) |
 

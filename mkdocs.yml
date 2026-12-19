@@ -45,10 +45,12 @@ nav:
       - Quick start: quickstart.md
   - Concepts:
       - How it works: how-it-works.md
+      - Evidence you can check: honest-evidence.md
   - Guides:
       - Using llocal-ci: usage.md
       - Writing gates: gates.md
       - Agent prompts: agent-prompts.md
+      - Performance: performance.md
   - Reference:
       - Gate plugins: plugins.md
       - Output schemas: schema/output-schemas.md
